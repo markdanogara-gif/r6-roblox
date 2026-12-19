@@ -75,10 +75,10 @@ box((.21, .09, .4), (0, .545, -.28), "Holo", "holo", bevel=.02)
 for z in (-.12, -.17): box((.05, .025, .035), (0, .6, z), "Holo", "steel", bevel=.006)
 cylz(.04, .16, (.135, .545, -.32), "Holo", "holo")
 for x in (-.1, .1): box((.035, .22, .3), (x, .7, -.34), "Holo", "holo", bevel=.01)
-bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=.12, depth=.3, location=B(0, .72, -.34), rotation=(math.radians(90), 0, 0))
+bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=.12, depth=.3, end_fill_type='NOTHING', location=B(0, .72, -.34), rotation=(math.radians(90), 0, 0))
 hood = bpy.context.object
 bm = bmesh.new(); bm.from_mesh(hood.data)
-bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.04 + 0.0], context='VERTS')  # keep the top arc only
+bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < 0.02], context='VERTS')  # open tube, keep only the top arc
 bm.to_mesh(hood.data); bm.free()
 sol = hood.modifiers.new("s", 'SOLIDIFY'); sol.thickness = .025; bpy.ops.object.modifier_apply(modifier="s")
 add(hood, "Holo", "holo", True)

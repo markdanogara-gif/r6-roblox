@@ -77,6 +77,39 @@ function G.BuildPhysical(cf)
 	return model
 end
 
+-- ===== flight: one shared simulation, so the client's arc preview is exactly where the server's grenade goes =====
+G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 5.0, 55, 8, 1.6
+G.DT = 1 / 60
+G.BOUNCE = 0.35      -- fraction of the into-surface speed kept on a bounce
+G.KEEP = 0.75        -- fraction of the along-surface speed kept on a bounce
+G.ROLL_DRAG = 3      -- per second, while sliding / rolling on a surface
+G.MIN_BOUNCE = 6     -- slower impacts than this just land and roll
+
+function G.Launch(origin, dir)
+	dir = dir.Unit
+	return origin + dir * G.SPAWN, dir * G.SPEED + Vector3.new(0, G.LIFT, 0)
+end
+
+-- One fixed step. Returns new position, velocity, and whether it bounced off something this step.
+function G.Step(p, v, params)
+	local dt = G.DT
+	local nv = v + Vector3.new(0, -workspace.Gravity, 0) * dt
+	local delta = (v + nv) * 0.5 * dt
+	if delta.Magnitude < 1e-5 then return p, Vector3.zero, false end
+	local hit = workspace:Spherecast(p, G.RADIUS, delta, params)
+	if not hit then return p + delta, nv, false end
+	local n = hit.Normal
+	p = p + delta.Unit * hit.Distance + n * 0.02
+	local into = -nv:Dot(n)
+	local vt = nv + n * into
+	if into > G.MIN_BOUNCE then
+		return p, vt * G.KEEP + n * into * G.BOUNCE, true
+	end
+	vt = vt * math.max(0, 1 - G.ROLL_DRAG * dt)
+	if vt.Magnitude < 0.3 then vt = Vector3.zero end
+	return p, vt, false
+end
+
 -- Place an anchored (viewmodel) grenade.
 function G.Place(list, cf)
 	for _, e in ipairs(list) do e[1].CFrame = cf * e[2] end

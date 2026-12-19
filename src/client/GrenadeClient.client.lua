@@ -11,8 +11,7 @@ local remotes = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 
-local FUSE, SPEED, LIFT, SPAWN = 5.0, 55, 8, 1.6     -- keep in step with MechanicsServer
-local BOUNCE, SLIDE = 0.4, 0.85                       -- restitution / tangential keep per bounce (approx.)
+local FUSE = G.FUSE
 local BLAST = 3
 
 local holding, t0, stowed, throwT
@@ -126,36 +125,19 @@ params.FilterType = Enum.RaycastFilterType.Exclude
 params.RespectCanCollide = true
 local function simulate(timeLeft)
 	params.FilterDescendantsInstances = {plr.Character, cam}
-	local dir = cam.CFrame.LookVector
-	local p = cam.CFrame.Position + dir * SPAWN
-	local v = dir * SPEED + Vector3.new(0, LIFT, 0)
-	local gv = Vector3.new(0, -workspace.Gravity, 0)
-	local dt, t = 1 / 60, 0
-	local pts, bounces, normal = {}, {}, Vector3.yAxis
-	local step = 0
-	while t < timeLeft and t < 4 do
-		local nv = v + gv * dt
-		local delta = (v + nv) * 0.5 * dt
-		local hit = delta.Magnitude > 1e-4 and workspace:Spherecast(p, G.RADIUS, delta, params)
-		if hit then
-			normal = hit.Normal
-			p = p + delta.Unit * hit.Distance + normal * 0.01
-			local vn = normal * nv:Dot(normal)
-			local vt = nv - vn
-			if vn.Magnitude > 4 then
-				v = vt * SLIDE - vn * BOUNCE
-				if #bounces < #marks then table.insert(bounces, p) end
-			else
-				v = vt * 0.9 -- rolling / sliding along the surface
-				if v.Magnitude < 0.6 then break end
-			end
-		else
-			p = p + delta; v = nv
-		end
-		t += dt; step += 1
-		if step % 3 == 0 then table.insert(pts, p) end
+	local p, v = G.Launch(cam.CFrame.Position, cam.CFrame.LookVector)
+	local pts, bounces, t, step = {}, {}, 0, 0
+	while t < timeLeft do
+		local bounced
+		p, v, bounced = G.Step(p, v, params)
+		if bounced and #bounces < #marks then table.insert(bounces, p) end
+		t += G.DT; step += 1
+		if step % 3 == 0 and #pts < #dots then table.insert(pts, p) end
+		if v == Vector3.zero then break end
 	end
-	return pts, bounces, p, normal
+	-- the blast ring lies on whatever it ends up resting on
+	local down = workspace:Raycast(p, Vector3.new(0, -2, 0), params)
+	return pts, bounces, down and down.Position or p, down and down.Normal or Vector3.yAxis
 end
 
 RunService.RenderStepped:Connect(function()

@@ -401,12 +401,10 @@ for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Con
 -- It explodes FUSE seconds after X was first pressed, wherever it is - in the air, on the floor,
 -- or still in your hand if you hold too long. Unlimited on the test map (HUD shows infinity).
 -- Hurts people (falloff), punches holes in soft walls, smashes barricade slats and glass. No hatches.
--- Client arc preview (FPControls) mirrors SPEED / LIFT / spawn offset / bounce values below.
+-- Flight is the shared Grenade.Step simulation (ReplicatedStorage.Guns.Grenade), same as the client's arc preview.
 local Grenade = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
 local GRENADES = -1          -- -1 = unlimited
 local GRENADE_FUSE = 5.0     -- from the moment X is pressed
-local GRENADE_SPEED = 55
-local GRENADE_LIFT = 8
 local GRENADE_RADIUS = 3
 local GRENADE_SOUND = 134825578212679
 local grenadeRemote = remotes:FindFirstChild("Grenade")
@@ -453,31 +451,53 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, origin, dir)
 	lastThrow[plr] = os.clock()
 	local left = plr:GetAttribute("HUD_Gadget") or 0
 	if left > 0 then plr:SetAttribute("HUD_Gadget", left - 1) end
-	dir = dir.Unit
-	local m = Grenade.BuildPhysical(CFrame.lookAt(origin + dir * 1.6, origin + dir * 3))
-	for _, p in ipairs(m:GetChildren()) do if p.Name:sub(1, 4) == "Ring" then p:Destroy() end end
-	local g = m.PrimaryPart
-	g.CustomPhysicalProperties = PhysicalProperties.new(2, 0.6, 0.35, 1, 1)
+	-- flown by the shared Grenade.Step (anchored), so it follows the thrower's arc preview exactly
+	local pos, vel = Grenade.Launch(origin, dir)
+	local m, list = Grenade.Build(true)
+	for _, e in ipairs(list) do
+		e[1].CanCollide = false; e[1].CastShadow = true
+		if e[1].Name:sub(1, 4) == "Ring" then e[1]:Destroy() end
+	end
+	local alive2 = {}
+	for _, e in ipairs(list) do if e[1].Parent then table.insert(alive2, e) end end
+	list = alive2
 	m.Parent = workspace
-	g:SetNetworkOwner(nil)
-	g.AssemblyLinearVelocity = dir * GRENADE_SPEED + Vector3.new(0, GRENADE_LIFT, 0)
-	g.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 12
-	-- the spoon flies off a moment after release
-	task.delay(0.08, function()
-		local v = g.AssemblyLinearVelocity
-		for _, p in ipairs(m:GetChildren()) do
-			if p.Name:sub(1, 5) == "Spoon" then
-				for _, w in ipairs(p:GetChildren()) do w:Destroy() end
-				p.Parent = workspace; p.Massless = false
-				p.AssemblyLinearVelocity = v * 0.4 + Vector3.new(math.random() * 6 - 3, 9, math.random() * 6 - 3)
-				game:GetService("Debris"):AddItem(p, 3)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true
+	params.FilterDescendantsInstances = {char, m}
+	local spin, rot, acc = CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0, 0
+	local spoonOff = false
+	local flight
+	flight = RunService.Heartbeat:Connect(function(dt)
+		if not m.Parent then flight:Disconnect(); return end
+		acc = math.min(acc + dt, 0.25)
+		while acc >= Grenade.DT do
+			acc -= Grenade.DT
+			pos, vel = Grenade.Step(pos, vel, params)
+		end
+		rot += vel.Magnitude * dt * 2.5
+		local axis = vel.Magnitude > 0.1 and Vector3.yAxis:Cross(vel).Unit or Vector3.xAxis
+		if axis.Magnitude < 0.5 then axis = Vector3.xAxis end
+		local cf = CFrame.new(pos) * CFrame.fromAxisAngle(axis, rot) * spin
+		for _, e in ipairs(list) do if e[1].Parent == m then e[1].CFrame = cf * e[2] end end
+		if not spoonOff and os.clock() - lastThrow[plr] > 0.08 then
+			-- the spoon flies off a moment after release
+			spoonOff = true
+			for _, e in ipairs(list) do
+				local p = e[1]
+				if p.Name:sub(1, 5) == "Spoon" then
+					p.Anchored = false; p.Massless = false; p.Parent = workspace
+					p.AssemblyLinearVelocity = vel * 0.3 + Vector3.new(math.random() * 6 - 3, 9, math.random() * 6 - 3)
+					game:GetService("Debris"):AddItem(p, 2)
+				end
 			end
 		end
 	end)
+	m.Destroying:Connect(function() flight:Disconnect() end)
 	local rest = math.max(0.05, GRENADE_FUSE - (os.clock() - c.t0))
 	task.delay(rest, function()
-		if not g.Parent then return end
-		local pos = g.Position
+		if not m.Parent then return end
 		m:Destroy()
 		explode(pos)
 	end)

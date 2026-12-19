@@ -50,6 +50,8 @@ end)
 -- cursor toggle
 local free = false
 local lean, off, roll = 0, 0, 0
+local LEAN_DIST = 1.2   -- how far the view slides when leaning (studs)
+local LEAN_SPEED = 16   -- higher = snappier (about 0.15 s to settle)
 local stance, yOff = "Stand", 0
 -- ===== movement speeds (multipliers of the character's normal WalkSpeed, 16 by default) =====
 local MOVE = {
@@ -95,6 +97,7 @@ UIS.InputBegan:Connect(function(input, gp)
 		remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
 	end
 	if stance == "Prone" and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end
+	if k == Enum.KeyCode.Q or k == Enum.KeyCode.E then sprinting = false end -- leaning stops a sprint, like Siege
 	if k == Enum.KeyCode.Q then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.E then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.V then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
@@ -106,11 +109,20 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	else
 		UIS.MouseBehavior = Enum.MouseBehavior.LockCenter; UIS.MouseIconEnabled = false
 	end
-	local a = math.min(1, dt * 12)
-	off += (lean * 0.9 - off) * a -- matches where the tilted head ends up
-	roll += (-lean * math.rad(12) - roll) * a
+	local a = math.min(1, dt * LEAN_SPEED)
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	-- Siege-style lean: the view slides sideways (never rolls), stopping short of walls so you can't see through them
+	local want = lean * LEAN_DIST
+	local head = char and char:FindFirstChild("Head")
+	if lean ~= 0 and head then
+		local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {char, cam}; rp.FilterType = Enum.RaycastFilterType.Exclude
+		local side = cam.CFrame.RightVector * lean
+		local hit = workspace:Raycast(cam.CFrame.Position - side * off * lean, side * (LEAN_DIST + 0.35), rp)
+		if hit then want = lean * math.max(0, (hit.Position - (cam.CFrame.Position - side * off * lean)).Magnitude - 0.35) end
+	end
+	off += (want - off) * a
+	roll += (-lean * math.rad(12) - roll) * a
 	yOff += ((EYE[stance] or 0) - yOff) * a
 	-- walk speed: sprint ends when W is released or you slow walk
 	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or UIS:IsKeyDown(Enum.KeyCode.LeftAlt)) then sprinting = false; updateStatus() end
@@ -204,21 +216,24 @@ RunService.RenderStepped:Connect(function()
 	local k = math.clamp((os.clock() - holdT0) / holdDur, 0, 1)
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 	if handMode == "Barricade" then
-		-- same timeline as Destruction.BarricadePose / MechanicsServer cues:
-		-- 0-0.12 both hands lift the roll up high; 0.12-0.62 pull it down the opening;
-		-- 0.62-1 right hand brings up the staple gun and fires at each corner (staples at 0.62/0.71/0.8/0.89)
-		local lift = ease(k / 0.12)
-		local down = ease((k - 0.12) / 0.5)
+		-- same timeline (seconds) as Destruction D.BARRICADE_TIME: roll up 0-0.25, pull down to 1.25,
+		-- then the right hand brings up the staple gun and fires at each corner (1.45 / 1.95 / 2.45 / 2.95)
+		local el = k * holdDur
+		local STAPLES = {1.45, 1.95, 2.45, 2.95}
+		local lift = ease(el / 0.25)
+		local down = ease((el - 0.25) / 1.0)
 		local y = -2.0 + 2.5 * lift - 2.0 * down
 		local L = Vector3.new(-0.6, y, -1.6)
 		local R = Vector3.new(0.6, y, -1.6)
-		local st = ease((k - 0.58) / 0.06)
+		local st = ease((el - 1.25) / 0.2)
 		local corners = {Vector3.new(-0.7, 0.3, -1.7), Vector3.new(0.7, 0.3, -1.7), Vector3.new(-0.7, -0.9, -1.7), Vector3.new(0.7, -0.9, -1.7)}
-		local seq = math.clamp((k - 0.62) / 0.09, 0, 3.999)
-		local i = math.floor(seq) + 1
-		local f = seq - math.floor(seq)
-		local aim = corners[i]:Lerp(corners[math.min(4, i + 1)], ease((f - 0.6) / 0.4))
-		local kick = (f < 0.15) and (1 - f / 0.15) * 0.08 or 0 -- recoil on each staple
+		local i = 1
+		for j, t in ipairs(STAPLES) do if el >= t then i = j end end
+		local since = el - STAPLES[i]
+		local aim = corners[i]
+		if el < STAPLES[1] then aim = corners[1]
+		elseif i < 4 and since > 0.25 then aim = corners[i]:Lerp(corners[i + 1], ease((since - 0.25) / 0.2)) end
+		local kick = (since >= 0 and since < 0.1) and (1 - since / 0.1) * 0.1 or 0 -- recoil on each staple
 		R = R:Lerp(aim + Vector3.new(0, 0, kick), st)
 		L = L:Lerp(Vector3.new(-0.55, -1.2, -1.4), st) -- left hand steadies the slats
 		local pitch = math.rad(30 - 30 * lift)

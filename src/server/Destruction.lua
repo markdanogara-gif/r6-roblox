@@ -23,7 +23,9 @@ D.WOOD = WOOD
 -- clear it, while hammering one spot only breaks that slat. Melee: each hit breaks MeleeSlats slats,
 -- and hit number MeleeHitsToClear smashes whatever is left.
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
-	Thick = 0.22, Color = Color3.fromRGB(74,98,64), Paint = Color3.fromRGB(212,170,48), Stroke = 0.32}
+	Thick = 0.22, Color = Color3.fromRGB(74,98,64), Paint = Color3.fromRGB(205,160,45), Stroke = 0.26, MarkSize = 0.36}
+-- barricading timeline in seconds (MechanicsServer hold = Done): roll up, unroll, then 4 staples over ~2 s
+D.BARRICADE_TIME = {Up = 0.25, Down = 1.25, Staples = {1.45, 1.95, 2.45, 2.95}, Done = 3.3}
 -- Soft walls: bullets wear an area down; SoftBulletsPerHole hits within SoftWearRadius studs
 -- of each other punch a small hole (SoftBulletHole radius). Melee still punches straight through.
 D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}
@@ -268,6 +270,16 @@ function D.Damage(part, pos, kind, dir)
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then breakWhole(part, push); return true end
+	-- the invisible Blocker is what bullets/melee actually hit first (a colliding part can't opt out of
+	-- raycasts), so route it to the nearest slat; that's why barricades seemed indestructible
+	if part.Name == "Blocker" and part.Parent and part.Parent.Name == "Barricade" then
+		local best
+		for _, c in ipairs(part.Parent:GetChildren()) do
+			if c:GetAttribute("BarricadePlank") and (not best or (c.Position - pos).Magnitude < (best.Position - pos).Magnitude) then best = c end
+		end
+		if not best then return true end
+		part = best
+	end
 	if part:GetAttribute("BarricadePlank") then
 		D.HitBarricade(part, pos, kind, push)
 		return true
@@ -370,17 +382,20 @@ end
 function D.BarricadeStart(slot, fromPos)
 	local B = D.BARRICADE
 	local centre, uW, vW, tW, W, H = frameFor(slot, fromPos)
-	local pitch = H / (B.Planks + 1)            -- +1: the open slat-height along the bottom
-	local bottom = centre - vW * (H/2) + vW * pitch
+	-- doorways leave one slat-height open along the bottom (drones / grenades); windows go all the way down
+	local gap = slot:GetAttribute("DoorSlot") and 1 or 0
+	local pitch = H / (B.Planks + gap)
+	local bottom = centre - vW * (H/2) + vW * (pitch * gap)
 	local m = Instance.new("Model"); m.Name = "Barricade"
 	m:SetAttribute("Up", vW); m:SetAttribute("MeleeHits", 0)
 	m:SetAttribute("Top", centre + vW * (H/2)); m:SetAttribute("Bottom", bottom)
 	m:SetAttribute("U", uW); m:SetAttribute("T", tW); m:SetAttribute("W", W)
 	local rng = Random.new()
 	local h0, s0, v0 = B.Color:ToHSV()
-	local areaH = H - pitch
-	local theta = math.atan2(areaH, W)
-	local paintW = B.Stroke / math.sin(theta) + 0.5 * pitch / math.tan(theta)
+	-- a smaller painted X in the middle (not corner to corner), built as 45-degree brush pieces per slat
+	local areaH = pitch * B.Planks
+	local markS = math.min(W, areaH) * B.MarkSize
+	local markY = areaH / 2
 	for i = 1, B.Planks do
 		local p = Instance.new("Part")
 		p.Name = "Plank"; p.Anchored = true; p.CanCollide = false; p.CanTouch = false
@@ -389,17 +404,26 @@ function D.BarricadeStart(slot, fromPos)
 		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.85, 1.1), v0 * rng:NextNumber(0.78, 1.1)) -- visible individual slats
 		p.Material = Enum.Material.Wood
 		p:SetAttribute("BarricadePlank", true); p:SetAttribute("HP", B.PlankHP)
-		-- yellow X: where each diagonal crosses this slat, on both faces
-		local y = pitch * (i - 0.5)
-		for _, sgn in ipairs({-1, 1}) do
-			local x = sgn * (-W/2 + W * y / areaH)
-			for _, face in ipairs({-1, 1}) do
-				local c = Instance.new("Part")
-				c.Name = "Paint"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false; c.CastShadow = false
-				c.Size = Vector3.new(paintW * rng:NextNumber(0.92, 1.06), pitch - 0.02, 0.02)
-				c.Color = B.Paint; c.Material = Enum.Material.SmoothPlastic
-				c.CFrame = p.CFrame * CFrame.new(x + rng:NextNumber(-0.04, 0.04), 0, face * (B.Thick/2 + 0.011))
-				c.Parent = p
+		-- yellow X: the piece of each 45-degree stroke that crosses this slat, on both faces
+		local y = pitch * (i - 0.5) - markY
+		if math.abs(y) <= markS / 2 + pitch * 0.3 then
+			for _, sgn in ipairs({-1, 1}) do
+				local x = sgn * y
+				for _, face in ipairs({-1, 1}) do
+					local c = Instance.new("Part")
+					c.Name = "Paint"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false; c.CastShadow = false
+					c.Size = Vector3.new(B.Stroke * rng:NextNumber(0.85, 1.15), pitch * 1.414, 0.02)
+					c.Color = B.Paint:Lerp(Color3.fromRGB(120,95,30), rng:NextNumber(0, 0.25)); c.Material = Enum.Material.SmoothPlastic
+					c.Transparency = 0.1
+					c.CFrame = p.CFrame * CFrame.new(x + rng:NextNumber(-0.03, 0.03), 0, face * (B.Thick/2 + 0.011)) * CFrame.Angles(0, 0, -sgn * math.rad(45))
+					c.Parent = p
+					if rng:NextNumber() < 0.25 and y < 0 then -- paint drip
+						local d = c:Clone(); d.Name = "Paint"
+						d.Size = Vector3.new(0.05, rng:NextNumber(0.2, 0.5), 0.02)
+						d.CFrame = p.CFrame * CFrame.new(x + rng:NextNumber(-0.1, 0.1), -d.Size.Y / 2, face * (B.Thick/2 + 0.012))
+						d.Parent = p
+					end
+				end
 			end
 		end
 		for _, x in ipairs({-1, 1}) do -- staples at each end
@@ -422,20 +446,21 @@ function D.BarricadeStart(slot, fromPos)
 	return m
 end
 
--- k = 0..1 through the hold. 0-0.12 roll comes up to the top; 0.12-0.62 it unrolls down,
--- revealing slats behind it; 0.62-1 staples (MechanicsServer plays those).
-function D.BarricadePose(m, k)
+-- el = seconds into the hold (see D.BARRICADE_TIME): the roll comes up to the top, then unrolls down,
+-- revealing slats behind it; after that come the staples (MechanicsServer plays those).
+function D.BarricadePose(m, el)
+	local T = D.BARRICADE_TIME
 	local top, bottom, vW, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("T")
 	local roll = m:FindFirstChild("Roll")
-	local d = math.clamp((k - 0.12) / 0.5, 0, 1)
+	local d = math.clamp((el - T.Up) / (T.Down - T.Up), 0, 1)
 	local y = top - vW * ((top - bottom):Dot(vW) * d)
 	if roll then
-		if k >= 0.62 then roll.Transparency = 1
+		if el >= T.Down then roll.Transparency = 1
 		else
 			roll.Transparency = 0
 			local dia = 0.9 - 0.55 * d
 			roll.Size = Vector3.new(roll.Size.X, dia, dia)
-			local rise = math.clamp(k / 0.12, 0, 1)
+			local rise = math.clamp(el / T.Up, 0, 1)
 			roll.CFrame = (roll.CFrame - roll.CFrame.Position) + y + tW * (0.25 + dia / 2) - vW * (1 - rise) * 1.5
 		end
 	end
@@ -444,13 +469,13 @@ function D.BarricadePose(m, k)
 			local shown = (p.Position - y):Dot(vW) > -0.05 and d > 0
 			local t = shown and 0 or 1
 			p.Transparency = t; p.CanQuery = shown
-			for _, c in ipairs(p:GetChildren()) do if c:IsA("BasePart") then c.Transparency = t end end
+			for _, c in ipairs(p:GetChildren()) do if c:IsA("BasePart") then c.Transparency = shown and (c.Name == "Paint" and 0.1 or 0) or 1 end end
 		end
 	end
 end
 
 function D.BarricadeFinish(m)
-	D.BarricadePose(m, 1)
+	D.BarricadePose(m, math.huge)
 	local roll = m:FindFirstChild("Roll"); if roll then roll:Destroy() end
 	local top, bottom, vW, uW, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("T")
 	local h = (top - bottom):Dot(vW)

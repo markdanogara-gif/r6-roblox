@@ -45,15 +45,14 @@ local function addPrompt(part, action, object, hold)
 end
 
 -- Barricades: hold F on a doorway (DoorSlot), a window, or any part tagged BarricadeSlot.
--- Hold animation (2 s): a roll of slats comes up, unrolls down the opening, then 4 staples at the corners.
-local BARRICADE_HOLD = 2.0
-local BARRICADE_CUES = {
-	{t = 0.24, id = 9113451892, vol = 0.6, pitch = 0.55, start = 0.10}, -- roll pulled down
-	{t = 1.24, id = 9116673944, vol = 0.5, pitch = 2.4, start = 0.0, staple = 1},
-	{t = 1.42, id = 9116673944, vol = 0.5, pitch = 2.5, start = 0.0, staple = 2},
-	{t = 1.60, id = 9116673944, vol = 0.5, pitch = 2.4, start = 0.0, staple = 3},
-	{t = 1.78, id = 9116673944, vol = 0.5, pitch = 2.6, start = 0.0, staple = 4},
-}
+-- Hold animation (timeline in Destruction D.BARRICADE_TIME): a roll of slats comes up, unrolls down the
+-- opening, then ~2 s of stapling at the 4 corners.
+local BT = D.BARRICADE_TIME
+local BARRICADE_HOLD = BT.Done
+local BARRICADE_CUES = {{t = BT.Up - 0.01, id = 9113451892, vol = 0.6, pitch = 0.55, start = 0.10}} -- roll pulled down
+for i, t in ipairs(BT.Staples) do
+	table.insert(BARRICADE_CUES, {t = t, id = 9116673944, vol = 0.5, pitch = 2.3 + 0.1 * (i % 3), start = 0.0, staple = i})
+end
 local function addBarricadePrompt(slot, label)
 	local pr = addPrompt(slot, "Barricade", label, BARRICADE_HOLD)
 	pr.Name = "BarricadePrompt"
@@ -67,7 +66,7 @@ local function addBarricadePrompt(slot, label)
 		local top, bottom, U, W = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("U"), m:GetAttribute("W")
 		local conn = RunService.Heartbeat:Connect(function()
 			local el = os.clock() - t0
-			D.BarricadePose(m, math.clamp(el / BARRICADE_HOLD, 0, 1))
+			D.BarricadePose(m, el)
 			while BARRICADE_CUES[cue] and el >= BARRICADE_CUES[cue].t do
 				local c = BARRICADE_CUES[cue]; cue += 1
 				local anchor = Instance.new("Part")
@@ -338,6 +337,7 @@ local MIN_HIP = 0.6
 local stanceRemote = remotes:FindFirstChild("Stance")
 if not stanceRemote then stanceRemote = Instance.new("RemoteEvent"); stanceRemote.Name = "Stance"; stanceRemote.Parent = remotes end
 
+local LEAN_TILT = 30 -- degrees the upper body tilts when leaning (what other players see)
 local function applyPose(char)
 	local dir = char:GetAttribute("Lean") or 0
 	local st = STANCE[char:GetAttribute("Stance") or "Stand"]
@@ -356,11 +356,11 @@ local function applyPose(char)
 	if not base then base = target[prop]; target:SetAttribute("BaseLeanCF", base) end
 	local tilt
 	if joint.Name == "RootJoint" then
-		tilt = CFrame.Angles(math.rad(st.pitch), -dir * math.rad(25), 0)
+		tilt = CFrame.Angles(math.rad(st.pitch), -dir * math.rad(LEAN_TILT), 0)
 	else
-		tilt = CFrame.Angles(-math.rad(st.pitch), 0, -dir * math.rad(25))
+		tilt = CFrame.Angles(-math.rad(st.pitch), 0, -dir * math.rad(LEAN_TILT))
 	end
-	TweenService:Create(target, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {[prop] = base * tilt}):Play()
+	TweenService:Create(target, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {[prop] = base * tilt}):Play()
 end
 
 remotes.Lean.OnServerEvent:Connect(function(plr, dir)

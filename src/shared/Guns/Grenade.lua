@@ -44,7 +44,31 @@ do
 	table.insert(SPEC, {"RingPin", V(0.12, 0.022, 0.022), CFrame.new(0.07, R + 0.1, 0.0), STEEL, MET})
 end
 
+-- The Blender mesh (tools/blender/grenade.py, imported into Studio as ReplicatedStorage.Guns.GrenadeMesh)
+-- is used when present; the part-built version below is the fallback.
+local function fromMesh(src, anchored)
+	local model = src:Clone(); model.Name = "Grenade"
+	local body = model:FindFirstChild("Body")
+	if not body then model:Destroy(); return end
+	local list = {}
+	for _, p in ipairs(model:GetDescendants()) do
+		if p:IsA("BasePart") then
+			p.Anchored = anchored; p.CanTouch = false; p.CanQuery = false; p.CastShadow = not anchored
+			p.CanCollide = (not anchored) and p == body
+			p.Massless = p ~= body
+			table.insert(list, {p, body.CFrame:ToObjectSpace(p.CFrame)})
+		end
+	end
+	model.PrimaryPart = body
+	return model, list
+end
+
 function G.Build(anchored)
+	local src = script.Parent:FindFirstChild("GrenadeMesh")
+	if src then
+		local model, list = fromMesh(src, anchored)
+		if model then return model, list end
+	end
 	local model = Instance.new("Model"); model.Name = "Grenade"
 	local list, body = {}, nil
 	for _, d in ipairs(SPEC) do

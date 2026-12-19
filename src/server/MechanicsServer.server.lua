@@ -44,7 +44,29 @@ local function addPrompt(part, action, object, hold)
 	return pr
 end
 
+-- Barricades: hold F on a doorway (DoorSlot), a window, or any part tagged BarricadeSlot.
+local function addBarricadePrompt(slot, label)
+	local pr = addPrompt(slot, "Barricade", label, 1.2)
+	pr.Triggered:Connect(function(plr)
+		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		local b = D.BuildBarricade(slot, root and root.Position)
+		pr.Enabled = false
+		b.Destroying:Connect(function() if slot.Parent then pr.Enabled = true end end)
+	end)
+end
+
 local function setupMap(map)
+	-- every window gets an invisible barricade slot over its glass (the glass itself can shatter)
+	for _, g in ipairs(map:GetDescendants()) do
+		if g:IsA("BasePart") and g:GetAttribute("Glass") then
+			local slot = Instance.new("Part")
+			slot.Name = "WindowSlot"; slot.Anchored = true; slot.Transparency = 1
+			slot.CanCollide = false; slot.CanQuery = false; slot.CanTouch = false
+			slot.Size = g.Size; slot.CFrame = g.CFrame
+			slot:SetAttribute("BarricadeSlot", true)
+			slot.Parent = g.Parent
+		end
+	end
 	for _, p in ipairs(map:GetDescendants()) do
 		if p:IsA("BasePart") and (p:GetAttribute("SoftPanel") or p:GetAttribute("SoftFloor")) and not p:GetAttribute("Hatch") then D.Prepare(p) end
 	end
@@ -68,7 +90,10 @@ local function setupMap(map)
 				D.PlateStart(m, cf, w, h, isHatch)
 				local anchor = Instance.new("Part")
 				anchor.Name = "SoundAnchor"; anchor.Anchored = true; anchor.CanCollide = false; anchor.CanQuery = false
-				anchor.Transparency = 1; anchor.Size = Vector3.new(0.2, 0.2, 0.2); anchor.CFrame = cf; anchor.Parent = m
+				anchor.Transparency = 1; anchor.Size = Vector3.new(0.2, 0.2, 0.2); anchor.CFrame = cf
+				-- kept OUTSIDE the plate model: Pose/LockPlate expect every part in it to be a plate piece
+				anchor.Parent = workspace
+				m.Destroying:Connect(function() anchor:Destroy() end)
 				local t0, dur = os.clock(), pr.HoldDuration
 				local cue = 1
 				local conn = RunService.Heartbeat:Connect(function()
@@ -78,7 +103,7 @@ local function setupMap(map)
 						playCue(anchor, REINFORCE_CUES[cue]); cue += 1
 					end
 				end)
-				pend = {plr = plr, m = m, conn = conn, cf = cf, w = w, h = h}
+				pend = {plr = plr, m = m, conn = conn, cf = cf, w = w, h = h, anchor = anchor}
 			end)
 			pr.PromptButtonHoldEnded:Connect(function(plr)
 				task.delay(0.15, function()
@@ -92,24 +117,15 @@ local function setupMap(map)
 				pend.done = true; pend.conn:Disconnect()
 				D.Repair(p) -- patch any holes before the plate locks
 				D.LockPlate(pend.m, pend.cf, p, pend.w, pend.h)
-				local anchor = pend.m:FindFirstChild("SoundAnchor")
-				if anchor then playCue(anchor, REINFORCE_LOCK_CUE) end
+				playCue(pend.anchor, REINFORCE_LOCK_CUE)
+				local a = pend.anchor; task.delay(3, function() a:Destroy() end)
 				D.Attach(p, pend.m)
 				if not INFINITE_REINFORCEMENTS then plr:SetAttribute("ReinforcementsLeft", (plr:GetAttribute("ReinforcementsLeft") or 1) - 1) end
 				pr.Enabled = false
 				pend = nil
 			end)
-		elseif p:IsA("BasePart") and p:GetAttribute("DoorSlot") then
-			local pr = addPrompt(p, "Barricade", "Doorway", 1.2)
-			pr.Triggered:Connect(function()
-				local b = Instance.new("Part")
-				b.Name = "Barricade"; b.Anchored = true; b.Size = p.Size; b.CFrame = p.CFrame
-				b.Material = Enum.Material.WoodPlanks; b.Color = Color3.fromRGB(150,110,70); b.Transparency = 0.1
-				b:SetAttribute("Barricade", true); b:SetAttribute("HP", 4)
-				b.Parent = p.Parent
-				pr.Enabled = false
-				b.AncestryChanged:Connect(function() if not b.Parent and p.Parent then pr.Enabled = true end end)
-			end)
+		elseif p:IsA("BasePart") and (p:GetAttribute("DoorSlot") or p:GetAttribute("BarricadeSlot")) then
+			addBarricadePrompt(p, p:GetAttribute("DoorSlot") and "Doorway" or "Window")
 		end
 	end
 end
@@ -267,9 +283,9 @@ for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(
 -- pitches the upper body forward. Placeholder pose until we have real animations.
 local TweenService = game:GetService("TweenService")
 local STANCE = {
-	Stand  = {drop = 0,   speed = 1.0,  pitch = 0},
-	Crouch = {drop = 1.0, speed = 0.55, pitch = 0},
-	Prone  = {drop = 1.2, speed = 0.25, pitch = 70},
+	Stand  = {drop = 0,   pitch = 0},
+	Crouch = {drop = 1.0, pitch = 0},
+	Prone  = {drop = 1.2, pitch = 70}, -- walk speeds per stance live in FPControls (MOVE)
 }
 -- Camera jitter fix: below about 0.5 HipHeight the Humanoid's root part skims the floor and the
 -- controller bounces it every step (measured: 0 bounce at 0.6, constant bounce at 0.3, big at 0.1).
@@ -316,10 +332,8 @@ stanceRemote.OnServerEvent:Connect(function(plr, name)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then return end
 	local baseHip = hum:GetAttribute("BaseHipHeight") or hum.HipHeight
-	local baseSpeed = hum:GetAttribute("BaseWalkSpeed") or hum.WalkSpeed
-	hum:SetAttribute("BaseHipHeight", baseHip); hum:SetAttribute("BaseWalkSpeed", baseSpeed)
+	hum:SetAttribute("BaseHipHeight", baseHip)
 	hum.HipHeight = math.max(MIN_HIP, baseHip - st.drop)
-	hum.WalkSpeed = baseSpeed * st.speed
 	char:SetAttribute("Stance", name); plr:SetAttribute("Stance", name)
 	if name == "Prone" then char:SetAttribute("Lean", 0) end
 	applyPose(char)

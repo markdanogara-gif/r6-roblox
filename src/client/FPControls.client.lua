@@ -1,5 +1,7 @@
 -- First person controls for the test range.
--- Left Alt or M: free / lock the cursor. Q / E: lean (toggle). V: melee. C: crouch (toggle). Ctrl: prone (toggle).
+-- M: free / lock the cursor. Q / E: lean (toggle). V: melee. C: crouch (toggle). Ctrl: prone (toggle).
+-- Movement: walk normally; hold W and tap Shift to sprint (stays on until you let go of W);
+-- hold Alt to slow walk.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -34,7 +36,7 @@ end
 local ammo = text(UDim2.new(1,-24,1,-24), Vector2.new(1,1), Enum.TextXAlignment.Right, UDim2.fromOffset(240,28)); ammo.TextSize = 24; ammo.Text = ""
 local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.Left, UDim2.fromOffset(700,40))
 help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
-help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · Left Alt or M: cursor"
+help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · W + tap Shift sprint · hold Alt slow walk · M: cursor"
 local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignment.Center, UDim2.fromOffset(400,24))
 
 local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
@@ -49,13 +51,23 @@ end)
 local free = false
 local lean, off, roll = 0, 0, 0
 local stance, yOff = "Stand", 0
+-- ===== movement speeds (multipliers of the character's normal WalkSpeed, 16 by default) =====
+local MOVE = {
+	Walk = 1.0,     -- normal
+	Sprint = 1.45,  -- W + tap Shift
+	Slow = 0.5,     -- hold Alt
+	Crouch = 0.55,  -- multiplies with Walk/Slow
+	Prone = 0.25,
+}
+local sprinting = false
 local EYE = {Stand = 0, Crouch = -0.5, Prone = -1.5} -- extra camera drop on top of the server's HipHeight drop
 _G.MechStance = function() return stance end
 local function updateStatus()
 	local s = {}
-	if free then table.insert(s, "CURSOR FREE (Alt / M to lock)") end
+	if free then table.insert(s, "CURSOR FREE (M to lock)") end
 	if lean ~= 0 then table.insert(s, lean < 0 and "LEAN LEFT" or "LEAN RIGHT") end
 	if stance ~= "Stand" then table.insert(s, string.upper(stance)) end
+	if sprinting then table.insert(s, "SPRINT") end
 	status.Text = table.concat(s, "   ")
 	for _, f in ipairs(cross) do f.Visible = not free end
 end
@@ -63,11 +75,20 @@ updateStatus()
 
 UIS.InputBegan:Connect(function(input, gp)
 	local k = input.KeyCode
-	if k == Enum.KeyCode.LeftAlt or (k == Enum.KeyCode.M and not gp) then
+	if k == Enum.KeyCode.M and not gp then
 		free = not free; updateStatus(); return
 	end
 	if gp then return end
+	if k == Enum.KeyCode.LeftShift or k == Enum.KeyCode.RightShift then
+		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
+		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" then
+			if stance == "Crouch" then stance = "Stand"; remotes:WaitForChild("Stance"):FireServer(stance) end
+			sprinting = true; updateStatus()
+		end
+		return
+	end
 	if k == Enum.KeyCode.C or k == Enum.KeyCode.LeftControl or k == Enum.KeyCode.RightControl then
+		sprinting = false
 		local want = (k == Enum.KeyCode.C) and "Crouch" or "Prone"
 		stance = (stance == want) and "Stand" or want
 		if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
@@ -91,6 +112,18 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	yOff += ((EYE[stance] or 0) - yOff) * a
+	-- walk speed: sprint ends when W is released or you slow walk
+	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or UIS:IsKeyDown(Enum.KeyCode.LeftAlt)) then sprinting = false; updateStatus() end
+	if hum then
+		local base = hum:GetAttribute("BaseWalkSpeed")
+		if not base then base = hum.WalkSpeed; hum:SetAttribute("BaseWalkSpeed", base) end
+		local mult = (stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1
+		if sprinting then mult = MOVE.Sprint
+		elseif UIS:IsKeyDown(Enum.KeyCode.LeftAlt) and not free then mult *= MOVE.Slow
+		else mult *= MOVE.Walk end
+		local want = base * mult
+		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
+	end
 	if hum then hum.CameraOffset = Vector3.new(off, yOff, 0) end
 	-- Siege-style lean: the view slides sideways but the screen does NOT roll.
 	-- Only the body (server tilts the waist) and the gun viewmodel tilt.
@@ -102,7 +135,7 @@ _G.MechCursorFree = function() return free end
 
 -- no jumping
 local function noJump(char)
-	stance = "Stand"; updateStatus()
+	stance = "Stand"; sprinting = false; updateStatus()
 	local h = char:WaitForChild("Humanoid")
 	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 end

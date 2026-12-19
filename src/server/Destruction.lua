@@ -5,7 +5,8 @@
 -- melee a ~1 stud punch hole, charges a big hole. Broken wood throws thin splinters, not blocks.
 -- The original panel part stays hidden (no collide/query) and keeps the reinforce prompt; reinforcing patches it.
 -- Glass shatters on any hit.
--- Hatch: charges and melee only. Barricade: a few bullets or one melee.
+-- Hatch: charges and melee only.
+-- Barricades: 12 horizontal planks; each plank breaks on its own (see BARRICADE below).
 -- Anything with attribute Reinforced = true never breaks. Frames / Brick / Floor never break.
 local Debris = game:GetService("Debris")
 local D = {}
@@ -16,6 +17,13 @@ local WOOD = Color3.fromRGB(176,142,98)
 local panels = {}                               -- hidden panel part -> plank data
 local plankOf = setmetatable({}, {__mode = "k"}) -- plank part -> {data, col}
 D.WOOD = WOOD
+
+-- ===== barricade tuning =====
+-- A plank has PlankHP. A bullet does Bullet to the plank it hits and Splash to the planks either side,
+-- so an AR needs ~20 well-spread hits for a full barricade, but hammering one spot only breaks that slit.
+-- Melee does Melee to every plank within MeleeReach studs of the hit (~4 planks): ~3 hits clear it.
+D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, Melee = 100, MeleeReach = 1.1,
+	Thick = 0.22, Gap = 0.05, Color = Color3.fromRGB(92,76,58)}
 local function isProtected(p) return p:GetAttribute("Reinforced") == true end
 
 function D.spark(pos, normal)
@@ -202,6 +210,23 @@ function D.Damage(part, pos, kind, dir)
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then breakWhole(part, push); return true end
+	if part:GetAttribute("BarricadePlank") then
+		local B = D.BARRICADE
+		local m = part.Parent
+		local up = m:GetAttribute("Up") or Vector3.yAxis
+		for _, pl in ipairs(m:GetChildren()) do
+			if pl:IsA("BasePart") and pl:GetAttribute("BarricadePlank") then
+				local dv = math.abs((pl.Position - pos):Dot(up))
+				local dmg = 0
+				if kind == "melee" then
+					if dv <= B.MeleeReach then dmg = B.Melee end
+				elseif pl == part then dmg = B.Bullet
+				elseif dv <= pl.Size.Y * 1.2 then dmg = B.Splash end
+				if dmg > 0 then D.HurtPlank(pl, dmg, push) end
+			end
+		end
+		return true
+	end
 	if part:GetAttribute("Barricade") then
 		local hp = (part:GetAttribute("HP") or 4) - (kind == "melee" and 4 or 1)
 		if hp <= 0 then breakWhole(part, push) else part:SetAttribute("HP", hp) end
@@ -235,6 +260,7 @@ function D.Blast(pos, radius)
 			local info = plankOf[p]
 			if info then hit[info.data] = true
 			elseif isSoft(p) then hit[D.Prepare(p)] = true
+			elseif p:GetAttribute("BarricadePlank") then D.HurtPlank(p, math.huge, (p.Position - pos).Unit)
 			elseif p:GetAttribute("Glass") or p:GetAttribute("Barricade") or p:GetAttribute("Hatch") then
 				breakWhole(p, (p.Position - pos).Unit)
 			end
@@ -258,6 +284,81 @@ function D.Blast(pos, radius)
 	local e = Instance.new("Explosion")
 	e.Position = pos; e.BlastRadius = 0; e.BlastPressure = 0; e.DestroyJointRadiusPercent = 0
 	e.Parent = workspace
+end
+
+-- ===== barricades =====
+-- Builds 12 weathered horizontal planks across an opening (slot part), nailed at both ends.
+-- Returns the model; it destroys itself when the last plank breaks.
+function D.BuildBarricade(slot, fromPos)
+	local B = D.BARRICADE
+	local s = slot.Size
+	local dims = {X = s.X, Y = s.Y, Z = s.Z}
+	local thin = "X"
+	for _, k in ipairs({"Y","Z"}) do if dims[k] < dims[thin] then thin = k end end
+	local AXV = {X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis}
+	local others = {}
+	for _, k in ipairs({"X","Y","Z"}) do if k ~= thin then table.insert(others, k) end end
+	local cf = slot.CFrame
+	local function upness(k) return math.abs(cf:VectorToWorldSpace(AXV[k]).Y) end
+	local vk, uk = others[1], others[2]
+	if upness(uk) > upness(vk) then vk, uk = uk, vk end
+	local uW, vW, tW = cf:VectorToWorldSpace(AXV[uk]), cf:VectorToWorldSpace(AXV[vk]), cf:VectorToWorldSpace(AXV[thin])
+	if vW.Y < 0 then vW = -vW end
+	-- sit on the builder's side of the opening, flush with its face
+	local side = (fromPos and (fromPos - cf.Position):Dot(tW) < 0) and -1 or 1
+	local centre = cf.Position + tW * side * (math.max(0, dims[thin] / 2 - B.Thick / 2))
+	local W, H = dims[uk] + 0.3, dims[vk]
+	local pitch = H / B.Planks
+	local m = Instance.new("Model"); m.Name = "Barricade"
+	m:SetAttribute("Up", vW)
+	local rng = Random.new()
+	local h0, s0, v0 = B.Color:ToHSV()
+	for i = 1, B.Planks do
+		local p = Instance.new("Part")
+		p.Name = "Plank"; p.Anchored = true
+		p.Size = Vector3.new(W + rng:NextNumber(-0.15, 0.15), pitch - B.Gap, B.Thick)
+		p.CFrame = CFrame.fromMatrix(centre + vW * (-H/2 + pitch * (i - 0.5)) + uW * rng:NextNumber(-0.06, 0.06), uW, vW)
+		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.85, 1.1), v0 * rng:NextNumber(0.8, 1.12))
+		p.Material = Enum.Material.Wood
+		p:SetAttribute("BarricadePlank", true); p:SetAttribute("HP", B.PlankHP)
+		for _, x in ipairs({-1, 1}) do
+			local n = Instance.new("Part")
+			n.Name = "Nail"; n.Anchored = true; n.CanCollide = false; n.CanQuery = false; n.CanTouch = false; n.CastShadow = false
+			n.Size = Vector3.new(0.09, 0.09, 0.03); n.Color = Color3.fromRGB(45,42,40); n.Material = Enum.Material.Metal
+			n.CFrame = p.CFrame * CFrame.new(x * (p.Size.X/2 - 0.2), 0, B.Thick/2 + 0.01)
+			n.Parent = p
+			local n2 = n:Clone(); n2.CFrame = p.CFrame * CFrame.new(x * (p.Size.X/2 - 0.2), 0, -B.Thick/2 - 0.01); n2.Parent = p
+		end
+		p.Parent = m
+	end
+	m.Parent = slot.Parent
+	return m
+end
+
+-- Damage one barricade plank. First hit: it darkens, cracks loose and sags a little (clear damaged state).
+-- At 0 HP it splinters away; when no planks are left the barricade is gone.
+function D.HurtPlank(p, dmg, push)
+	if not p.Parent then return end
+	local hp = (p:GetAttribute("HP") or 100) - dmg
+	local m = p.Parent
+	splinters(p.CFrame, p.Color, (hp <= 0) and 5 or 1, push)
+	if hp <= 0 then
+		p:Destroy()
+		local left = 0
+		for _, c in ipairs(m:GetChildren()) do if c:IsA("BasePart") then left += 1 end end
+		if left == 0 then m:Destroy() end
+		return
+	end
+	if not p:GetAttribute("Cracked") then
+		p:SetAttribute("Cracked", true)
+		p.Color = p.Color:Lerp(Color3.fromRGB(30,24,18), 0.35)
+		local tilt = CFrame.Angles(0, 0, math.rad((math.random() < 0.5 and -1 or 1) * (3 + math.random() * 4)))
+		local shift = CFrame.new(0, -0.04, ((push or Vector3.zero):Dot(p.CFrame.LookVector) >= 0 and 1 or -1) * 0.05)
+		local new = p.CFrame * shift * tilt
+		for _, n in ipairs(p:GetChildren()) do if n:IsA("BasePart") then n.CFrame = new * p.CFrame:ToObjectSpace(n.CFrame) end end
+		p.CFrame = new
+	end
+	p:SetAttribute("HP", hp)
 end
 
 -- ===== Reinforcement =====

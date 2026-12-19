@@ -63,15 +63,49 @@ local function fromMesh(src, anchored)
 	return model, list
 end
 
-function G.Build(anchored)
-	local src = script.Parent:FindFirstChild("GrenadeMesh")
+-- Flashbang (modelled after the reference: steel can with rows of round vents, a green band,
+-- hex end caps, fuse + spoon + ring on top). Part-built until a Blender mesh "FlashMesh" is imported.
+local GREY, DARKG, GREEN, HOLE = Color3.fromRGB(120, 122, 118), Color3.fromRGB(78, 80, 78), Color3.fromRGB(110, 140, 110), Color3.fromRGB(20, 20, 20)
+local FR, FH = 0.13, 0.5
+local FLASH = {
+	{"Body", V(FH, 2*FR, 2*FR), CYL_UP, GREY, MET, Enum.PartType.Cylinder},
+	{"Band", V(0.1, 2*FR + 0.01, 2*FR + 0.01), CYL_UP, GREEN, PLA, Enum.PartType.Cylinder},
+	{"CapTop", V(0.08, 2*FR + 0.05, 2*FR + 0.05), CFrame.new(0, FH/2 - 0.02, 0) * CYL_UP, DARKG, MET, Enum.PartType.Cylinder},
+	{"CapBottom", V(0.08, 2*FR + 0.05, 2*FR + 0.05), CFrame.new(0, -FH/2 + 0.02, 0) * CYL_UP, DARKG, MET, Enum.PartType.Cylinder},
+	{"FuseBody", V(0.1, 0.13, 0.13), CFrame.new(0, FH/2 + 0.07, 0) * CYL_UP, DARKG, MET, Enum.PartType.Cylinder},
+	{"Striker", V(0.06, 0.06, 0.12), CFrame.new(0, FH/2 + 0.12, -0.04), DARKG, MET},
+	{"SpoonTop", V(0.07, 0.02, 0.16), CFrame.new(0, FH/2 + 0.14, 0.04), GREY, MET},
+	{"SpoonSide", V(0.07, FH, 0.02), CFrame.new(0, 0.03, FR + 0.05) * CFrame.Angles(math.rad(-4), 0, 0), GREY, MET},
+}
+for row = -1, 1 do
+	for i = 0, 5 do
+		if row ~= 0 then
+			local a = i / 6 * math.pi * 2 + (row > 0 and 0.5 or 0)
+			table.insert(FLASH, {"Vent", V(0.012, 0.07, 0.07),
+				CFrame.new(math.cos(a) * FR, row * 0.15, math.sin(a) * FR) * CFrame.Angles(0, -a, 0), HOLE, PLA, Enum.PartType.Cylinder})
+		end
+	end
+end
+do
+	local c = CFrame.new(0.12, FH/2 + 0.06, 0)
+	for i = 0, 9 do
+		local a = (i + 0.5) / 10 * math.pi * 2
+		table.insert(FLASH, {"Ring" .. i, V(0.02, 0.07, 0.02),
+			c * CFrame.Angles(0, math.rad(90), 0) * CFrame.new(math.cos(a) * 0.1, math.sin(a) * 0.1, 0) * CFrame.Angles(0, 0, a), STEEL, MET})
+	end
+end
+local SPECS = {Frag = {SPEC, "GrenadeMesh"}, Flash = {FLASH, "FlashMesh"}}
+
+function G.Build(anchored, kind)
+	local def = SPECS[kind or "Frag"] or SPECS.Frag
+	local src = script.Parent:FindFirstChild(def[2])
 	if src then
 		local model, list = fromMesh(src, anchored)
 		if model then return model, list end
 	end
 	local model = Instance.new("Model"); model.Name = "Grenade"
 	local list, body = {}, nil
-	for _, d in ipairs(SPEC) do
+	for _, d in ipairs(def[1]) do
 		local p = Instance.new("Part")
 		p.Name = d[1]; p.Size = d[2]; p.Color = d[4]; p.Material = d[5]
 		if d[6] then p.Shape = d[6] end
@@ -102,11 +136,11 @@ function G.BuildPhysical(cf)
 end
 
 -- ===== flight: one shared simulation, so the client's arc preview is exactly where the server's grenade goes =====
-G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 5.0, 55, 8, 1.6
+G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 3.5, 55, 8, 1.6 -- frags + flashbangs both go off 3.5 s in
 G.DT = 1 / 60
-G.BOUNCE = 0.35      -- fraction of the into-surface speed kept on a bounce
-G.KEEP = 0.75        -- fraction of the along-surface speed kept on a bounce
-G.ROLL_DRAG = 3      -- per second, while sliding / rolling on a surface
+G.BOUNCE = 0.3      -- fraction of the into-surface speed kept on a bounce
+G.KEEP = 0.6         -- fraction of the along-surface speed kept on a bounce
+G.ROLL_DRAG = 9      -- per second, while sliding / rolling on a surface
 G.MIN_BOUNCE = 6     -- slower impacts than this just land and roll
 
 function G.Launch(origin, dir)

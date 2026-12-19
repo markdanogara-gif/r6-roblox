@@ -1,25 +1,28 @@
--- Grenade: hold X to pull the pin and hold it (cooking: it goes off 5 s after X was pressed),
--- release X to throw. Right-click while holding puts the pin back (cancel).
--- While held, an arc preview shows the flight path, bounces and where it ends up when the fuse runs out.
--- The server (MechanicsServer) owns the fuse and the explosion; values below mirror it.
+-- Grenades + flashbangs (keys from Binds: Grenade = X, Flash = middle mouse).
+-- Hold the key to take it out, release to throw; Aim (right-click) while holding puts it away.
+-- Frag: the pin comes out when you press, so it's cooking - it goes off 3.5 s later wherever it is,
+-- and the crosshair blinks faster as the fuse runs down (GunClient reads the CookStart attribute).
+-- Flashbang: same throw, but the fuse only starts when it leaves your hand (no cooking).
+-- While held, a solid white line shows the flight path with its bounces up to where it goes off.
+-- The server (MechanicsServer) owns fuse, flight and explosion; both use the shared Grenade.Step.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local G = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
+local Binds = require(RS:WaitForChild("Binds"))
 local remotes = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 
 local FUSE = G.FUSE
-local BLAST = 3
+local KINDS = {Frag = {bind = "Grenade", attr = "HUD_Gadget", cook = true}, Flash = {bind = "Flash", attr = "HUD_Special", cook = false}}
 
-local holding, t0, stowed, throwT
+local holding, kind, t0, stowed, throwT
 local hands, handParts, nade, nadeList
 local preview = Instance.new("Folder"); preview.Name = "GrenadeArc"
-local dots, marks = {}, {}
-local ring
-
+local segs = {}
 local function newPart(size, color, shape, parent)
 	local p = Instance.new("Part")
 	p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
@@ -28,10 +31,8 @@ local function newPart(size, color, shape, parent)
 	p.Parent = parent
 	return p
 end
-for i = 1, 70 do dots[i] = newPart(Vector3.new(0.12, 0.12, 0.12), Color3.fromRGB(255, 255, 255), Enum.PartType.Ball, preview); dots[i].Transparency = 0.25 end
-for i = 1, 5 do marks[i] = newPart(Vector3.new(0.28, 0.28, 0.28), Color3.fromRGB(255, 190, 60), Enum.PartType.Ball, preview) end
-ring = newPart(Vector3.new(0.05, BLAST * 2, BLAST * 2), Color3.fromRGB(255, 70, 50), Enum.PartType.Cylinder, preview)
-ring.Transparency = 0.6
+for i = 1, 120 do segs[i] = newPart(Vector3.new(0.05, 0.05, 1), Color3.new(1, 1, 1), nil, preview) end
+local endDot = newPart(Vector3.new(0.22, 0.22, 0.22), Color3.new(1, 1, 1), Enum.PartType.Ball, preview)
 local HIDE = CFrame.new(0, -1e4, 0)
 
 -- ===== FP hands (same style as the reinforce hands) =====
@@ -60,6 +61,7 @@ local function reEquip()
 end
 local function clear(keepHandsFor)
 	holding = false
+	plr:SetAttribute("CookStart", nil)
 	preview.Parent = nil
 	if nade then nade:Destroy(); nade = nil end
 	if hands then
@@ -70,24 +72,25 @@ local function clear(keepHandsFor)
 	reEquip()
 end
 
-local function start()
+local function start(k)
 	local hum = myHum()
 	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen then return end
-	if plr:GetAttribute("HUD_Gadget") == 0 then return end
-	if throwT and os.clock() - throwT < 0.55 then return end -- server cooldown
-	holding, t0, throwT = true, os.clock(), nil
-	remotes:WaitForChild("Grenade"):FireServer("Cook")
+	if plr:GetAttribute(KINDS[k].attr) == 0 then return end
+	if throwT and os.clock() - throwT < 0.35 then return end
+	holding, kind, t0, throwT = true, k, os.clock(), nil
+	remotes:WaitForChild("Grenade"):FireServer("Cook", k)
+	if KINDS[k].cook then plr:SetAttribute("CookStart", t0) end
 	local tool = plr.Character:FindFirstChildOfClass("Tool")
 	if tool then stowed = tool; hum:UnequipTools() end
 	if hands then hands:Destroy() end
 	hands, handParts = makeHands(); hands.Parent = cam
-	nade, nadeList = G.Build(true); nade.Parent = hands
+	nade, nadeList = G.Build(true, k); nade.Parent = hands
 	preview.Parent = cam
 end
 
 local function throw()
 	if not holding then return end
-	remotes.Grenade:FireServer("Throw", cam.CFrame.Position, cam.CFrame.LookVector)
+	remotes.Grenade:FireServer("Throw", cam.CFrame.Position, cam.CFrame.LookVector, kind)
 	throwT = os.clock()
 	if nade then nade:Destroy(); nade = nil end
 	clear(0.3)
@@ -101,43 +104,43 @@ end
 
 UIS.InputBegan:Connect(function(i, gp)
 	if gp then return end
-	if i.KeyCode == Enum.KeyCode.X then start()
-	elseif i.UserInputType == Enum.UserInputType.MouseButton2 and holding then cancel() end
+	if Binds.is(i, "Grenade") then start("Frag")
+	elseif Binds.is(i, "Flash") then start("Flash")
+	elseif holding and Binds.is(i, "Aim") then cancel() end
 end)
 UIS.InputEnded:Connect(function(i)
-	if i.KeyCode == Enum.KeyCode.X then throw() end
+	if holding and Binds.is(i, KINDS[kind].bind) then throw() end
 end)
+local function hookChar(char)
+	char.ChildAdded:Connect(function(c)
+		-- switching to a weapon while holding puts the grenade away
+		if holding and c:IsA("Tool") then stowed = nil; cancel() end
+	end)
+end
 plr.CharacterAdded:Connect(function(char)
 	if holding then clear() end
 	stowed = nil
-	char.ChildAdded:Connect(function(c)
-		-- switching to a gun (1/2/3) while holding puts the grenade away
-		if holding and c:IsA("Tool") then stowed = nil; cancel() end
-	end)
+	hookChar(char)
 end)
-if plr.Character then
-	plr.Character.ChildAdded:Connect(function(c) if holding and c:IsA("Tool") then stowed = nil; cancel() end end)
-end
+if plr.Character then hookChar(plr.Character) end
 
--- ===== arc preview: same launch as the server, stepped with gravity, bouncing off solid surfaces =====
+-- ===== arc preview: the same steps the server flies the grenade with =====
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 params.RespectCanCollide = true
 local function simulate(timeLeft)
 	params.FilterDescendantsInstances = {plr.Character, cam}
 	local p, v = G.Launch(cam.CFrame.Position, cam.CFrame.LookVector)
-	local pts, bounces, t, step = {}, {}, 0, 0
+	local pts, t, step = {p}, 0, 0
 	while t < timeLeft do
 		local bounced
-		p, v, bounced = G.Step(p, v, params)
-		if bounced and #bounces < #marks then table.insert(bounces, p) end
+		p, v = G.Step(p, v, params)
 		t += G.DT; step += 1
-		if step % 3 == 0 and #pts < #dots then table.insert(pts, p) end
+		if step % 2 == 0 and #pts <= #segs then table.insert(pts, p) end
 		if v == Vector3.zero then break end
 	end
-	-- the blast ring lies on whatever it ends up resting on
-	local down = workspace:Raycast(p, Vector3.new(0, -2, 0), params)
-	return pts, bounces, down and down.Position or p, down and down.Normal or Vector3.yAxis
+	table.insert(pts, p)
+	return pts
 end
 
 RunService.RenderStepped:Connect(function()
@@ -147,17 +150,22 @@ RunService.RenderStepped:Connect(function()
 	local L, R
 	if holding then
 		local held = now - t0
-		if held >= FUSE then clear(); return end -- it went off in the hand (server explodes it)
+		if KINDS[kind].cook and held >= FUSE then clear(); return end -- went off in the hand (server explodes it)
 		local up = ease(held / 0.3)
 		L = Vector3.new(-0.55, -2.0, -1.2):Lerp(Vector3.new(-0.45, -0.75, -1.6), up)  -- left hand points at the target
 		R = Vector3.new(0.6, -2.0, -1.0):Lerp(Vector3.new(0.55, -0.45, -1.05), up)  -- right hand cocked back
-		-- arc
-		local pts, bounces, land, n = simulate(FUSE - held)
-		for i, d in ipairs(dots) do d.CFrame = pts[i] and CFrame.new(pts[i]) or HIDE end
-		for i, m in ipairs(marks) do m.CFrame = bounces[i] and CFrame.new(bounces[i]) or HIDE end
-		ring.CFrame = CFrame.new(land, land + n) * CFrame.Angles(0, math.rad(90), 0)
-		-- the fuse speeds up the pulse as it runs down
-		ring.Transparency = 0.45 + 0.25 * math.sin(held * (4 + held * 3))
+		local pts = simulate(KINDS[kind].cook and (FUSE - held) or FUSE)
+		for i, sg in ipairs(segs) do
+			local a, b = pts[i], pts[i + 1]
+			if a and b and (b - a).Magnitude > 1e-3 then
+				local len = (b - a).Magnitude
+				sg.Size = Vector3.new(0.05, 0.05, len + 0.03)
+				sg.CFrame = CFrame.lookAt((a + b) / 2, b)
+			else
+				sg.CFrame = HIDE
+			end
+		end
+		endDot.CFrame = CFrame.new(pts[#pts])
 	else
 		local k = ease(((now - (throwT or now)) / 0.25))
 		L = Vector3.new(-0.45, -0.75, -1.6):Lerp(Vector3.new(-0.6, -1.6, -1.1), k)
@@ -174,4 +182,25 @@ RunService.RenderStepped:Connect(function()
 			if e[1].Name:sub(1, 4) == "Ring" then e[1].Transparency = (now - t0 > 0.15) and 1 or 0 end -- pin pulled
 		end
 	end
+end)
+
+-- ===== flashbang effect: white-out if you can see it go off =====
+local flashGui = Instance.new("ScreenGui"); flashGui.Name = "FlashEffect"; flashGui.IgnoreGuiInset = true
+flashGui.DisplayOrder = 40; flashGui.ResetOnSpawn = false; flashGui.Parent = plr:WaitForChild("PlayerGui")
+local white = Instance.new("Frame"); white.Size = UDim2.fromScale(1, 1); white.BackgroundColor3 = Color3.new(1, 1, 1)
+white.BackgroundTransparency = 1; white.BorderSizePixel = 0; white.Parent = flashGui
+remotes:WaitForChild("FlashBang").OnClientEvent:Connect(function(pos)
+	local from = cam.CFrame.Position
+	local to = pos - from
+	local d = to.Magnitude
+	if d > 60 then return end
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = {plr.Character, cam}; rp.RespectCanCollide = true
+	local hit = workspace:Raycast(from, to * 0.98, rp)
+	if hit then return end -- behind cover
+	local facing = cam.CFrame.LookVector:Dot(to.Unit)
+	local k = math.clamp(1 - d / 60, 0, 1) * (facing > 0.4 and 1 or (facing > -0.2 and 0.5 or 0.2))
+	if k < 0.05 then return end
+	white.BackgroundTransparency = 1 - math.min(1, k * 1.6)
+	TweenService:Create(white, TweenInfo.new(0.8 + 3.5 * k, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {BackgroundTransparency = 1}):Play()
 end)

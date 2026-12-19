@@ -7,6 +7,7 @@ local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local remotes = RS:WaitForChild("MechRemotes")
+local Binds = require(RS:WaitForChild("Binds"))
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 plr.CameraMode = Enum.CameraMode.LockFirstPerson
@@ -36,7 +37,14 @@ end
 local ammo = text(UDim2.new(1,-24,1,-24), Vector2.new(1,1), Enum.TextXAlignment.Right, UDim2.fromOffset(240,28)); ammo.TextSize = 24; ammo.Text = ""
 local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.Left, UDim2.fromOffset(700,40))
 help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
-help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · hold X grenade (release throws, RMB cancels) · I inspect · P settings · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · W + tap Shift sprint · hold Alt slow walk · M: cursor"
+local function helpText()
+	local L = Binds.label
+	help.Text = string.format("%s fire · %s reload · %s/%s lean · %s crouch · %s prone · %s melee · hold %s grenade · hold %s flashbang · %s inspect · %s/%s or wheel: weapons · %s breach charge (hold %s to place, %s again to blow) · %s ping · %s settings · W + tap %s sprint · hold %s slow walk · %s cursor",
+		L("Fire"), L("Reload"), L("LeanLeft"), L("LeanRight"), L("Crouch"), L("Prone"), L("Melee"), L("Grenade"), L("Flash"), L("Inspect"),
+		L("Primary"), L("Secondary"), L("Breach"), L("Interact"), L("Breach"), L("Ping"), L("Settings"), L("Sprint"), L("SlowWalk"), L("Cursor"))
+end
+helpText()
+plr.AttributeChanged:Connect(function(a) if a:sub(1, 5) == "Bind_" then helpText() end end)
 local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignment.Center, UDim2.fromOffset(400,24))
 
 local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
@@ -70,21 +78,25 @@ _G.MechStance = function() return stance end
 local function updateStatus()
 	local s = {}
 	if free then table.insert(s, "CURSOR FREE (M to lock)") end
-	if lean ~= 0 then table.insert(s, lean < 0 and "LEAN LEFT" or "LEAN RIGHT") end
-	if stance ~= "Stand" then table.insert(s, string.upper(stance)) end
-	if sprinting then table.insert(s, "SPRINT") end
+	-- (no lean / sprint / stance text: Mark asked for those messages to go; stance is on the HUD)
 	status.Text = table.concat(s, "   ")
-	for _, f in ipairs(cross) do f.Visible = not free end
+	for _, f in ipairs(cross) do f.Visible = false end -- GunClient draws the crosshair
 end
 updateStatus()
 
 UIS.InputBegan:Connect(function(input, gp)
 	local k = input.KeyCode
-	if k == Enum.KeyCode.M and not gp then
+	if Binds.is(input, "Cursor") and not gp then
 		free = not free; updateStatus(); return
 	end
 	if gp then return end
-	if k == Enum.KeyCode.LeftShift or k == Enum.KeyCode.RightShift then
+	if Binds.is(input, "Ping") then
+		local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {plr.Character, cam}; rp.FilterType = Enum.RaycastFilterType.Exclude
+		local res = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * 400, rp)
+		if res then remotes:WaitForChild("Ping"):FireServer(res.Position) end
+		return
+	end
+	if Binds.is(input, "Sprint") then
 		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
 		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" then
 			if stance == "Crouch" then stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance) end
@@ -94,20 +106,21 @@ UIS.InputBegan:Connect(function(input, gp)
 		end
 		return
 	end
-	if k == Enum.KeyCode.C or k == Enum.KeyCode.LeftControl or k == Enum.KeyCode.RightControl then
+	if Binds.is(input, "Crouch") or Binds.is(input, "Prone") then
 		sprinting = false
-		local want = (k == Enum.KeyCode.C) and "Crouch" or "Prone"
+		local want = Binds.is(input, "Crouch") and "Crouch" or "Prone"
 		stance = (stance == want) and "Stand" or want
 		if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
 		plr:SetAttribute("Stance", stance) -- HUD updates instantly; the server sets the same value
 		remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
 	end
-	if stance == "Prone" and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end
-	if sprinting and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end -- no leaning while sprinting
-	-- X (grenade) lives in GrenadeClient: hold to cook, release to throw
-	if k == Enum.KeyCode.Q then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
-	elseif k == Enum.KeyCode.E then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
-	elseif k == Enum.KeyCode.V then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
+	local isL, isR = Binds.is(input, "LeanLeft"), Binds.is(input, "LeanRight")
+	if stance == "Prone" and (isL or isR) then return end
+	if sprinting and (isL or isR) then return end -- no leaning while sprinting
+	-- grenade / flashbang live in GrenadeClient: hold to take out, release to throw
+	if isL then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
+	elseif isR then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
+	elseif Binds.is(input, "Melee") then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
 end)
 
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -133,13 +146,28 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	roll += (-lean * math.rad(12) - roll) * a
 	yOff += ((EYE[stance] or 0) - yOff) * a
 	-- walk speed: sprint ends when W is released or you slow walk
-	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or UIS:IsKeyDown(Enum.KeyCode.LeftAlt) or UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)) then sprinting = false; updateStatus() end
+	-- right-click during a sprint drops you to walking speed; GunClient brings the sights up at the slower post-sprint rate
+	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or Binds.down("SlowWalk") or Binds.down("Aim")) then sprinting = false; updateStatus() end
 	if hum then
 		local walk = setting("WalkSpeed", MOVE.Walk)
 		local want = walk * ((stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1)
 		if sprinting then want = setting("SprintSpeed", MOVE.Sprint)
-		elseif UIS:IsKeyDown(Enum.KeyCode.LeftAlt) and not free then want *= MOVE.Slow end
+		elseif Binds.down("SlowWalk") and not free then want *= MOVE.Slow end
 		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
+		-- footsteps follow how fast you're actually moving: Roblox's step loop is tuned for 16 studs/s
+		-- at PlaybackSpeed 1.85, so scale its rate by speed and make slow movement quieter
+		local root = char:FindFirstChild("HumanoidRootPart")
+		local run = root and root:FindFirstChild("Running")
+		if run and run:IsA("Sound") then
+			local v = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+			run.PlaybackSpeed = math.clamp(1.85 * v / 16, 0.6, 2.4)
+			run.Volume = math.clamp(0.15 + 0.5 * v / 16, 0.1, 0.65)
+		end
+		local land = root and root:FindFirstChild("Landing")
+		if land and land:IsA("Sound") then
+			local v = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+			land.Volume = math.clamp(0.2 + 0.6 * v / 16, 0.2, 0.9)
+		end
 	end
 	if hum then hum.CameraOffset = Vector3.new(off, yOff, 0) end
 	-- Siege-style lean: the view slides sideways but the screen does NOT roll.
@@ -375,10 +403,16 @@ local function doVault()
 	vaulting = false
 end
 
-CAS:BindActionAtPriority("MechVault", function(_, state)
-	if state == Enum.UserInputState.Begin then task.spawn(doVault) end
-	return Enum.ContextActionResult.Sink
-end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Space)
+local function bindVault()
+	CAS:UnbindAction("MechVault")
+	local k = Binds.keyCode("Vault") or Enum.KeyCode.Space
+	CAS:BindActionAtPriority("MechVault", function(_, state)
+		if state == Enum.UserInputState.Begin then task.spawn(doVault) end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value, k)
+end
+bindVault()
+plr:GetAttributeChangedSignal("Bind_Vault"):Connect(bindVault)
 
 plr.CharacterAdded:Connect(function() lean = 0 -- respawn
 	_G.MechLeanRoll = 0; updateStatus() end)

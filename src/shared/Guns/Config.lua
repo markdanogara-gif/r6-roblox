@@ -67,7 +67,7 @@ C.Guns = {
 	},
 }
 
-C.Order = {"Ridgeback", "Hornet", "Warden"}
+C.Order = {"Ridgeback", "Hornet"} -- pistol removed from the loadout (Dec 19); its stats stay above
 
 C.Sounds = {
 	MagOut = "rbxassetid://73101374043473",

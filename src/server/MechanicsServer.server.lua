@@ -41,6 +41,7 @@ local function addPrompt(part, action, object, hold)
 	local pr = Instance.new("ProximityPrompt")
 	pr.ActionText = action; pr.ObjectText = object; pr.HoldDuration = hold
 	pr.KeyboardKeyCode = Enum.KeyCode.F; pr.MaxActivationDistance = 6; pr.RequiresLineOfSight = false
+	pr.Style = Enum.ProximityPromptStyle.Custom -- GameHUD draws a small clean indicator instead of the black box
 	pr.Parent = att
 	return pr
 end
@@ -396,64 +397,103 @@ local function stanceReset(p) p:SetAttribute("Stance", "Stand") end
 Players.PlayerAdded:Connect(function(p) stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end
 
--- ===== grenades (secondary utility, X) =====
--- Hold X: pin pulled, the fuse starts (cooking). Release X: thrown along your view.
--- It explodes FUSE seconds after X was first pressed, wherever it is - in the air, on the floor,
--- or still in your hand if you hold too long. Unlimited on the test map (HUD shows infinity).
--- Hurts people (falloff), punches holes in soft walls, smashes barricade slats and glass. No hatches.
--- Flight is the shared Grenade.Step simulation (ReplicatedStorage.Guns.Grenade), same as the client's arc preview.
+-- ===== grenades + flashbangs =====
+-- Frag (Grenade bind, X): hold to pull the pin and cook, release to throw. Goes off 3.5 s after the pin
+-- was pulled - in the air, on the floor, or in your hand if you hold too long. Kills everyone within
+-- 2 m (6.5 studs, Siege scale 3.25 studs/m) who isn't behind solid cover, and blasts soft walls/glass.
+-- Flashbang (Flash bind, middle mouse): same throw, can't be cooked: 3.5 s from release. Blinds anyone
+-- who can see it (client side: GrenadeClient). Both unlimited on the test map.
+-- Flight is the shared Grenade.Step simulation (ReplicatedStorage.Guns.Grenade), same as the arc preview.
 local Grenade = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
-local GRENADES = -1          -- -1 = unlimited
-local GRENADE_FUSE = 5.0     -- from the moment X is pressed
-local GRENADE_RADIUS = 3
+local GRENADES = -1          -- -1 = unlimited (HUD shows infinity)
+local FLASHBANGS = -1
+local GRENADE_FUSE = Grenade.FUSE
+local KILL_RADIUS = 6.5      -- 2 m
+local GRENADE_RADIUS = 3     -- destruction radius
 local GRENADE_SOUND = 134825578212679
 local grenadeRemote = remotes:FindFirstChild("Grenade")
 if not grenadeRemote then grenadeRemote = Instance.new("RemoteEvent"); grenadeRemote.Name = "Grenade"; grenadeRemote.Parent = remotes end
-local cooking = {}   -- plr -> {t0, token}
+local flashRemote = remotes:FindFirstChild("FlashBang")
+if not flashRemote then flashRemote = Instance.new("RemoteEvent"); flashRemote.Name = "FlashBang"; flashRemote.Parent = remotes end
+local cooking = {}   -- plr -> {t0, kind}
 local lastThrow = {}
-local function explode(pos)
+local function explode(pos, thrower)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
 	game:GetService("Debris"):AddItem(a, 5)
 	playCue(a, {id = GRENADE_SOUND, vol = 1.2, pitch = 1, start = 0})
+	-- instant kill inside 2 m unless solid cover is in the way
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
+	local chars = {}
+	for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(chars, p.Character) end end
+	for _, m in ipairs(workspace:GetDescendants()) do
+		if m:IsA("Humanoid") and m.Parent and not table.find(chars, m.Parent) then table.insert(chars, m.Parent) end
+	end
+	rp.FilterDescendantsInstances = chars
+	for _, ch in ipairs(chars) do
+		local h = ch:FindFirstChildOfClass("Humanoid")
+		local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
+		if h and root and h.Health > 0 and (root.Position - pos).Magnitude <= KILL_RADIUS then
+			local blocked = workspace:Raycast(pos, root.Position - pos, rp)
+			if not blocked then
+				if thrower then h:SetAttribute("LastHitBy", thrower.Name); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
+				h:TakeDamage(h.Health + 1)
+			end
+		end
+	end
 	D.Blast(pos, GRENADE_RADIUS, {noHatch = true})
+end
+local function flash(pos)
+	local a = Instance.new("Part")
+	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
+	a.Position = pos; a.Parent = workspace
+	game:GetService("Debris"):AddItem(a, 5)
+	playCue(a, {id = GRENADE_SOUND, vol = 0.9, pitch = 1.6, start = 0})
+	flashRemote:FireAllClients(pos)
 end
 local function handPos(char)
 	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("Head")
 	return hand and hand.Position
 end
-grenadeRemote.OnServerEvent:Connect(function(plr, action, origin, dir)
+grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local char = plr.Character
 	if action == "Cancel" then cooking[plr] = nil; return end
 	if not alive(char) then cooking[plr] = nil; return end
 	if action == "Cook" then
-		local now = os.clock()
-		if cooking[plr] or (lastThrow[plr] and now - lastThrow[plr] < 0.5) then return end
-		local left = plr:GetAttribute("HUD_Gadget") or 0
+		local kind = (a1 == "Flash") and "Flash" or "Frag"
+		local left = plr:GetAttribute(kind == "Flash" and "HUD_Special" or "HUD_Gadget") or 0
 		if left == 0 then return end
-		local c = {t0 = now}; cooking[plr] = c
-		task.delay(GRENADE_FUSE, function()
-			-- held too long: goes off in the hand
-			if cooking[plr] ~= c then return end
-			cooking[plr] = nil
-			local ch = plr.Character
-			local pos = ch and handPos(ch)
-			if pos then explode(pos) end
-		end)
+		local c = {t0 = os.clock(), kind = kind}; cooking[plr] = c
+		if kind == "Frag" then
+			task.delay(GRENADE_FUSE, function()
+				-- held too long: goes off in the hand
+				if cooking[plr] ~= c then return end
+				cooking[plr] = nil
+				local ch = plr.Character
+				local pos = ch and handPos(ch)
+				if pos then explode(pos, plr) end
+			end)
+		end
 		return
 	end
 	if action ~= "Throw" then return end
+	local origin, dir, kind = a1, a2, (a3 == "Flash") and "Flash" or "Frag"
+	if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	local now = os.clock()
+	if lastThrow[plr] and now - lastThrow[plr] < 0.3 then return end
+	-- a throw without a matching Cook (lost or late) still counts, starting the fuse now
 	local c = cooking[plr]
-	if not c or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	if not c or c.kind ~= kind then c = {t0 = now, kind = kind} end
 	cooking[plr] = nil
 	origin = validOrigin(char, origin); if not origin then return end
-	lastThrow[plr] = os.clock()
-	local left = plr:GetAttribute("HUD_Gadget") or 0
-	if left > 0 then plr:SetAttribute("HUD_Gadget", left - 1) end
-	-- flown by the shared Grenade.Step (anchored), so it follows the thrower's arc preview exactly
+	lastThrow[plr] = now
+	local attr = kind == "Flash" and "HUD_Special" or "HUD_Gadget"
+	local left = plr:GetAttribute(attr) or 0
+	if left == 0 then return end
+	if left > 0 then plr:SetAttribute(attr, left - 1) end
 	local pos, vel = Grenade.Launch(origin, dir)
-	local m, list = Grenade.Build(true)
+	local m, list = Grenade.Build(true, kind)
 	for _, e in ipairs(list) do
 		e[1].CanCollide = false; e[1].CastShadow = true
 		if e[1].Name:sub(1, 4) == "Ring" then e[1]:Destroy() end
@@ -481,9 +521,8 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, origin, dir)
 		if axis.Magnitude < 0.5 then axis = Vector3.xAxis end
 		local cf = CFrame.new(pos) * CFrame.fromAxisAngle(axis, rot) * spin
 		for _, e in ipairs(list) do if e[1].Parent == m then e[1].CFrame = cf * e[2] end end
-		if not spoonOff and os.clock() - lastThrow[plr] > 0.08 then
-			-- the spoon flies off a moment after release
-			spoonOff = true
+		if not spoonOff and os.clock() - now > 0.08 then
+			spoonOff = true -- the spoon flies off a moment after release
 			for _, e in ipairs(list) do
 				local p = e[1]
 				if p.Name:sub(1, 5) == "Spoon" then
@@ -495,14 +534,14 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, origin, dir)
 		end
 	end)
 	m.Destroying:Connect(function() flight:Disconnect() end)
-	local rest = math.max(0.05, GRENADE_FUSE - (os.clock() - c.t0))
+	local rest = (kind == "Flash") and GRENADE_FUSE or math.max(0.05, GRENADE_FUSE - (now - c.t0))
 	task.delay(rest, function()
 		if not m.Parent then return end
 		m:Destroy()
-		explode(pos)
+		if kind == "Flash" then flash(pos) else explode(pos, plr) end
 	end)
 end)
-local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES); cooking[p] = nil end
+local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES); p:SetAttribute("HUD_Special", FLASHBANGS); cooking[p] = nil end
 Players.PlayerAdded:Connect(function(p) refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end
 Players.PlayerRemoving:Connect(function(p) lastThrow[p] = nil; cooking[p] = nil end)
@@ -519,10 +558,24 @@ if not settingsRemote then settingsRemote = Instance.new("RemoteEvent"); setting
 local SETTING_RANGES = {
 	FOV = {60, 100}, WalkSpeed = {4, 24}, SprintSpeed = {6, 32},
 	LeanDist = {0.4, 2.0}, LeanSpeed = {4, 30}, GunBob = {0, 2},
+	SensX = {0.1, 3}, SensY = {0.1, 3}, AdsSens = {0.1, 2},
 }
+local Binds = require(RS:WaitForChild("Binds"))
 local function applySetting(p, k, v)
 	local r = SETTING_RANGES[k]
-	if r and type(v) == "number" and v == v then p:SetAttribute(k, math.clamp(v, r[1], r[2])) end
+	if r and type(v) == "number" and v == v then p:SetAttribute(k, math.clamp(v, r[1], r[2])); return end
+	-- key binds: "Bind_<Action>" = KeyCode / UserInputType name (or false to reset to default)
+	local action = type(k) == "string" and k:match("^Bind_(%w+)$")
+	if action and Binds.Default[action] then
+		if v == false then p:SetAttribute(k, nil)
+		elseif type(v) == "string" and Binds.valid(v) then p:SetAttribute(k, v) end
+	end
+end
+local function settingsData(p)
+	local data = {}
+	for k in pairs(SETTING_RANGES) do data[k] = p:GetAttribute(k) end
+	for action in pairs(Binds.Default) do data["Bind_" .. action] = p:GetAttribute("Bind_" .. action) end
+	return data
 end
 local function loadSettings(p)
 	if not okStore then return end
@@ -539,11 +592,22 @@ settingsRemote.OnServerEvent:Connect(function(p, t)
 		task.delay(6, function()
 			pendingSave[p] = nil
 			if not p.Parent then return end
-			local data = {}
-			for k in pairs(SETTING_RANGES) do data[k] = p:GetAttribute(k) end
-			pcall(function() settingsStore:SetAsync("u" .. p.UserId, data) end)
+			pcall(function() settingsStore:SetAsync("u" .. p.UserId, settingsData(p)) end)
 		end)
 	end
 end)
 Players.PlayerAdded:Connect(loadSettings)
 for _, p in ipairs(Players:GetPlayers()) do task.spawn(loadSettings, p) end
+
+-- ===== ping (Z) =====
+-- One-player lobby: the pinger is always slot 1. Clients draw a yellow "1" marker for a few seconds.
+local pingRemote = remotes:FindFirstChild("Ping")
+if not pingRemote then pingRemote = Instance.new("RemoteEvent"); pingRemote.Name = "Ping"; pingRemote.Parent = remotes end
+local lastPing = {}
+pingRemote.OnServerEvent:Connect(function(p, pos)
+	if typeof(pos) ~= "Vector3" or pos.Magnitude > 1e5 then return end
+	if lastPing[p] and os.clock() - lastPing[p] < 0.5 then return end
+	lastPing[p] = os.clock()
+	pingRemote:FireAllClients(pos, 1, p)
+end)
+Players.PlayerRemoving:Connect(function(p) lastPing[p] = nil end)

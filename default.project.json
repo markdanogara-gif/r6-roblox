@@ -12,6 +12,7 @@
     },
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
+      "Binds": { "$path": "src/shared/Binds.lua" },
       "Guns": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true,
@@ -28,7 +29,8 @@
         "GunClient": { "$path": "src/client/GunClient.client.lua" },
         "GameHUD": { "$path": "src/client/GameHUD.client.lua" },
         "Settings": { "$path": "src/client/Settings.client.lua" },
-        "GrenadeClient": { "$path": "src/client/GrenadeClient.client.lua" }
+        "GrenadeClient": { "$path": "src/client/GrenadeClient.client.lua" },
+        "Loadout": { "$path": "src/client/Loadout.client.lua" }
       }
     },
     "StarterPack": {

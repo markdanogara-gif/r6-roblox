@@ -8,6 +8,7 @@ local SoundService = game:GetService("SoundService")
 local Debris = game:GetService("Debris")
 local C = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local M = require(RS.Guns:WaitForChild("Models"))
+local Binds = require(RS:WaitForChild("Binds"))
 local R = RS.Guns:WaitForChild("Remotes")
 local mech = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
@@ -30,6 +31,7 @@ local inspectT = nil -- I: weapon inspect start time
 -- declared up here because vmRoot / unequip use them (declaring them further down made them nil globals
 -- there, which errored every frame and broke ADS and firing)
 local sprintK = 0
+local lastSprintT = 0 -- when we were last sprinting (ADS is slower right after a sprint)
 local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
 local stowed, stowing = nil, false     -- gun put away while reinforcing
 
@@ -164,8 +166,9 @@ local function vmRoot()
 	if sprintK > 0.001 then
 		local sk = sprintK * a
 		local bk = sprintK * amt
-		off = off * CFrame.new(0.03 * sk, -0.07 * sk + math.sin(bobT * 2) * 0.018 * bk, 0.03 * sk)
-			* CFrame.Angles(-0.08 * sk, 0.2 * sk, 0.1 * sk + math.sin(bobT) * 0.012 * bk)
+		-- tucked well out of the way: down, in toward the chest, muzzle swung left and tipped down
+		off = off * CFrame.new(0.1 * sk, -0.22 * sk + math.sin(bobT * 2) * 0.018 * bk, 0.12 * sk)
+			* CFrame.Angles(-0.32 * sk, 0.55 * sk, 0.28 * sk + math.sin(bobT) * 0.012 * bk)
 	end
 	a = 1 - 0.85 * adsK -- mouse sway below keeps its old strength
 	off = off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a)
@@ -211,7 +214,6 @@ local function unequip()
 	trigger, aiming, reloading = false, false, false
 	if vm then vm:Destroy(); vm = nil end
 	cam.FieldOfView = hipFov()
-	UIS.MouseDeltaSensitivity = 1
 	showAmmo()
 end
 local function equip(tool)
@@ -396,20 +398,20 @@ end)
 -- ===== input =====
 UIS.InputBegan:Connect(function(i, gp)
 	if not cur then return end
-	if i.UserInputType == Enum.UserInputType.MouseButton1 and not gp then trigger = true
-	elseif i.UserInputType == Enum.UserInputType.MouseButton2 and not gp then aiming = true
-	elseif gp then return
-	elseif i.KeyCode == Enum.KeyCode.I then if not reloading and not aiming then inspectT = os.clock() end
-	elseif i.KeyCode == Enum.KeyCode.R then reload()
-	elseif i.KeyCode == Enum.KeyCode.B and #g.Modes > 1 then
+	if gp then return end
+	if Binds.is(i, "Fire") then trigger = true
+	elseif Binds.is(i, "Aim") then aiming = true; inspectT = nil
+	elseif Binds.is(i, "Inspect") then if not reloading and not aiming then inspectT = os.clock() end
+	elseif Binds.is(i, "Reload") then reload()
+	elseif Binds.is(i, "FireMode") and #g.Modes > 1 then
 		modeIdx[cur] = ((modeIdx[cur] or 1) % #g.Modes) + 1
 		named("Dry", 0.4, 1.4)
 		showAmmo()
 	end
 end)
 UIS.InputEnded:Connect(function(i)
-	if i.UserInputType == Enum.UserInputType.MouseButton1 then trigger = false
-	elseif i.UserInputType == Enum.UserInputType.MouseButton2 then aiming = false end
+	if Binds.is(i, "Fire") then trigger = false
+	elseif Binds.is(i, "Aim") then aiming = false end
 end)
 
 -- ===== per frame =====
@@ -424,11 +426,28 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 			if mode() == "Single" then trigger = false end
 		end
 		local want = (aiming and not reloading and not free) and 1 or 0
-		adsK = math.clamp(adsK + (want == 1 and 1 or -1) * dt / g.AdsTime, 0, 1)
+		-- coming straight out of a sprint (or right-clicking during one) the sights come up ~1.8x slower
+		local slow = (want == 1 and (sprintK > 0.15 or os.clock() - lastSprintT < 0.35)) and 1.8 or 1
+		adsK = math.clamp(adsK + (want == 1 and 1 or -1) * dt / (g.AdsTime * slow), 0, 1)
 		local k = ease(adsK)
 		local hf = hipFov()
 		cam.FieldOfView = hf + (g.AdsFov * hf / C.Shared.HipFov - hf) * k
-		UIS.MouseDeltaSensitivity = 1 + (C.Shared.AdsSensitivity - 1) * k
+	end
+	-- mouse sensitivity (Settings > Controls): SensX scales both axes through Roblox's camera, SensY is applied
+	-- as an extra pitch correction on top, AdsSens multiplies both while aiming.
+	do
+		local sx = plr:GetAttribute("SensX") or 1
+		local sy = plr:GetAttribute("SensY") or 1
+		local ads = plr:GetAttribute("AdsSens") or C.Shared.AdsSensitivity
+		UIS.MouseDeltaSensitivity = sx * (1 + (ads - 1) * ease(adsK))
+		if math.abs(sy - sx) > 1e-3 and not cursorFree() then
+			local md = UIS:GetMouseDelta() -- already scaled by MouseDeltaSensitivity
+			local gs = UserSettings():GetService("UserGameSettings").MouseSensitivity
+			local extra = -md.Y * 0.0015 * math.pi * gs * (sy / sx - 1)
+			local c = cam.CFrame
+			local rot = (c - c.Position) * CFrame.Angles(extra, 0, 0)
+			if math.abs(rot.LookVector.Y) < 0.98 then cam.CFrame = CFrame.new(c.Position) * rot end
+		end
 	end
 	-- apply recoil to the camera smoothly
 	local step = math.min(1, dt * 28)
@@ -463,6 +482,15 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 		f.Position = UDim2.new(0.5, pos[i][1], 0.5, pos[i][2])
 	end
 	dot.Visible = show or noGun
+	-- cooking a grenade: the crosshair blinks red/white, faster as the fuse runs down
+	local cook = plr:GetAttribute("CookStart")
+	local col = Color3.new(1, 1, 1)
+	if type(cook) == "number" then
+		local t = os.clock() - cook
+		if (t * (3 + t * 2.5)) % 1 < 0.5 then col = Color3.fromRGB(255, 70, 50) end
+	end
+	for _, f in ipairs(cross) do f.BackgroundColor3 = col end
+	dot.BackgroundColor3 = col
 	if not vm or not cur then return end
 	-- hide the third-person gun in first person
 	for _, d in ipairs(curTool:GetChildren()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end
@@ -473,6 +501,7 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	local mv = moveFrac()
 	local sprinting = _G.MechSprinting and _G.MechSprinting() and mv > 0.3
 	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * 5)
+	if sprinting then lastSprintT = os.clock() end
 	bobT += dt * (5 + 1 * sprintK) * mv
 	kick += (0 - kick) * math.min(1, dt * 18)
 	poseViewmodel(vmRoot())

@@ -16,6 +16,8 @@ local HUD = RS:WaitForChild("HUD")
 local MS = HUD:WaitForChild("MatchState")
 local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local GunRemotes = RS.Guns:WaitForChild("Remotes")
+local Binds = require(RS:WaitForChild("Binds"))
+local PPS = game:GetService("ProximityPromptService")
 
 -- ===== palette / fonts =====
 local WHITE = Color3.fromRGB(245, 245, 240)
@@ -173,6 +175,36 @@ end
 function Icons.Melee(c, col)       -- kill feed icon for melee kills: a blade
 	rect(c, 6, 8, 34, 6, col or WHITE, -8, 2)
 	rect(c, 38, 4, 14, 9, col or WHITE, -8, 2)
+end
+function Icons.keycap(c, label, w)  -- white key with the bound key's label (w wide, 26 tall)
+	local k = rect(c, 0, 0, w or 26, 26, WHITE, nil, 4)
+	local t = text(k, label, #label > 2 and 11 or 16, DARK, FB, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1))
+	t.ZIndex = 3
+	return k
+end
+function Icons.frag(c, col)       -- 22 x 30, round grenade with fuse + spoon
+	col = col or WHITE
+	local b = rect(c, 1, 9, 20, 21, col); corner(b)
+	rect(c, 7, 4, 8, 7, col, nil, 1); rect(c, 14, 5, 4, 16, col, 12, 1)
+	ring(c, 2, 0, 7, col, 1.5)
+end
+function Icons.flash(c, col)      -- 18 x 30, can with band + vents
+	col = col or WHITE
+	rect(c, 2, 6, 14, 24, col, nil, 2)
+	rect(c, 2, 14, 14, 3, Color3.fromRGB(90, 160, 90)).ZIndex = 2
+	for i = 0, 1 do local v = rect(c, 5 + i * 6, 21, 3, 3, DARK); corner(v); v.ZIndex = 2 end
+	rect(c, 6, 2, 6, 5, col, nil, 1); rect(c, 12, 3, 3, 13, col, 8, 1)
+end
+function Icons.charge(c, col)     -- 30 x 24, folded breach pad
+	col = col or WHITE
+	rect(c, 0, 4, 30, 18, col, nil, 2)
+	for i = 0, 2 do rect(c, 4, 8 + i * 4, 22, 2, DARK).ZIndex = 2 end
+	rect(c, 22, 0, 7, 6, col, nil, 1)
+end
+function Icons.mouseMid(c)        -- 22 x 32, mouse with the middle button / wheel lit
+	rect(c, 0, 0, 22, 32, WHITE, nil, 10)
+	rect(c, 0, 14, 22, 2, DARK).ZIndex = 2
+	rect(c, 8, 2, 6, 11, Color3.fromRGB(240, 200, 60), nil, 3).ZIndex = 3
 end
 function Icons.ability(c)         -- small device icon for the gadget panel
 	local b = rect(c, 4, 2, 14, 22, WHITE, -18, 6)
@@ -481,20 +513,31 @@ local function countBox(xOff, iconFn, w, h, attr, default)
 end
 countBox(-260, Icons.camera, 36, 24, "HUD_Drones", 5)
 countBox(-190, Icons.pin, 24, 32, "HUD_Pings", 4)
--- right of compass: ability (mouse with count over max) + gadget stack
-local abilityIcon = canvas(root, UDim2.new(0.5, 408, 1, -64), 22, 32)
-local function refreshAbility()
-	for _, c in ipairs(abilityIcon:GetChildren()) do c:Destroy() end
-	local v, mx = plr:GetAttribute("HUD_Ability"), plr:GetAttribute("HUD_AbilityMax")
-	Icons.mouse(abilityIcon, tostring(v == nil and 0 or v), tostring(mx == nil and 4 or mx))
+-- right of compass: side gadget slot (frag, keyed to the Grenade bind) and breach charge slot (Breach bind)
+local function sideSlot(x, iconFn, iw, ih, bind)
+	local f = box(root, UDim2.new(0.5, x, 1, -100), UDim2.fromOffset(110, 52), WHITE, 1)
+	local key = canvas(f, UDim2.fromOffset(0, 13), 26, 26)
+	local ic = canvas(f, UDim2.fromOffset(34, 26 - ih / 2), iw, ih); iconFn(ic)
+	local cnt = text(f, "", 28, WHITE, FB, UDim2.fromOffset(40 + iw, 6), UDim2.fromOffset(60, 40), Enum.TextXAlignment.Left)
+	cnt.TextStrokeTransparency = 0.8
+	local function drawKey()
+		for _, d in ipairs(key:GetChildren()) do d:Destroy() end
+		local l = Binds.label(bind); Icons.keycap(key, l, math.max(26, #l * 9 + 8))
+	end
+	drawKey(); plr:GetAttributeChangedSignal("Bind_" .. bind):Connect(drawKey)
+	return f, cnt
 end
-refreshAbility()
-plr:GetAttributeChangedSignal("HUD_Ability"):Connect(refreshAbility)
-plr:GetAttributeChangedSignal("HUD_AbilityMax"):Connect(refreshAbility)
-local platesIcon = canvas(root, UDim2.new(0.5, 472, 1, -66), 22, 22); Icons.plates(platesIcon)
-local gadgetCount = text(root, "1", 28, WHITE, FB, UDim2.new(0.5, 512, 1, -86), UDim2.fromOffset(30, 40), Enum.TextXAlignment.Left)
-local function refreshGadget() local v = plr:GetAttribute("HUD_Gadget"); gadgetCount.Text = (v ~= nil and v < 0) and "∞" or tostring(v == nil and 1 or v) end
+local _, fragCount = sideSlot(330, Icons.frag, 22, 30, "Grenade")
+local function refreshGadget() local v = plr:GetAttribute("HUD_Gadget"); fragCount.Text = (v ~= nil and v < 0) and "∞" or tostring(v == nil and 1 or v) end
 plr:GetAttributeChangedSignal("HUD_Gadget"):Connect(refreshGadget); refreshGadget()
+local _, chargeTxt = sideSlot(450, Icons.charge, 30, 24, "Breach")
+chargeTxt.TextSize = 16
+local function refreshCharge()
+	if plr:GetAttribute("ChargePlanted") then chargeTxt.Text = "SET · " .. Binds.label("Detonate"); chargeTxt.TextColor3 = GOLD
+	else chargeTxt.Text = "1"; chargeTxt.TextSize = 28; chargeTxt.TextColor3 = WHITE; return end
+	chargeTxt.TextSize = 16
+end
+plr:GetAttributeChangedSignal("ChargePlanted"):Connect(refreshCharge); refreshCharge()
 
 -- world objective markers (diamond with letter + chevron)
 local worldMarkers = {}
@@ -535,13 +578,17 @@ end
 -- BOTTOM RIGHT: gadget panel, weapon panels
 -- ============================================================
 local gadMouse = canvas(root, UDim2.new(1, -333, 1, -162), 22, 32)
-Icons.mouse(gadMouse)
+local function drawGadKey() -- mouse with the wheel lit when Flash is on MMB, else a keycap
+	for _, d in ipairs(gadMouse:GetChildren()) do d:Destroy() end
+	if Binds.get("Flash") == "MouseButton3" then Icons.mouseMid(gadMouse) else Icons.keycap(gadMouse, Binds.label("Flash"), 26) end
+end
+drawGadKey(); plr:GetAttributeChangedSignal("Bind_Flash"):Connect(drawGadKey)
 local gadPanel = box(root, UDim2.new(1, -308, 1, -182), UDim2.fromOffset(248, 37), Color3.fromRGB(92, 90, 84), 0.3)
-local gadIcon = canvas(gadPanel, UDim2.fromOffset(40, 18), 22, 26); Icons.ability(gadIcon)
+local gadIcon = canvas(gadPanel, UDim2.fromOffset(40, 18), 18, 30); Icons.flash(gadIcon)
 local gadCount = text(gadPanel, "0", 26, WHITE, FB, UDim2.fromOffset(78, 0), UDim2.fromOffset(40, 37), Enum.TextXAlignment.Left)
 local function refreshSpecial()
 	local v = plr:GetAttribute("HUD_Special"); v = v == nil and 0 or v
-	gadCount.Text = tostring(v)
+	gadCount.Text = v < 0 and "∞" or tostring(v)
 	local tr = (v == 0) and 0.55 or 0
 	gadCount.TextTransparency = tr
 	for _, d in ipairs(gadIcon:GetChildren()) do d.BackgroundTransparency = tr end
@@ -592,7 +639,7 @@ local function refreshWeapons()
 	end
 	local main = equipped or primary or secondary
 	local other
-	if main then other = isSecondary(main) and primary or secondary end
+	for _, id in ipairs(GunCfg.Order) do if loadout[id] and id ~= main then other = id; break end end
 	wPanel.Visible = main ~= nil
 	if main then
 		local txt = (equipped == main) and plr:GetAttribute("AmmoText") or nil
@@ -787,4 +834,61 @@ task.spawn(function()
 			end
 		end
 	end
+end)
+
+-- ============================================================
+-- PROMPTS: small clean indicator at the wall instead of the black box (prompts use Style Custom)
+-- ============================================================
+local promptUI = {}
+PPS.PromptShown:Connect(function(pr)
+	local kc = Binds.keyCode("Interact"); if kc then pr.KeyboardKeyCode = kc end -- rebindable Interact
+	if pr.Style ~= Enum.ProximityPromptStyle.Custom or promptUI[pr] then return end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "PromptMark"; bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.ResetOnSpawn = false
+	bb.Size = UDim2.fromOffset(150, 30); bb.Adornee = pr.Parent; bb.Parent = gui
+	local key = box(bb, UDim2.fromOffset(0, 2), UDim2.fromOffset(26, 26), WHITE, 0.05); corner(key, UDim.new(0, 5))
+	local kt = text(key, Binds.label("Interact"), 15, DARK, FB, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1))
+	local fill = box(key, UDim2.fromOffset(0, 24), UDim2.fromOffset(0, 2), GOLD, 0) -- hold progress along the key's base
+	local lab = text(bb, pr.ActionText, 15, WHITE, FB, UDim2.fromOffset(32, 0), UDim2.fromOffset(118, 30), Enum.TextXAlignment.Left)
+	lab.TextStrokeTransparency = 0.5
+	local holding, t0 = false, 0
+	local c1 = pr.PromptButtonHoldBegan:Connect(function() holding, t0 = true, os.clock() end)
+	local c2 = pr.PromptButtonHoldEnded:Connect(function() holding = false; fill.Size = UDim2.fromOffset(0, 2) end)
+	local c3 = RunService.RenderStepped:Connect(function()
+		kt.Text = Binds.label("Interact"); lab.Text = pr.ActionText
+		if holding and pr.HoldDuration > 0 then fill.Size = UDim2.fromOffset(26 * math.min(1, (os.clock() - t0) / pr.HoldDuration), 2) end
+	end)
+	promptUI[pr] = {bb, c1, c2, c3}
+end)
+PPS.PromptHidden:Connect(function(pr)
+	local u = promptUI[pr]; if not u then return end
+	promptUI[pr] = nil
+	u[1]:Destroy(); u[2]:Disconnect(); u[3]:Disconnect(); u[4]:Disconnect()
+end)
+
+-- ============================================================
+-- PING (Z): yellow marker with the player's slot number, ~6 s
+-- ============================================================
+task.spawn(function()
+	local pingRemote = RS:WaitForChild("MechRemotes"):WaitForChild("Ping", 30)
+	if not pingRemote then return end
+	pingRemote.OnClientEvent:Connect(function(pos, slot)
+		local a = Instance.new("Part"); a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false
+		a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2); a.Position = pos; a.Parent = workspace.CurrentCamera
+		local bb = Instance.new("BillboardGui")
+		bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.Size = UDim2.fromOffset(34, 46); bb.Adornee = a
+		bb.SizeOffset = Vector2.new(0, 0.5); bb.Parent = gui
+		local d = box(bb, UDim2.fromOffset(17, 15), UDim2.fromOffset(22, 22), OBJ, 0)
+		d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45; stroke(d, Color3.fromRGB(30, 30, 0), 1.5, 0.2)
+		local t = text(bb, tostring(slot or 1), 17, DARK, FX, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 22)); t.ZIndex = 3
+		local stem = box(bb, UDim2.fromOffset(16, 30), UDim2.fromOffset(2, 16), OBJ, 0.1)
+		local dist = text(bb, "", 12, OBJ, FB, UDim2.fromOffset(-20, 44), UDim2.fromOffset(74, 14))
+		dist.TextStrokeTransparency = 0.5; bb.Size = UDim2.fromOffset(34, 60)
+		local conn = RunService.RenderStepped:Connect(function()
+			dist.Text = string.format("%dm", math.floor((cam.CFrame.Position - pos).Magnitude / 3.25 + 0.5))
+		end)
+		task.delay(6, function() conn:Disconnect(); bb:Destroy(); a:Destroy() end)
+		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://9116673944"; s.Volume = 0.25; s.PlaybackSpeed = 3; s.Parent = gui
+		s:Play(); game:GetService("Debris"):AddItem(s, 2); local _ = stem
+	end)
 end)

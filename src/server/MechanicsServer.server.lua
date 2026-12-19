@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local REINFORCEMENTS = 2
 local INFINITE_REINFORCEMENTS = true -- test map: Mark asked for unlimited
+local MIN_INTEGRITY = 0.5 -- a soft wall with more than half its cells gone can't be reinforced
 
 -- Reinforcement sound: original soundalike of Mark's reference clip, built from free
 -- Creator Store SFX (ProSoundEffects), timed to the same beats as the 5s hold animation.
@@ -45,12 +46,19 @@ end
 
 local function setupMap(map)
 	for _, p in ipairs(map:GetDescendants()) do
+		if p:IsA("BasePart") and p:GetAttribute("SoftPanel") then D.StyleSoft(p) end
+	end
+	for _, p in ipairs(map:GetDescendants()) do
 		if p:IsA("BasePart") and p:GetAttribute("Reinforceable") then
 			local pr = addPrompt(p, "Reinforce", p:GetAttribute("Hatch") and "Hatch" or "Wall", 5) -- 5s, timed from Mark's reference clip
 			pr.Name = "ReinforcePrompt"
+			-- damaged walls can still be reinforced, unless more than half the panel is gone
+			p:GetAttributeChangedSignal("Integrity"):Connect(function()
+				if not p:GetAttribute("Reinforced") then pr.Enabled = (p:GetAttribute("Integrity") or 1) >= MIN_INTEGRITY end
+			end)
 			local pend
 			pr.PromptButtonHoldBegan:Connect(function(plr)
-				if pend or p:GetAttribute("Reinforced") then return end
+				if pend or p:GetAttribute("Reinforced") or (p:GetAttribute("Integrity") or 1) < MIN_INTEGRITY then return end
 				if not INFINITE_REINFORCEMENTS and (plr:GetAttribute("ReinforcementsLeft") or 0) <= 0 then return end
 				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 				if not root then return end
@@ -82,6 +90,7 @@ local function setupMap(map)
 			pr.Triggered:Connect(function(plr)
 				if not pend or pend.plr ~= plr then return end
 				pend.done = true; pend.conn:Disconnect()
+				D.Repair(p) -- patch any holes before the plate locks
 				D.LockPlate(pend.m, pend.cf, p, pend.w, pend.h)
 				local anchor = pend.m:FindFirstChild("SoundAnchor")
 				if anchor then playCue(anchor, REINFORCE_LOCK_CUE) end
@@ -252,13 +261,22 @@ local function refill(p) p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCE
 Players.PlayerAdded:Connect(function(p) refill(p); p.CharacterAdded:Connect(function() refill(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(function() refill(p) end) end
 
--- ===== lean (body tilt) =====
+-- ===== lean + stance (body pose) =====
 -- The leaning player's camera doesn't roll; everyone sees their upper body tilt instead.
+-- Stance (C crouch, Ctrl prone): lowers the body via HipHeight, slows movement, and on prone
+-- pitches the upper body forward. Placeholder pose until we have real animations.
 local TweenService = game:GetService("TweenService")
-remotes.Lean.OnServerEvent:Connect(function(plr, dir)
-	if dir ~= -1 and dir ~= 0 and dir ~= 1 then return end
-	local char = plr.Character; if not char then return end
-	char:SetAttribute("Lean", dir)
+local STANCE = {
+	Stand  = {drop = 0,   speed = 1.0,  pitch = 0},
+	Crouch = {drop = 1.5, speed = 0.55, pitch = 0},
+	Prone  = {drop = 1.9, speed = 0.25, pitch = 70},
+}
+local stanceRemote = remotes:FindFirstChild("Stance")
+if not stanceRemote then stanceRemote = Instance.new("RemoteEvent"); stanceRemote.Name = "Stance"; stanceRemote.Parent = remotes end
+
+local function applyPose(char)
+	local dir = char:GetAttribute("Lean") or 0
+	local st = STANCE[char:GetAttribute("Stance") or "Stand"]
 	local ut = char:FindFirstChild("UpperTorso")
 	local joint = ut and ut:FindFirstChild("Waist")             -- R15
 	if not joint then
@@ -272,6 +290,36 @@ remotes.Lean.OnServerEvent:Connect(function(plr, dir)
 	if not target then return end
 	local base = target:GetAttribute("BaseLeanCF")
 	if not base then base = target[prop]; target:SetAttribute("BaseLeanCF", base) end
-	local tilt = (joint.Name == "RootJoint") and CFrame.Angles(0, -dir * math.rad(25), 0) or CFrame.Angles(0, 0, -dir * math.rad(25))
+	local tilt
+	if joint.Name == "RootJoint" then
+		tilt = CFrame.Angles(math.rad(st.pitch), -dir * math.rad(25), 0)
+	else
+		tilt = CFrame.Angles(-math.rad(st.pitch), 0, -dir * math.rad(25))
+	end
 	TweenService:Create(target, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {[prop] = base * tilt}):Play()
+end
+
+remotes.Lean.OnServerEvent:Connect(function(plr, dir)
+	if dir ~= -1 and dir ~= 0 and dir ~= 1 then return end
+	local char = plr.Character; if not char then return end
+	char:SetAttribute("Lean", dir)
+	applyPose(char)
 end)
+
+stanceRemote.OnServerEvent:Connect(function(plr, name)
+	local st = STANCE[name]; if not st then return end
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return end
+	local baseHip = hum:GetAttribute("BaseHipHeight") or hum.HipHeight
+	local baseSpeed = hum:GetAttribute("BaseWalkSpeed") or hum.WalkSpeed
+	hum:SetAttribute("BaseHipHeight", baseHip); hum:SetAttribute("BaseWalkSpeed", baseSpeed)
+	hum.HipHeight = math.max(0.1, baseHip - st.drop)
+	hum.WalkSpeed = baseSpeed * st.speed
+	char:SetAttribute("Stance", name); plr:SetAttribute("Stance", name)
+	if name == "Prone" then char:SetAttribute("Lean", 0) end
+	applyPose(char)
+end)
+local function stanceReset(p) p:SetAttribute("Stance", "Stand") end
+Players.PlayerAdded:Connect(function(p) stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end)
+for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end

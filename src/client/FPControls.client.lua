@@ -1,5 +1,5 @@
 -- First person controls for the test range.
--- Left Alt or M: free / lock the cursor. Q / E: lean (toggle). V: melee.
+-- Left Alt or M: free / lock the cursor. Q / E: lean (toggle). V: melee. C: crouch (toggle). Ctrl: prone (toggle).
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -34,7 +34,7 @@ end
 local ammo = text(UDim2.new(1,-24,1,-24), Vector2.new(1,1), Enum.TextXAlignment.Right, UDim2.fromOffset(240,28)); ammo.TextSize = 24; ammo.Text = ""
 local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.Left, UDim2.fromOffset(700,40))
 help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
-help.Text = "LMB fire · R reload · Q/E lean · V melee · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · Left Alt or M: cursor"
+help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · Left Alt or M: cursor"
 local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignment.Center, UDim2.fromOffset(400,24))
 
 local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
@@ -48,10 +48,14 @@ end)
 -- cursor toggle
 local free = false
 local lean, off, roll = 0, 0, 0
+local stance, yOff = "Stand", 0
+local PRONE_EYE = -1.0 -- extra camera drop when prone (HipHeight already lowers the body)
+_G.MechStance = function() return stance end
 local function updateStatus()
 	local s = {}
 	if free then table.insert(s, "CURSOR FREE (Alt / M to lock)") end
 	if lean ~= 0 then table.insert(s, lean < 0 and "LEAN LEFT" or "LEAN RIGHT") end
+	if stance ~= "Stand" then table.insert(s, string.upper(stance)) end
 	status.Text = table.concat(s, "   ")
 	for _, f in ipairs(cross) do f.Visible = not free end
 end
@@ -63,6 +67,13 @@ UIS.InputBegan:Connect(function(input, gp)
 		free = not free; updateStatus(); return
 	end
 	if gp then return end
+	if k == Enum.KeyCode.C or k == Enum.KeyCode.LeftControl or k == Enum.KeyCode.RightControl then
+		local want = (k == Enum.KeyCode.C) and "Crouch" or "Prone"
+		stance = (stance == want) and "Stand" or want
+		if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
+		remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
+	end
+	if stance == "Prone" and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end
 	if k == Enum.KeyCode.Q then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.E then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.V then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
@@ -79,7 +90,8 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	roll += (-lean * math.rad(12) - roll) * a
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum then hum.CameraOffset = Vector3.new(off, 0, 0) end
+	yOff += (((stance == "Prone") and PRONE_EYE or 0) - yOff) * a
+	if hum then hum.CameraOffset = Vector3.new(off, yOff, 0) end
 	-- Siege-style lean: the view slides sideways but the screen does NOT roll.
 	-- Only the body (server tilts the waist) and the gun viewmodel tilt.
 	-- GunClient reads _G.MechLeanRoll (radians, right lean negative) and rolls the viewmodel by it.
@@ -90,6 +102,7 @@ _G.MechCursorFree = function() return free end
 
 -- no jumping
 local function noJump(char)
+	stance = "Stand"; updateStatus()
 	local h = char:WaitForChild("Humanoid")
 	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 end
@@ -229,7 +242,7 @@ local function findVault(char, root)
 end
 
 local function doVault()
-	if vaulting then return end
+	if vaulting or stance == "Prone" then return end
 	local char = plr.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")

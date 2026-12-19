@@ -493,7 +493,7 @@ plr:GetAttributeChangedSignal("HUD_Ability"):Connect(refreshAbility)
 plr:GetAttributeChangedSignal("HUD_AbilityMax"):Connect(refreshAbility)
 local platesIcon = canvas(root, UDim2.new(0.5, 472, 1, -66), 22, 22); Icons.plates(platesIcon)
 local gadgetCount = text(root, "1", 28, WHITE, FB, UDim2.new(0.5, 512, 1, -86), UDim2.fromOffset(30, 40), Enum.TextXAlignment.Left)
-local function refreshGadget() local v = plr:GetAttribute("HUD_Gadget"); gadgetCount.Text = tostring(v == nil and 1 or v) end
+local function refreshGadget() local v = plr:GetAttribute("HUD_Gadget"); gadgetCount.Text = (v ~= nil and v < 0) and "∞" or tostring(v == nil and 1 or v) end
 plr:GetAttributeChangedSignal("HUD_Gadget"):Connect(refreshGadget); refreshGadget()
 
 -- world objective markers (diamond with letter + chevron)

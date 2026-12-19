@@ -673,17 +673,34 @@ function D.BuildPlate(w, h)
 	return m
 end
 
--- Timeline (from Mark's reference clip, 5s hold):
---   0.0-1.4s  nothing yet (weapon lowered)
---   1.4-2.2s  plate slides straight up the wall out of the floor, flat against it
---   2.2-3.6s  hands work the jack
---   3.6-4.6s  lever swings up from ~20 deg to vertical, rod extends to the far edge
+-- Timeline (5 s hold, seconds = k * 5), Siege-style and deliberate:
+--   0.0-1.2s  carried in front of you, folded down (compressed), leaning back toward you, gentle sway
+--   1.2-1.6s  pressed flat against the wall
+--   1.6-2.6s  lifted into place: it extends up and down to full height (slow ease-out)
+--   2.6-3.6s  hands work the jack
+--   3.6-4.6s  lever pushed up from ~20 deg to vertical, rod extends to the far edge
 --   4.6-5.0s  hold; locks on completion
+-- The plate is visible the whole time. Model attribute "Carry" = how far from the wall it starts (studs).
+local FOLD = 0.42
+local function sm(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 function D.Pose(m, cf, w, h, isHatch, k)
-	local s = math.clamp((k - 0.28) / 0.16, 0, 1); s = 1 - (1 - s)^3
-	local base
-	if isHatch then base = cf * CFrame.new(0, 0, 3 * (1 - s))
-	else base = cf * CFrame.new(0, -h * (1 - s), 0.2 * (1 - s)) end
+	local T = k * 5
+	local base, f = nil, 1
+	if isHatch then
+		local s = math.clamp((T - 1.2) / 1.4, 0, 1); s = 1 - (1 - s)^3
+		base = cf * CFrame.new(0, 0, 3 * (1 - s))
+	else
+		local carry = m:GetAttribute("Carry") or 2
+		local press = sm((T - 1.2) / 0.4)
+		local ext = math.clamp((T - 1.6) / 1.0, 0, 1); ext = 1 - (1 - ext)^3
+		f = FOLD + (1 - FOLD) * ext
+		local carried = 1 - press
+		local approach = sm(T / 1.2)
+		local dz = (carry + 0.6 - (carry + 0.1) * approach) * carried -- walks in to 0.5 from the wall, then pressed flat
+		local yOff = (-h/2 + 3.0) * (1 - ext) + math.sin(T * 7) * 0.06 * carried
+		local tilt = math.rad(10) * carried
+		base = cf * CFrame.new(0, yOff, dz) * CFrame.Angles(tilt, 0, 0)
+	end
 	local lv = math.clamp((k - 0.72) / 0.2, 0, 1); lv = lv * lv * (3 - 2 * lv)
 	local theta = math.rad(20 + 70 * lv)
 	local pivot = m:GetAttribute("Pivot")
@@ -694,6 +711,7 @@ function D.Pose(m, cf, w, h, isHatch, k)
 	for _, p in ipairs(m:GetChildren()) do
 		if p:IsA("BasePart") then
 			local L = p:GetAttribute("L")
+			if f ~= 1 then L = CFrame.new(L.X, L.Y * f, L.Z) * L.Rotation end
 			local role = p:GetAttribute("Role")
 			if role == "Lever" then
 				L = CFrame.new(pivot) * CFrame.Angles(0, 0, theta) * CFrame.new(p:GetAttribute("Off"), 0, 0)

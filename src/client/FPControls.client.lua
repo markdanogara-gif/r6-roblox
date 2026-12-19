@@ -36,7 +36,7 @@ end
 local ammo = text(UDim2.new(1,-24,1,-24), Vector2.new(1,1), Enum.TextXAlignment.Right, UDim2.fromOffset(240,28)); ammo.TextSize = 24; ammo.Text = ""
 local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.Left, UDim2.fromOffset(700,40))
 help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
-help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · X grenade · P settings · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · W + tap Shift sprint · hold Alt slow walk · M: cursor"
+help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · hold X grenade (release throws, RMB cancels) · I inspect · P settings · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · W + tap Shift sprint · hold Alt slow walk · M: cursor"
 local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignment.Center, UDim2.fromOffset(400,24))
 
 local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
@@ -104,7 +104,7 @@ UIS.InputBegan:Connect(function(input, gp)
 	end
 	if stance == "Prone" and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end
 	if sprinting and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end -- no leaning while sprinting
-	if k == Enum.KeyCode.X then remotes:WaitForChild("Grenade"):FireServer(cam.CFrame.Position, cam.CFrame.LookVector); return end
+	-- X (grenade) lives in GrenadeClient: hold to cook, release to throw
 	if k == Enum.KeyCode.Q then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.E then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.V then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
@@ -255,19 +255,26 @@ RunService.RenderStepped:Connect(function()
 		end
 		return
 	end
-	-- same timeline as the plate (see Destruction.Pose)
-	-- 0-0.28 hands come up from below; 0.28-0.44 push the plate up the wall;
-	-- 0.44-0.72 work the jack in the middle; 0.72-0.92 right hand swings the lever up
-	local L = Vector3.new(-0.55, -2.2, -1.3):Lerp(Vector3.new(-0.5, -1.5, -1.5), ease(k / 0.28))
-	local R = Vector3.new(0.55, -2.2, -1.3):Lerp(Vector3.new(0.5, -1.5, -1.5), ease(k / 0.28))
-	local up = ease((k - 0.28) / 0.16)
-	L = L:Lerp(Vector3.new(-0.45, -0.55, -1.7), up); R = R:Lerp(Vector3.new(0.45, -0.55, -1.7), up)
-	local mid = ease((k - 0.44) / 0.1)
-	L = L:Lerp(Vector3.new(-0.35, -0.35, -1.75), mid); R = R:Lerp(Vector3.new(0.6, -0.3, -1.75), mid)
-	local lever = ease((k - 0.72) / 0.2)
+	-- same timeline (seconds) as the plate (see Destruction.Pose):
+	-- 0-0.3 hands come up gripping the folded plate's sides; 0.3-1.2 carry it in (gentle sway);
+	-- 1.2-1.6 press it to the wall; 1.6-2.6 lift as it extends; 2.6-3.6 work the jack;
+	-- 3.6-4.6 right hand pushes the lever up
+	local T = k * holdDur
+	local sway = math.sin(T * 7) * 0.04 * (1 - ease((T - 1.2) / 0.4))
+	local grab = ease(T / 0.3)
+	local L = Vector3.new(-0.8, -2.2, -1.3):Lerp(Vector3.new(-0.85, -0.95 + sway, -1.45), grab)
+	local R = Vector3.new(0.8, -2.2, -1.3):Lerp(Vector3.new(0.85, -0.95 + sway, -1.45), grab)
+	local press = ease((T - 1.2) / 0.4)
+	L = L:Lerp(Vector3.new(-0.75, -0.9, -1.85), press); R = R:Lerp(Vector3.new(0.75, -0.9, -1.85), press)
+	local up = ease((T - 1.6) / 1.0)
+	L = L:Lerp(Vector3.new(-0.5, -0.4, -1.8), up); R = R:Lerp(Vector3.new(0.5, -0.4, -1.8), up)
+	local mid = ease((T - 2.6) / 0.3)
+	local crank = math.sin(math.clamp(T - 2.9, 0, 0.7) * 18) * 0.06
+	L = L:Lerp(Vector3.new(-0.35, -0.35, -1.75), mid); R = R:Lerp(Vector3.new(0.6, -0.3 + crank, -1.75), mid)
+	local lever = ease((T - 3.6) / 1.0)
 	local th = math.rad(20 + 70 * lever)
-	R = R:Lerp(Vector3.new(0.25 + math.cos(th) * 0.9, -0.3 + math.sin(th) * 0.9, -1.75), ease((k - 0.68) / 0.06))
-	local pitch = math.rad(60 - 50 * up)
+	R = R:Lerp(Vector3.new(0.25 + math.cos(th) * 0.9, -0.3 + math.sin(th) * 0.9, -1.75), ease((T - 3.4) / 0.3))
+	local pitch = math.rad(40 - 30 * up)
 	for _, e in ipairs(handParts) do
 		local p, side, off = e[1], e[2], e[3]
 		local pos = side < 0 and L or R

@@ -10,11 +10,12 @@ local MIN_INTEGRITY = 0.5 -- a soft wall with more than half its cells gone can'
 -- Creator Store SFX (ProSoundEffects), timed to the same beats as the 5s hold animation.
 -- t = seconds into the hold; start skips the silent lead-in of each file.
 local REINFORCE_CUES = {
-	{t = 0.15, id = 9116785204, vol = 0.5, pitch = 1.0, start = 0.08}, -- unclip / grab
-	{t = 1.40, id = 9113451892, vol = 0.8, pitch = 0.7, start = 0.10}, -- plate slides up the wall
-	{t = 2.20, id = 9116673944, vol = 0.9, pitch = 0.9, start = 0.0},  -- plate seats, clamps bite
-	{t = 2.50, id = 9118047781, vol = 0.6, pitch = 1.3, start = 0.08}, -- hands crank the jack
-	{t = 3.60, id = 9114854551, vol = 0.7, pitch = 1.0, start = 0.15}, -- lever swings, rod extends
+	{t = 0.15, id = 9116785204, vol = 0.5, pitch = 1.0, start = 0.08}, -- unclip / pick up
+	{t = 1.30, id = 9116673944, vol = 0.6, pitch = 0.75, start = 0.0}, -- pressed against the wall
+	{t = 1.60, id = 9113451892, vol = 0.8, pitch = 0.6, start = 0.10}, -- extends up and down
+	{t = 2.60, id = 9116673944, vol = 0.9, pitch = 0.9, start = 0.0},  -- seats, clamps bite
+	{t = 2.80, id = 9118047781, vol = 0.6, pitch = 1.3, start = 0.08}, -- hands crank the jack
+	{t = 3.60, id = 9114854551, vol = 0.7, pitch = 1.0, start = 0.15}, -- lever pushed, rod extends
 }
 local REINFORCE_LOCK_CUE = {id = 9116673771, vol = 1.0, pitch = 0.85, start = 0.0} -- locked
 
@@ -129,6 +130,8 @@ local function setupMap(map)
 				if not root then return end
 				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
 				local m = D.BuildPlate(w, h)
+				-- starts carried in front of the player (about 1.2 studs from them), then walked to the wall
+				m:SetAttribute("Carry", math.clamp((root.Position - cf.Position):Dot(cf.ZVector) - 1.8, 0.5, 3.5))
 				m.Parent = p.Parent
 				D.PlateStart(m, cf, w, h, isHatch)
 				local anchor = Instance.new("Part")
@@ -394,51 +397,95 @@ Players.PlayerAdded:Connect(function(p) stanceReset(p); p.CharacterAdded:Connect
 for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end
 
 -- ===== grenades (secondary utility, X) =====
--- X throws a frag along your view. It bounces, then goes off FUSE seconds after leaving your hand:
--- hurts people (falloff), punches holes in soft walls, smashes barricade slats and glass. Doesn't open hatches.
-local GRENADES = 2           -- per life (shown in the HUD gadget slot)
-local GRENADE_FUSE = 3.0
+-- Hold X: pin pulled, the fuse starts (cooking). Release X: thrown along your view.
+-- It explodes FUSE seconds after X was first pressed, wherever it is - in the air, on the floor,
+-- or still in your hand if you hold too long. Unlimited on the test map (HUD shows infinity).
+-- Hurts people (falloff), punches holes in soft walls, smashes barricade slats and glass. No hatches.
+-- Client arc preview (FPControls) mirrors SPEED / LIFT / spawn offset / bounce values below.
+local Grenade = RS:WaitForChild("Guns"):WaitForChild("Grenade")
+local GRENADES = -1          -- -1 = unlimited
+local GRENADE_FUSE = 5.0     -- from the moment X is pressed
 local GRENADE_SPEED = 55
+local GRENADE_LIFT = 8
 local GRENADE_RADIUS = 3
 local GRENADE_SOUND = 134825578212679
 local grenadeRemote = remotes:FindFirstChild("Grenade")
 if not grenadeRemote then grenadeRemote = Instance.new("RemoteEvent"); grenadeRemote.Name = "Grenade"; grenadeRemote.Parent = remotes end
+local cooking = {}   -- plr -> {t0, token}
 local lastThrow = {}
-grenadeRemote.OnServerEvent:Connect(function(plr, origin, dir)
+local function explode(pos)
+	local a = Instance.new("Part")
+	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
+	a.Position = pos; a.Parent = workspace
+	game:GetService("Debris"):AddItem(a, 5)
+	playCue(a, {id = GRENADE_SOUND, vol = 1.2, pitch = 1, start = 0})
+	D.Blast(pos, GRENADE_RADIUS, {noHatch = true})
+end
+local function handPos(char)
+	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("Head")
+	return hand and hand.Position
+end
+grenadeRemote.OnServerEvent:Connect(function(plr, action, origin, dir)
 	local char = plr.Character
-	if not alive(char) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
-	local now = os.clock(); if lastThrow[plr] and now - lastThrow[plr] < 0.8 then return end
-	local left = plr:GetAttribute("HUD_Gadget") or 0
-	if left <= 0 then return end
+	if action == "Cancel" then cooking[plr] = nil; return end
+	if not alive(char) then cooking[plr] = nil; return end
+	if action == "Cook" then
+		local now = os.clock()
+		if cooking[plr] or (lastThrow[plr] and now - lastThrow[plr] < 0.5) then return end
+		local left = plr:GetAttribute("HUD_Gadget") or 0
+		if left == 0 then return end
+		local c = {t0 = now}; cooking[plr] = c
+		task.delay(GRENADE_FUSE, function()
+			-- held too long: goes off in the hand
+			if cooking[plr] ~= c then return end
+			cooking[plr] = nil
+			local ch = plr.Character
+			local pos = ch and handPos(ch)
+			if pos then explode(pos) end
+		end)
+		return
+	end
+	if action ~= "Throw" then return end
+	local c = cooking[plr]
+	if not c or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	cooking[plr] = nil
 	origin = validOrigin(char, origin); if not origin then return end
-	lastThrow[plr] = now
-	plr:SetAttribute("HUD_Gadget", left - 1)
+	lastThrow[plr] = os.clock()
+	local left = plr:GetAttribute("HUD_Gadget") or 0
+	if left > 0 then plr:SetAttribute("HUD_Gadget", left - 1) end
 	dir = dir.Unit
-	local g = Instance.new("Part")
-	g.Name = "Grenade"; g.Shape = Enum.PartType.Ball; g.Size = Vector3.new(0.55, 0.55, 0.55)
-	g.Color = Color3.fromRGB(62,74,52); g.Material = Enum.Material.Metal
-	g.CustomPhysicalProperties = PhysicalProperties.new(2, 0.6, 0.35)
-	g.CFrame = CFrame.new(origin + dir * 1.6)
-	g.Parent = workspace
+	local m = Grenade.BuildPhysical(CFrame.lookAt(origin + dir * 1.6, origin + dir * 3))
+	for _, p in ipairs(m:GetChildren()) do if p.Name:sub(1, 4) == "Ring" then p:Destroy() end end
+	local g = m.PrimaryPart
+	g.CustomPhysicalProperties = PhysicalProperties.new(2, 0.6, 0.35, 1, 1)
+	m.Parent = workspace
 	g:SetNetworkOwner(nil)
-	g.AssemblyLinearVelocity = dir * GRENADE_SPEED + Vector3.new(0, 8, 0)
+	g.AssemblyLinearVelocity = dir * GRENADE_SPEED + Vector3.new(0, GRENADE_LIFT, 0)
 	g.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 12
-	task.delay(GRENADE_FUSE, function()
+	-- the spoon flies off a moment after release
+	task.delay(0.08, function()
+		local v = g.AssemblyLinearVelocity
+		for _, p in ipairs(m:GetChildren()) do
+			if p.Name:sub(1, 5) == "Spoon" then
+				for _, w in ipairs(p:GetChildren()) do w:Destroy() end
+				p.Parent = workspace; p.Massless = false
+				p.AssemblyLinearVelocity = v * 0.4 + Vector3.new(math.random() * 6 - 3, 9, math.random() * 6 - 3)
+				game:GetService("Debris"):AddItem(p, 3)
+			end
+		end
+	end)
+	local rest = math.max(0.05, GRENADE_FUSE - (os.clock() - c.t0))
+	task.delay(rest, function()
 		if not g.Parent then return end
 		local pos = g.Position
-		g:Destroy()
-		local a = Instance.new("Part")
-		a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
-		a.Position = pos; a.Parent = workspace
-		game:GetService("Debris"):AddItem(a, 5)
-		playCue(a, {id = GRENADE_SOUND, vol = 1.2, pitch = 1, start = 0})
-		D.Blast(pos, GRENADE_RADIUS, {noHatch = true})
+		m:Destroy()
+		explode(pos)
 	end)
 end)
-local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES) end
+local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES); cooking[p] = nil end
 Players.PlayerAdded:Connect(function(p) refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end
-Players.PlayerRemoving:Connect(function(p) lastThrow[p] = nil end)
+Players.PlayerRemoving:Connect(function(p) lastThrow[p] = nil; cooking[p] = nil end)
 
 -- ===== player settings (FOV) =====
 -- The client's Settings menu sends {FOV = n}; we keep it as the player's FOV attribute and save it in a

@@ -26,6 +26,7 @@ local trigger, aiming, adsK = false, false, 0
 local nextShot, lastShot, shotIdx = 0, 0, 0
 local pendP, pendY, recoverPool = 0, 0, 0
 local kick, swayX, swayY, bobT = 0, 0, 0, 0
+local inspectT = nil -- I: weapon inspect start time
 -- declared up here because vmRoot / unequip use them (declaring them further down made them nil globals
 -- there, which errored every frame and broke ADS and firing)
 local sprintK = 0
@@ -136,6 +137,18 @@ local function vmRoot()
 	-- equip: swing up from below
 	local e = 1 - ease((os.clock() - equipT) / g.Equip)
 	if e > 0 then off = off * CFrame.new(0, -1.1 * e, 0.3 * e) * CFrame.Angles(-0.9 * e, 0, 0) end
+	-- inspect (I): turn the gun to show its left side, then tip it up to look over the right side, then back.
+	-- Firing, aiming, reloading or sprinting cancels it.
+	if inspectT then
+		local t = os.clock() - inspectT
+		if t > 3.0 or trigger or aiming or reloading or _G.MechSprinting then inspectT = nil
+		else
+			local a1 = ease(t / 0.5) * (1 - ease((t - 1.3) / 0.5))
+			local a2 = ease((t - 1.3) / 0.5) * (1 - ease((t - 2.4) / 0.55))
+			off = off * CFrame.new(-0.22 * a1 + 0.08 * a2, 0.12 * a1 + 0.16 * a2, 0.3 * a1 + 0.2 * a2)
+				* CFrame.Angles(math.rad(-8 * a1 + 28 * a2), math.rad(55 * a1 - 25 * a2), math.rad(35 * a1 - 20 * a2))
+		end
+	end
 	-- reload: tilt the gun over
 	if reloading then
 		local k = (os.clock() - reloadT0) / reloadDur
@@ -386,6 +399,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 and not gp then trigger = true
 	elseif i.UserInputType == Enum.UserInputType.MouseButton2 and not gp then aiming = true
 	elseif gp then return
+	elseif i.KeyCode == Enum.KeyCode.I then if not reloading and not aiming then inspectT = os.clock() end
 	elseif i.KeyCode == Enum.KeyCode.R then reload()
 	elseif i.KeyCode == Enum.KeyCode.B and #g.Modes > 1 then
 		modeIdx[cur] = ((modeIdx[cur] or 1) % #g.Modes) + 1

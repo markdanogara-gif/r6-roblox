@@ -23,7 +23,7 @@ D.WOOD = WOOD
 -- clear it, while hammering one spot only breaks that slat. Melee: each hit breaks MeleeSlats slats,
 -- and hit number MeleeHitsToClear smashes whatever is left.
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
-	Thick = 0.22, Color = Color3.fromRGB(74,98,64), Paint = Color3.fromRGB(226,182,40), Stroke = 0.5}
+	Thick = 0.22, Color = Color3.fromRGB(74,98,64), Paint = Color3.fromRGB(212,170,48), Stroke = 0.32}
 -- Soft walls: bullets wear an area down; SoftBulletsPerHole hits within SoftWearRadius studs
 -- of each other punch a small hole (SoftBulletHole radius). Melee still punches straight through.
 D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}
@@ -89,11 +89,12 @@ local function splinters(cf, color, n, push)
 		b.CFrame = cf * CFrame.new((math.random()-0.5)*0.3, (math.random()-0.5)*0.3, 0)
 			* CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28)
 		b.Color = color:Lerp(Color3.fromRGB(230,205,160), math.random()*0.5); b.Material = Enum.Material.Wood
-		b.CanCollide = math.random() < 0.5; b.CanQuery = false; b.CanTouch = false; b.Massless = true; b.CastShadow = false
+		-- non-colliding: CanQuery only switches off when CanCollide is off, and colliding splinters soaked up bullets
+		b.CanCollide = false; b.CanQuery = false; b.CanTouch = false; b.Massless = true; b.CastShadow = false
 		b.Parent = workspace
 		b.AssemblyLinearVelocity = (push or Vector3.zero) * (6 + math.random()*10) + Vector3.new((math.random()-0.5)*4, 3 + math.random()*4, (math.random()-0.5)*4)
 		b.AssemblyAngularVelocity = Vector3.new(math.random()-0.5, math.random()-0.5, math.random()-0.5) * 20
-		Debris:AddItem(b, 2 + math.random())
+		Debris:AddItem(b, 1 + math.random() * 0.6)
 	end
 end
 
@@ -379,13 +380,13 @@ function D.BarricadeStart(slot, fromPos)
 	local h0, s0, v0 = B.Color:ToHSV()
 	local areaH = H - pitch
 	local theta = math.atan2(areaH, W)
-	local paintW = B.Stroke / math.sin(theta) + pitch / math.tan(theta)
+	local paintW = B.Stroke / math.sin(theta) + 0.5 * pitch / math.tan(theta)
 	for i = 1, B.Planks do
 		local p = Instance.new("Part")
 		p.Name = "Plank"; p.Anchored = true; p.CanCollide = false; p.CanTouch = false
 		p.Size = Vector3.new(W, pitch + 0.01, B.Thick) -- slight overlap: no see-through seams
 		p.CFrame = CFrame.fromMatrix(bottom + vW * (pitch * (i - 0.5)), uW, vW)
-		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.9, 1.08), v0 * rng:NextNumber(0.88, 1.08))
+		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.85, 1.1), v0 * rng:NextNumber(0.78, 1.1)) -- visible individual slats
 		p.Material = Enum.Material.Wood
 		p:SetAttribute("BarricadePlank", true); p:SetAttribute("HP", B.PlankHP)
 		-- yellow X: where each diagonal crosses this slat, on both faces

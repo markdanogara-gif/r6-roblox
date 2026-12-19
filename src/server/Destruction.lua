@@ -10,8 +10,8 @@
 -- Anything with attribute Reinforced = true never breaks. Frames / Brick / Floor never break.
 local Debris = game:GetService("Debris")
 local D = {}
-local PLANK = 0.4        -- plank width in studs
-local MELEE_HOLE = 0.6   -- melee punch hole radius (~1.2 studs across)
+local PLANK = 0.2        -- plank width in studs (smaller = denser, more detailed holes)
+local MELEE_HOLE = 0.4   -- melee punch hole radius (~0.8 studs across)
 local WOOD = Color3.fromRGB(176,142,98)
 local panels = {}                               -- hidden panel part -> plank data
 local plankOf = setmetatable({}, {__mode = "k"}) -- plank part -> {data, col}
@@ -32,6 +32,10 @@ D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}
 
 -- impact effects + sounds (free Creator Store audio)
 local SFX = {MeleeWood = 126645609816652, BulletWood = 131036980739699}
+-- Candidate soft-wall bullet sounds for Mark to choose from (Settings menu has preview buttons).
+-- SoftHit picks which one is used in game; option 1 is the current one.
+D.SOFT_HIT_OPTIONS = {131036980739699, 79898560742269, 85069950880846, 100725736694571, 117023348352622}
+D.SoftHit = 1
 local function sfx(pos, id, vol, pitch)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.Transparency = 1
@@ -224,7 +228,7 @@ local function softBullet(data, seg, pos, push)
 	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
 	local tW = data.cf:VectorToWorldSpace(data.tA)
 	local face = ((push or Vector3.zero):Dot(tW) >= 0) and -1 or 1 -- the side the shot came from
-	local fx = sfx(pos, SFX.BulletWood, 0.5)
+	local fx = sfx(pos, D.SOFT_HIT_OPTIONS[D.SoftHit] or SFX.BulletWood, 0.5)
 	dust(fx, data.cols[1] and data.cols[1].color or D.WOOD, 3, 0.25, 4)
 	splinters(CFrame.new(pos), data.cols[1] and data.cols[1].color or D.WOOD, 1, -push)
 	if seg and seg.Parent then
@@ -320,7 +324,8 @@ function D.Damage(part, pos, kind, dir)
 	return false
 end
 
-function D.Blast(pos, radius)
+-- opts.noHatch: grenades don't open hatches (charges do)
+function D.Blast(pos, radius, opts)
 	local hit = {}
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, radius)) do
 		if p.Parent and not isProtected(p) then
@@ -328,7 +333,7 @@ function D.Blast(pos, radius)
 			if info then hit[info.data] = true
 			elseif isSoft(p) then hit[D.Prepare(p)] = true
 			elseif p:GetAttribute("BarricadePlank") then D.HurtPlank(p, math.huge, (p.Position - pos).Unit)
-			elseif p:GetAttribute("Glass") or p:GetAttribute("Barricade") or p:GetAttribute("Hatch") then
+			elseif p:GetAttribute("Glass") or p:GetAttribute("Barricade") or (p:GetAttribute("Hatch") and not (opts and opts.noHatch)) then
 				breakWhole(p, (p.Position - pos).Unit)
 			end
 		end

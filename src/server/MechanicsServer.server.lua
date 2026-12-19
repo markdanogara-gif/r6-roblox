@@ -385,3 +385,79 @@ end)
 local function stanceReset(p) p:SetAttribute("Stance", "Stand") end
 Players.PlayerAdded:Connect(function(p) stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end
+
+-- ===== grenades (secondary utility, X) =====
+-- X throws a frag along your view. It bounces, then goes off FUSE seconds after leaving your hand:
+-- hurts people (falloff), punches holes in soft walls, smashes barricade slats and glass. Doesn't open hatches.
+local GRENADES = 2           -- per life (shown in the HUD gadget slot)
+local GRENADE_FUSE = 3.0
+local GRENADE_SPEED = 55
+local GRENADE_RADIUS = 3
+local GRENADE_SOUND = 134825578212679
+local grenadeRemote = remotes:FindFirstChild("Grenade")
+if not grenadeRemote then grenadeRemote = Instance.new("RemoteEvent"); grenadeRemote.Name = "Grenade"; grenadeRemote.Parent = remotes end
+local lastThrow = {}
+grenadeRemote.OnServerEvent:Connect(function(plr, origin, dir)
+	local char = plr.Character
+	if not alive(char) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	local now = os.clock(); if lastThrow[plr] and now - lastThrow[plr] < 0.8 then return end
+	local left = plr:GetAttribute("HUD_Gadget") or 0
+	if left <= 0 then return end
+	origin = validOrigin(char, origin); if not origin then return end
+	lastThrow[plr] = now
+	plr:SetAttribute("HUD_Gadget", left - 1)
+	dir = dir.Unit
+	local g = Instance.new("Part")
+	g.Name = "Grenade"; g.Shape = Enum.PartType.Ball; g.Size = Vector3.new(0.55, 0.55, 0.55)
+	g.Color = Color3.fromRGB(62,74,52); g.Material = Enum.Material.Metal
+	g.CustomPhysicalProperties = PhysicalProperties.new(2, 0.6, 0.35)
+	g.CFrame = CFrame.new(origin + dir * 1.6)
+	g.Parent = workspace
+	g:SetNetworkOwner(nil)
+	g.AssemblyLinearVelocity = dir * GRENADE_SPEED + Vector3.new(0, 8, 0)
+	g.AssemblyAngularVelocity = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 12
+	task.delay(GRENADE_FUSE, function()
+		if not g.Parent then return end
+		local pos = g.Position
+		g:Destroy()
+		local a = Instance.new("Part")
+		a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
+		a.Position = pos; a.Parent = workspace
+		game:GetService("Debris"):AddItem(a, 5)
+		playCue(a, {id = GRENADE_SOUND, vol = 1.2, pitch = 1, start = 0})
+		D.Blast(pos, GRENADE_RADIUS, {noHatch = true})
+	end)
+end)
+local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES) end
+Players.PlayerAdded:Connect(function(p) refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end)
+for _, p in ipairs(Players:GetPlayers()) do refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end
+Players.PlayerRemoving:Connect(function(p) lastThrow[p] = nil end)
+
+-- ===== player settings (FOV) =====
+-- The client's Settings menu sends {FOV = n}; we keep it as the player's FOV attribute and save it in a
+-- DataStore so it comes back next session. DataStores only work once the place is published (and
+-- "Enable Studio Access to API Services" is on); until then the setting lasts for the session.
+local DSS = game:GetService("DataStoreService")
+local okStore, settingsStore = pcall(function() return DSS:GetDataStore("PlayerSettings_v1") end)
+local settingsRemote = remotes:FindFirstChild("SaveSettings")
+if not settingsRemote then settingsRemote = Instance.new("RemoteEvent"); settingsRemote.Name = "SaveSettings"; settingsRemote.Parent = remotes end
+local function loadSettings(p)
+	if not okStore then return end
+	local ok, data = pcall(function() return settingsStore:GetAsync("u" .. p.UserId) end)
+	if ok and type(data) == "table" and type(data.FOV) == "number" then p:SetAttribute("FOV", math.clamp(data.FOV, 60, 100)) end
+end
+local pendingSave = {}
+settingsRemote.OnServerEvent:Connect(function(p, t)
+	if type(t) ~= "table" then return end
+	if type(t.FOV) == "number" and t.FOV == t.FOV then p:SetAttribute("FOV", math.clamp(math.floor(t.FOV + 0.5), 60, 100)) end
+	if type(t.SoftHit) == "number" and D.SOFT_HIT_OPTIONS[t.SoftHit] then D.SoftHit = t.SoftHit end -- test-map sound picker
+	if okStore and not pendingSave[p] then -- save at most every 6 s
+		pendingSave[p] = true
+		task.delay(6, function()
+			pendingSave[p] = nil
+			if p.Parent then pcall(function() settingsStore:SetAsync("u" .. p.UserId, {FOV = p:GetAttribute("FOV")}) end) end
+		end)
+	end
+end)
+Players.PlayerAdded:Connect(loadSettings)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(loadSettings, p) end

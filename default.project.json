@@ -25,7 +25,8 @@
         "$ignoreUnknownInstances": true,
         "FPControls": { "$path": "src/client/FPControls.client.lua" },
         "GunClient": { "$path": "src/client/GunClient.client.lua" },
-        "GameHUD": { "$path": "src/client/GameHUD.client.lua" }
+        "GameHUD": { "$path": "src/client/GameHUD.client.lua" },
+        "Settings": { "$path": "src/client/Settings.client.lua" }
       }
     },
     "StarterPack": {

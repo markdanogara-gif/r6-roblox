@@ -138,8 +138,17 @@ local function vmRoot()
 		local t = ease(k / 0.18) * (1 - ease((k - 0.82) / 0.18))
 		off = off * CFrame.new(-0.15 * t, -0.15 * t, 0.1 * t) * CFrame.Angles(math.rad(12) * t, 0, math.rad(28) * t)
 	end
-	local a = 1 - 0.85 * adsK
-	off = off * CFrame.new(math.sin(bobT) * 0.035 * a, -math.abs(math.cos(bobT)) * 0.03 * a, 0)
+	-- movement: walking = subtle figure-8 sway; sprinting = gun dips and tilts, with a bigger up-down bob.
+	-- All of it fades out while aiming (a -> 0) so ADS stays steady.
+	local a = 1 - adsK
+	local w = 1 - sprintK
+	off = off * CFrame.new(math.sin(bobT) * 0.03 * a * w, -math.abs(math.cos(bobT)) * 0.025 * a * w, 0)
+		* CFrame.Angles(0, 0, math.sin(bobT) * 0.012 * a * w)
+	if sprintK > 0.001 then
+		local sk = sprintK * a
+		off = off * CFrame.new(0.06 * sk, -0.14 * sk + math.sin(bobT * 2) * 0.05 * sk, 0.06 * sk)
+			* CFrame.Angles(-0.18 * sk + math.cos(bobT * 2) * 0.03 * sk, 0.45 * sk, 0.22 * sk + math.sin(bobT) * 0.03 * sk)
+	end
 	off = off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a)
 	off = off * CFrame.new(0, 0, kick * g.KickBack) * CFrame.Angles(math.rad(kick * g.KickRot * (1 - 0.6 * adsK)), 0, 0)
 	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * off
@@ -182,7 +191,7 @@ local function unequip()
 	cur, curTool, g, spec = nil, nil, nil, nil
 	trigger, aiming, reloading = false, false, false
 	if vm then vm:Destroy(); vm = nil end
-	cam.FieldOfView = C.Shared.HipFov
+	cam.FieldOfView = hipFov()
 	UIS.MouseDeltaSensitivity = 1
 	showAmmo()
 end
@@ -277,6 +286,9 @@ end
 local function cursorFree()
 	return (_G.MechCursorFree and _G.MechCursorFree()) or UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter
 end
+-- player's chosen hip-fire FOV (Settings menu -> FOV attribute); ADS zoom scales with it
+local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
+local sprintK = 0
 local function moveFrac()
 	local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return 0 end
@@ -396,7 +408,8 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 		local want = (aiming and not reloading and not free) and 1 or 0
 		adsK = math.clamp(adsK + (want == 1 and 1 or -1) * dt / g.AdsTime, 0, 1)
 		local k = ease(adsK)
-		cam.FieldOfView = C.Shared.HipFov + (g.AdsFov - C.Shared.HipFov) * k
+		local hf = hipFov()
+		cam.FieldOfView = hf + (g.AdsFov * hf / C.Shared.HipFov - hf) * k
 		UIS.MouseDeltaSensitivity = 1 + (C.Shared.AdsSensitivity - 1) * k
 	end
 	-- apply recoil to the camera smoothly
@@ -408,7 +421,7 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 		local r = recoverPool * math.min(1, dt * 7)
 		recoverPool -= r; dp -= r
 	end
-	if not cur then recoverPool = 0 end
+	if not cur then recoverPool = 0; cam.FieldOfView = hipFov() end
 	if math.abs(dp) > 1e-6 or math.abs(dy) > 1e-6 then
 		local c = cam.CFrame
 		local pos = c.Position
@@ -440,7 +453,9 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	swayX += (math.clamp(-md.X * 0.0016, -0.08, 0.08) - swayX) * math.min(1, dt * 10)
 	swayY += (math.clamp(-md.Y * 0.0016, -0.08, 0.08) - swayY) * math.min(1, dt * 10)
 	local mv = moveFrac()
-	bobT += dt * 9 * mv
+	local sprinting = _G.MechSprinting and _G.MechSprinting() and mv > 0.3
+	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * 8)
+	bobT += dt * (8 + 2 * sprintK) * mv
 	kick += (0 - kick) * math.min(1, dt * 18)
 	poseViewmodel(vmRoot())
 end)

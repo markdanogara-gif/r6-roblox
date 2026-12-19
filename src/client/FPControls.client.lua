@@ -36,7 +36,7 @@ end
 local ammo = text(UDim2.new(1,-24,1,-24), Vector2.new(1,1), Enum.TextXAlignment.Right, UDim2.fromOffset(240,28)); ammo.TextSize = 24; ammo.Text = ""
 local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.Left, UDim2.fromOffset(700,40))
 help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
-help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · W + tap Shift sprint · hold Alt slow walk · M: cursor"
+help.Text = "LMB fire · R reload · Q/E lean · C crouch · Ctrl prone · V melee · X grenade · P settings · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · W + tap Shift sprint · hold Alt slow walk · M: cursor"
 local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignment.Center, UDim2.fromOffset(400,24))
 
 local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
@@ -51,7 +51,7 @@ end)
 local free = false
 local lean, off, roll = 0, 0, 0
 local LEAN_DIST = 1.2   -- how far the view slides when leaning (studs)
-local LEAN_SPEED = 16   -- higher = snappier (about 0.15 s to settle)
+local LEAN_SPEED = 12   -- higher = snappier (12 = settles in about 0.25 s)
 local stance, yOff = "Stand", 0
 -- ===== movement speeds (multipliers of the character's normal WalkSpeed, 16 by default) =====
 local MOVE = {
@@ -85,7 +85,9 @@ UIS.InputBegan:Connect(function(input, gp)
 		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
 		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" then
 			if stance == "Crouch" then stance = "Stand"; remotes:WaitForChild("Stance"):FireServer(stance) end
-			sprinting = true; updateStatus()
+			sprinting = true
+			if lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- sprinting cancels the lean at once
+			updateStatus()
 		end
 		return
 	end
@@ -97,14 +99,15 @@ UIS.InputBegan:Connect(function(input, gp)
 		remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
 	end
 	if stance == "Prone" and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end
-	if k == Enum.KeyCode.Q or k == Enum.KeyCode.E then sprinting = false end -- leaning stops a sprint, like Siege
+	if sprinting and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end -- no leaning while sprinting
+	if k == Enum.KeyCode.X then remotes:WaitForChild("Grenade"):FireServer(cam.CFrame.Position, cam.CFrame.LookVector); return end
 	if k == Enum.KeyCode.Q then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.E then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif k == Enum.KeyCode.V then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
 end)
 
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	if free then
+	if free or _G.MechMenuOpen then
 		UIS.MouseBehavior = Enum.MouseBehavior.Default; UIS.MouseIconEnabled = true
 	else
 		UIS.MouseBehavior = Enum.MouseBehavior.LockCenter; UIS.MouseIconEnabled = false
@@ -125,7 +128,7 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	roll += (-lean * math.rad(12) - roll) * a
 	yOff += ((EYE[stance] or 0) - yOff) * a
 	-- walk speed: sprint ends when W is released or you slow walk
-	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or UIS:IsKeyDown(Enum.KeyCode.LeftAlt)) then sprinting = false; updateStatus() end
+	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or UIS:IsKeyDown(Enum.KeyCode.LeftAlt) or UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)) then sprinting = false; updateStatus() end
 	if hum then
 		local base = hum:GetAttribute("BaseWalkSpeed")
 		if not base then base = hum.WalkSpeed; hum:SetAttribute("BaseWalkSpeed", base) end
@@ -143,7 +146,8 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	_G.MechLeanRoll = roll
 end)
 
-_G.MechCursorFree = function() return free end
+_G.MechCursorFree = function() return free or _G.MechMenuOpen == true end
+_G.MechSprinting = function() return sprinting end
 
 -- no jumping
 local function noJump(char)

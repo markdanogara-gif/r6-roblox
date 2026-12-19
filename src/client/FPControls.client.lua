@@ -173,22 +173,67 @@ local function makeHands()
 	return m, parts
 end
 local handParts
-local holdT0, holdDur
+local holdT0, holdDur, handMode, stapler
 PPS.PromptButtonHoldBegan:Connect(function(pr)
-	if pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end
+	local bar = pr.Name == "BarricadePrompt"
+	if not bar and (pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0) then return end
 	if hands then hands:Destroy() end
 	hands, handParts = makeHands(); hands.Parent = cam
+	handMode = bar and "Barricade" or "Reinforce"
+	stapler = nil
+	if bar then -- placeholder staple gun: dark body, grip and orange nose
+		stapler = {}
+		local function sp(n, size, color, off)
+			local p = Instance.new("Part"); p.Name = n; p.Size = size; p.Color = color; p.Anchored = true
+			p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false; p.Material = Enum.Material.SmoothPlastic
+			p.Parent = hands; table.insert(stapler, {p, off}); return p
+		end
+		sp("StapleBody", Vector3.new(0.18, 0.22, 0.62), Color3.fromRGB(40,40,44), CFrame.new(0, 0.12, -0.25))
+		sp("StapleGrip", Vector3.new(0.14, 0.34, 0.16), Color3.fromRGB(30,30,32), CFrame.new(0, -0.08, -0.05) * CFrame.Angles(math.rad(-15), 0, 0))
+		sp("StapleNose", Vector3.new(0.2, 0.08, 0.12), Color3.fromRGB(230,120,30), CFrame.new(0, 0.04, -0.58))
+	end
 	holdT0, holdDur = os.clock(), pr.HoldDuration
 end)
 local function dropHands()
 	if hands then local h = hands; hands = nil; task.delay(0.25, function() h:Destroy() end) end
 end
 PPS.PromptButtonHoldEnded:Connect(function() dropHands() end)
-PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" then dropHands() end end)
+PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt" then dropHands() end end)
 RunService.RenderStepped:Connect(function()
 	if not hands or not handParts then return end
 	local k = math.clamp((os.clock() - holdT0) / holdDur, 0, 1)
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+	if handMode == "Barricade" then
+		-- same timeline as Destruction.BarricadePose / MechanicsServer cues:
+		-- 0-0.12 both hands lift the roll up high; 0.12-0.62 pull it down the opening;
+		-- 0.62-1 right hand brings up the staple gun and fires at each corner (staples at 0.62/0.71/0.8/0.89)
+		local lift = ease(k / 0.12)
+		local down = ease((k - 0.12) / 0.5)
+		local y = -2.0 + 2.5 * lift - 2.0 * down
+		local L = Vector3.new(-0.6, y, -1.6)
+		local R = Vector3.new(0.6, y, -1.6)
+		local st = ease((k - 0.58) / 0.06)
+		local corners = {Vector3.new(-0.7, 0.3, -1.7), Vector3.new(0.7, 0.3, -1.7), Vector3.new(-0.7, -0.9, -1.7), Vector3.new(0.7, -0.9, -1.7)}
+		local seq = math.clamp((k - 0.62) / 0.09, 0, 3.999)
+		local i = math.floor(seq) + 1
+		local f = seq - math.floor(seq)
+		local aim = corners[i]:Lerp(corners[math.min(4, i + 1)], ease((f - 0.6) / 0.4))
+		local kick = (f < 0.15) and (1 - f / 0.15) * 0.08 or 0 -- recoil on each staple
+		R = R:Lerp(aim + Vector3.new(0, 0, kick), st)
+		L = L:Lerp(Vector3.new(-0.55, -1.2, -1.4), st) -- left hand steadies the slats
+		local pitch = math.rad(30 - 30 * lift)
+		for _, e in ipairs(handParts) do
+			local p, side, off = e[1], e[2], e[3]
+			p.CFrame = cam.CFrame * CFrame.new(side < 0 and L or R) * CFrame.Angles(pitch, side * math.rad(-10), 0) * CFrame.new(off)
+		end
+		if stapler then
+			for _, e in ipairs(stapler) do
+				e[1].Transparency = (st > 0.05) and 0 or 1
+				e[1].CFrame = cam.CFrame * CFrame.new(R) * e[2]
+			end
+		end
+		return
+	end
 	-- same timeline as the plate (see Destruction.Pose)
 	-- 0-0.28 hands come up from below; 0.28-0.44 push the plate up the wall;
 	-- 0.44-0.72 work the jack in the middle; 0.72-0.92 right hand swings the lever up

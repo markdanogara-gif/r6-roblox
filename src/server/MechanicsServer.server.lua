@@ -45,13 +45,57 @@ local function addPrompt(part, action, object, hold)
 end
 
 -- Barricades: hold F on a doorway (DoorSlot), a window, or any part tagged BarricadeSlot.
+-- Hold animation (2 s): a roll of slats comes up, unrolls down the opening, then 4 staples at the corners.
+local BARRICADE_HOLD = 2.0
+local BARRICADE_CUES = {
+	{t = 0.24, id = 9113451892, vol = 0.6, pitch = 0.55, start = 0.10}, -- roll pulled down
+	{t = 1.24, id = 9116673944, vol = 0.5, pitch = 2.4, start = 0.0, staple = 1},
+	{t = 1.42, id = 9116673944, vol = 0.5, pitch = 2.5, start = 0.0, staple = 2},
+	{t = 1.60, id = 9116673944, vol = 0.5, pitch = 2.4, start = 0.0, staple = 3},
+	{t = 1.78, id = 9116673944, vol = 0.5, pitch = 2.6, start = 0.0, staple = 4},
+}
 local function addBarricadePrompt(slot, label)
-	local pr = addPrompt(slot, "Barricade", label, 1.2)
-	pr.Triggered:Connect(function(plr)
+	local pr = addPrompt(slot, "Barricade", label, BARRICADE_HOLD)
+	pr.Name = "BarricadePrompt"
+	local pend
+	pr.PromptButtonHoldBegan:Connect(function(plr)
+		if pend then return end
 		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-		local b = D.BuildBarricade(slot, root and root.Position)
+		if not root then return end
+		local m = D.BarricadeStart(slot, root.Position)
+		local t0, cue = os.clock(), 1
+		local top, bottom, U, W = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("U"), m:GetAttribute("W")
+		local conn = RunService.Heartbeat:Connect(function()
+			local el = os.clock() - t0
+			D.BarricadePose(m, math.clamp(el / BARRICADE_HOLD, 0, 1))
+			while BARRICADE_CUES[cue] and el >= BARRICADE_CUES[cue].t do
+				local c = BARRICADE_CUES[cue]; cue += 1
+				local anchor = Instance.new("Part")
+				anchor.Anchored = true; anchor.CanCollide = false; anchor.CanQuery = false; anchor.Transparency = 1
+				anchor.Size = Vector3.new(0.2,0.2,0.2); anchor.Position = (top + bottom) / 2; anchor.Parent = workspace
+				game:GetService("Debris"):AddItem(anchor, 3)
+				playCue(anchor, c)
+				if c.staple then -- staple spark at a corner: top-left, top-right, bottom-left, bottom-right
+					local sx = (c.staple % 2 == 1) and -1 or 1
+					local p = ((c.staple <= 2) and top or bottom) + U * sx * (W/2 - 0.15)
+					D.spark(p)
+				end
+			end
+		end)
+		pend = {plr = plr, m = m, conn = conn}
+	end)
+	pr.PromptButtonHoldEnded:Connect(function(plr)
+		task.delay(0.15, function()
+			if pend and pend.plr == plr and not pend.done then pend.conn:Disconnect(); pend.m:Destroy(); pend = nil end
+		end)
+	end)
+	pr.Triggered:Connect(function(plr)
+		if not pend or pend.plr ~= plr then return end
+		pend.done = true; pend.conn:Disconnect()
+		local m = pend.m; pend = nil
+		D.BarricadeFinish(m)
 		pr.Enabled = false
-		b.Destroying:Connect(function() if slot.Parent then pr.Enabled = true end end)
+		m.Destroying:Connect(function() if slot.Parent then pr.Enabled = true end end)
 	end)
 end
 

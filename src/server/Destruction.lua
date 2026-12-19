@@ -1,7 +1,7 @@
 -- Destruction rules for the mechanics test range.
 -- SoftPanel / SoftFloor: wooden panels built from narrow vertical planks (slight colour variation, wood grain).
 -- Damage cuts real holes: each plank is split around the hit, with a little random length per plank so
--- edges come out ragged, plus torn flaps bent away from the shot. Bullets make small pellet-sized holes,
+-- edges come out ragged, plus torn flaps bent away from the shot. Bullets wear an area (D.SOFT) into a small hole,
 -- melee a ~1 stud punch hole, charges a big hole. Broken wood throws thin splinters, not blocks.
 -- The original panel part stays hidden (no collide/query) and keeps the reinforce prompt; reinforcing patches it.
 -- Glass shatters on any hit.
@@ -11,7 +11,6 @@
 local Debris = game:GetService("Debris")
 local D = {}
 local PLANK = 0.4        -- plank width in studs
-local BULLET_HOLE = 0.22 -- hole radius per bullet (pellet-sized)
 local MELEE_HOLE = 0.6   -- melee punch hole radius (~1.2 studs across)
 local WOOD = Color3.fromRGB(176,142,98)
 local panels = {}                               -- hidden panel part -> plank data
@@ -19,11 +18,37 @@ local plankOf = setmetatable({}, {__mode = "k"}) -- plank part -> {data, col}
 D.WOOD = WOOD
 
 -- ===== barricade tuning =====
--- A plank has PlankHP. A bullet does Bullet to the plank it hits and Splash to the planks either side,
--- so an AR needs ~20 well-spread hits for a full barricade, but hammering one spot only breaks that slit.
--- Melee does Melee to every plank within MeleeReach studs of the hit (~4 planks): ~3 hits clear it.
-D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, Melee = 100, MeleeReach = 1.1,
-	Thick = 0.22, Gap = 0.05, Color = Color3.fromRGB(92,76,58)}
+-- 12 solid green slats with a yellow X, one slat-height open along the bottom (drones / grenades pass).
+-- A bullet does Bullet to the slat it hits and Splash to the slats either side: ~20 well-spread AR hits
+-- clear it, while hammering one spot only breaks that slat. Melee: each hit breaks MeleeSlats slats,
+-- and hit number MeleeHitsToClear smashes whatever is left.
+D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
+	Thick = 0.22, Color = Color3.fromRGB(74,98,64), Paint = Color3.fromRGB(226,182,40), Stroke = 0.5}
+-- Soft walls: bullets wear an area down; SoftBulletsPerHole hits within SoftWearRadius studs
+-- of each other punch a small hole (SoftBulletHole radius). Melee still punches straight through.
+D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}
+
+-- impact effects + sounds (free Creator Store audio)
+local SFX = {MeleeWood = 126645609816652, BulletWood = 131036980739699}
+local function sfx(pos, id, vol, pitch)
+	local a = Instance.new("Part")
+	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.Transparency = 1
+	a.Size = Vector3.new(0.1,0.1,0.1); a.Position = pos; a.Parent = workspace
+	local snd = Instance.new("Sound"); snd.SoundId = "rbxassetid://" .. id; snd.Volume = vol or 1
+	snd.PlaybackSpeed = (pitch or 1) * (0.92 + math.random() * 0.16)
+	snd.RollOffMinDistance = 6; snd.RollOffMaxDistance = 80; snd.Parent = a; snd:Play()
+	Debris:AddItem(a, 3)
+	return a
+end
+local function dust(at, color, n, size, speed)
+	local pe = Instance.new("ParticleEmitter")
+	pe.Color = ColorSequence.new(color); pe.LightEmission = 0; pe.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, size * 2.5)})
+	pe.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1)})
+	pe.Lifetime = NumberRange.new(0.4, 0.8); pe.Speed = NumberRange.new(speed * 0.5, speed); pe.SpreadAngle = Vector2.new(35, 35)
+	pe.Drag = 4; pe.Enabled = false; pe.Parent = at
+	pe:Emit(n)
+end
 local function isProtected(p) return p:GetAttribute("Reinforced") == true end
 
 function D.spark(pos, normal)
@@ -189,6 +214,38 @@ local function hole(data, pos, r, push)
 	data.panel:SetAttribute("Integrity", math.clamp(1 - data.removed / data.total, 0, 1))
 end
 
+-- Bullets on soft walls: a dark bullet mark each hit; enough hits close together wear a small hole.
+local function softBullet(data, seg, pos, push)
+	local S = D.SOFT
+	local lp = data.cf:PointToObjectSpace(pos)
+	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
+	local tW = data.cf:VectorToWorldSpace(data.tA)
+	local face = ((push or Vector3.zero):Dot(tW) >= 0) and -1 or 1 -- the side the shot came from
+	local fx = sfx(pos, SFX.BulletWood, 0.5)
+	dust(fx, data.cols[1] and data.cols[1].color or D.WOOD, 3, 0.25, 4)
+	splinters(CFrame.new(pos), data.cols[1] and data.cols[1].color or D.WOOD, 1, -push)
+	if seg and seg.Parent then
+		local mk = Instance.new("Part")
+		mk.Name = "BulletMark"; mk.Anchored = true; mk.CanCollide = false; mk.CanQuery = false; mk.CanTouch = false; mk.CastShadow = false
+		mk.Size = Vector3.new(0.09, 0.09, 0.02); mk.Color = Color3.fromRGB(35,26,18); mk.Material = Enum.Material.SmoothPlastic
+		local onFace = data.uA * u + data.vA * v + data.tA * face * (data.thick / 2 + 0.01)
+		mk.CFrame = CFrame.lookAt(data.cf:PointToWorldSpace(onFace), data.cf:PointToWorldSpace(onFace + data.tA * face))
+		mk.Parent = seg
+	end
+	data.wear = data.wear or {}
+	local best
+	for _, w in ipairs(data.wear) do
+		if (Vector2.new(w.u, w.v) - Vector2.new(u, v)).Magnitude <= S.WearRadius then best = w; break end
+	end
+	if not best then best = {u = u, v = v, n = 0}; table.insert(data.wear, best) end
+	best.n += 1
+	best.u += (u - best.u) / best.n; best.v += (v - best.v) / best.n
+	if best.n >= S.BulletsPerHole then
+		table.remove(data.wear, table.find(data.wear, best))
+		hole(data, data.cf:PointToWorldSpace(data.uA * best.u + data.vA * best.v), S.BulletHole, push)
+	end
+end
+
 -- Reinforcing a damaged panel patches it: planks go, the original panel comes back solid.
 function D.Repair(part)
 	local data = panels[part]
@@ -211,20 +268,7 @@ function D.Damage(part, pos, kind, dir)
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then breakWhole(part, push); return true end
 	if part:GetAttribute("BarricadePlank") then
-		local B = D.BARRICADE
-		local m = part.Parent
-		local up = m:GetAttribute("Up") or Vector3.yAxis
-		for _, pl in ipairs(m:GetChildren()) do
-			if pl:IsA("BasePart") and pl:GetAttribute("BarricadePlank") then
-				local dv = math.abs((pl.Position - pos):Dot(up))
-				local dmg = 0
-				if kind == "melee" then
-					if dv <= B.MeleeReach then dmg = B.Melee end
-				elseif pl == part then dmg = B.Bullet
-				elseif dv <= pl.Size.Y * 1.2 then dmg = B.Splash end
-				if dmg > 0 then D.HurtPlank(pl, dmg, push) end
-			end
-		end
+		D.HitBarricade(part, pos, kind, push)
 		return true
 	end
 	if part:GetAttribute("Barricade") then
@@ -241,13 +285,23 @@ function D.Damage(part, pos, kind, dir)
 	end
 	local info = plankOf[part]
 	if not info and isSoft(part) then
-		local data = D.Prepare(part)
-		hole(data, pos, kind == "melee" and MELEE_HOLE or BULLET_HOLE, push)
-		return true
+		D.Prepare(part)
+		local seg
+		for _, c in ipairs(panels[part].folder:GetChildren()) do
+			if c:IsA("BasePart") and (not seg or (c.Position - pos).Magnitude < (seg.Position - pos).Magnitude) then seg = c end
+		end
+		info = seg and plankOf[seg]
+		part = seg
 	end
 	if info then
-		if isProtected(info.data.panel) then D.spark(pos); return false end
-		hole(info.data, pos, kind == "melee" and MELEE_HOLE or BULLET_HOLE, push)
+		local data = info.data
+		if isProtected(data.panel) then D.spark(pos); return false end
+		if kind == "melee" then
+			sfx(pos, SFX.MeleeWood, 0.8, 1.1); dust(sfx(pos, SFX.BulletWood, 0), D.WOOD, 10, 0.5, 6)
+			hole(data, pos, MELEE_HOLE, push)
+		else
+			softBullet(data, part, pos, push)
+		end
 		return true
 	end
 	return false
@@ -287,9 +341,10 @@ function D.Blast(pos, radius)
 end
 
 -- ===== barricades =====
--- Builds 12 weathered horizontal planks across an opening (slot part), nailed at both ends.
--- Returns the model; it destroys itself when the last plank breaks.
-function D.BuildBarricade(slot, fromPos)
+-- Solid green slats with a yellow X painted across them, one slat-height open along the bottom.
+-- The slats don't collide; one invisible Blocker does, so the gaps can't be climbed like a ladder.
+-- Built in three steps for the hold animation: BarricadeStart (hidden + roll), BarricadePose(k), BarricadeFinish.
+local function frameFor(slot, fromPos)
 	local B = D.BARRICADE
 	local s = slot.Size
 	local dims = {X = s.X, Y = s.Y, Z = s.Z}
@@ -304,56 +359,166 @@ function D.BuildBarricade(slot, fromPos)
 	if upness(uk) > upness(vk) then vk, uk = uk, vk end
 	local uW, vW, tW = cf:VectorToWorldSpace(AXV[uk]), cf:VectorToWorldSpace(AXV[vk]), cf:VectorToWorldSpace(AXV[thin])
 	if vW.Y < 0 then vW = -vW end
-	-- sit on the builder's side of the opening, flush with its face
 	local side = (fromPos and (fromPos - cf.Position):Dot(tW) < 0) and -1 or 1
-	local centre = cf.Position + tW * side * (math.max(0, dims[thin] / 2 - B.Thick / 2))
-	local W, H = dims[uk] + 0.3, dims[vk]
-	local pitch = H / B.Planks
+	if side < 0 then tW = -tW end -- tW now points at the builder
+	if uW:Cross(vW):Dot(tW) < 0 then uW = -uW end
+	local centre = cf.Position + tW * (math.max(0, dims[thin] / 2 - B.Thick / 2))
+	return centre, uW, vW, tW, dims[uk] + 0.3, dims[vk]
+end
+
+function D.BarricadeStart(slot, fromPos)
+	local B = D.BARRICADE
+	local centre, uW, vW, tW, W, H = frameFor(slot, fromPos)
+	local pitch = H / (B.Planks + 1)            -- +1: the open slat-height along the bottom
+	local bottom = centre - vW * (H/2) + vW * pitch
 	local m = Instance.new("Model"); m.Name = "Barricade"
-	m:SetAttribute("Up", vW)
+	m:SetAttribute("Up", vW); m:SetAttribute("MeleeHits", 0)
+	m:SetAttribute("Top", centre + vW * (H/2)); m:SetAttribute("Bottom", bottom)
+	m:SetAttribute("U", uW); m:SetAttribute("T", tW); m:SetAttribute("W", W)
 	local rng = Random.new()
 	local h0, s0, v0 = B.Color:ToHSV()
+	local areaH = H - pitch
+	local theta = math.atan2(areaH, W)
+	local paintW = B.Stroke / math.sin(theta) + pitch / math.tan(theta)
 	for i = 1, B.Planks do
 		local p = Instance.new("Part")
-		p.Name = "Plank"; p.Anchored = true
-		p.Size = Vector3.new(W + rng:NextNumber(-0.15, 0.15), pitch - B.Gap, B.Thick)
-		p.CFrame = CFrame.fromMatrix(centre + vW * (-H/2 + pitch * (i - 0.5)) + uW * rng:NextNumber(-0.06, 0.06), uW, vW)
-		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.85, 1.1), v0 * rng:NextNumber(0.8, 1.12))
+		p.Name = "Plank"; p.Anchored = true; p.CanCollide = false; p.CanTouch = false
+		p.Size = Vector3.new(W, pitch + 0.01, B.Thick) -- slight overlap: no see-through seams
+		p.CFrame = CFrame.fromMatrix(bottom + vW * (pitch * (i - 0.5)), uW, vW)
+		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.9, 1.08), v0 * rng:NextNumber(0.88, 1.08))
 		p.Material = Enum.Material.Wood
 		p:SetAttribute("BarricadePlank", true); p:SetAttribute("HP", B.PlankHP)
-		for _, x in ipairs({-1, 1}) do
+		-- yellow X: where each diagonal crosses this slat, on both faces
+		local y = pitch * (i - 0.5)
+		for _, sgn in ipairs({-1, 1}) do
+			local x = sgn * (-W/2 + W * y / areaH)
+			for _, face in ipairs({-1, 1}) do
+				local c = Instance.new("Part")
+				c.Name = "Paint"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false; c.CastShadow = false
+				c.Size = Vector3.new(paintW * rng:NextNumber(0.92, 1.06), pitch - 0.02, 0.02)
+				c.Color = B.Paint; c.Material = Enum.Material.SmoothPlastic
+				c.CFrame = p.CFrame * CFrame.new(x + rng:NextNumber(-0.04, 0.04), 0, face * (B.Thick/2 + 0.011))
+				c.Parent = p
+			end
+		end
+		for _, x in ipairs({-1, 1}) do -- staples at each end
 			local n = Instance.new("Part")
-			n.Name = "Nail"; n.Anchored = true; n.CanCollide = false; n.CanQuery = false; n.CanTouch = false; n.CastShadow = false
-			n.Size = Vector3.new(0.09, 0.09, 0.03); n.Color = Color3.fromRGB(45,42,40); n.Material = Enum.Material.Metal
-			n.CFrame = p.CFrame * CFrame.new(x * (p.Size.X/2 - 0.2), 0, B.Thick/2 + 0.01)
+			n.Name = "Staple"; n.Anchored = true; n.CanCollide = false; n.CanQuery = false; n.CanTouch = false; n.CastShadow = false
+			n.Size = Vector3.new(0.05, 0.22, 0.03); n.Color = Color3.fromRGB(150,150,150); n.Material = Enum.Material.Metal
+			n.CFrame = p.CFrame * CFrame.new(x * (W/2 - 0.12), 0, B.Thick/2 + 0.015)
 			n.Parent = p
-			local n2 = n:Clone(); n2.CFrame = p.CFrame * CFrame.new(x * (p.Size.X/2 - 0.2), 0, -B.Thick/2 - 0.01); n2.Parent = p
 		end
 		p.Parent = m
 	end
+	-- the roll of slats that gets pulled down across the opening
+	local roll = Instance.new("Part")
+	roll.Name = "Roll"; roll.Shape = Enum.PartType.Cylinder; roll.Anchored = true; roll.CanCollide = false; roll.CanQuery = false
+	roll.Size = Vector3.new(W, 0.9, 0.9); roll.Color = B.Color; roll.Material = Enum.Material.Wood
+	roll.CFrame = CFrame.fromMatrix(centre + vW * (H/2) + tW * 0.5, uW, vW)
+	roll.Parent = m
+	D.BarricadePose(m, 0)
 	m.Parent = slot.Parent
 	return m
 end
 
--- Damage one barricade plank. First hit: it darkens, cracks loose and sags a little (clear damaged state).
--- At 0 HP it splinters away; when no planks are left the barricade is gone.
+-- k = 0..1 through the hold. 0-0.12 roll comes up to the top; 0.12-0.62 it unrolls down,
+-- revealing slats behind it; 0.62-1 staples (MechanicsServer plays those).
+function D.BarricadePose(m, k)
+	local top, bottom, vW, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("T")
+	local roll = m:FindFirstChild("Roll")
+	local d = math.clamp((k - 0.12) / 0.5, 0, 1)
+	local y = top - vW * ((top - bottom):Dot(vW) * d)
+	if roll then
+		if k >= 0.62 then roll.Transparency = 1
+		else
+			roll.Transparency = 0
+			local dia = 0.9 - 0.55 * d
+			roll.Size = Vector3.new(roll.Size.X, dia, dia)
+			local rise = math.clamp(k / 0.12, 0, 1)
+			roll.CFrame = (roll.CFrame - roll.CFrame.Position) + y + tW * (0.25 + dia / 2) - vW * (1 - rise) * 1.5
+		end
+	end
+	for _, p in ipairs(m:GetChildren()) do
+		if p:GetAttribute("BarricadePlank") then
+			local shown = (p.Position - y):Dot(vW) > -0.05 and d > 0
+			local t = shown and 0 or 1
+			p.Transparency = t; p.CanQuery = shown
+			for _, c in ipairs(p:GetChildren()) do if c:IsA("BasePart") then c.Transparency = t end end
+		end
+	end
+end
+
+function D.BarricadeFinish(m)
+	D.BarricadePose(m, 1)
+	local roll = m:FindFirstChild("Roll"); if roll then roll:Destroy() end
+	local top, bottom, vW, uW, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("T")
+	local h = (top - bottom):Dot(vW)
+	local blk = Instance.new("Part")
+	blk.Name = "Blocker"; blk.Anchored = true; blk.Transparency = 1; blk.CanQuery = false; blk.CanTouch = false
+	blk.Size = Vector3.new(m:GetAttribute("W"), h, D.BARRICADE.Thick)
+	blk.CFrame = CFrame.fromMatrix(bottom + vW * (h/2), uW, vW)
+	blk.Parent = m
+end
+
+-- old one-shot builder, kept for scripts/tests
+function D.BuildBarricade(slot, fromPos)
+	local m = D.BarricadeStart(slot, fromPos); D.BarricadeFinish(m); return m
+end
+
+local function planksOf(m)
+	local t = {}
+	for _, c in ipairs(m:GetChildren()) do if c:GetAttribute("BarricadePlank") then table.insert(t, c) end end
+	return t
+end
+
+function D.HitBarricade(part, pos, kind, push)
+	local B = D.BARRICADE
+	local m = part.Parent
+	local up = m:GetAttribute("Up") or Vector3.yAxis
+	if kind == "melee" then
+		sfx(pos, SFX.MeleeWood, 1)
+		local fx = sfx(pos, SFX.MeleeWood, 0); dust(fx, Color3.fromRGB(170,150,110), 14, 0.6, 8)
+		splinters(CFrame.new(pos), B.Color, 6, push)
+		local hits = (m:GetAttribute("MeleeHits") or 0) + 1
+		m:SetAttribute("MeleeHits", hits)
+		if hits >= B.MeleeHitsToClear then
+			for _, pl in ipairs(planksOf(m)) do D.HurtPlank(pl, math.huge, push) end
+			return
+		end
+		-- the slat you hit plus its nearest neighbour toward the hit
+		local list = planksOf(m)
+		table.sort(list, function(a, b) return math.abs((a.Position - pos):Dot(up)) < math.abs((b.Position - pos):Dot(up)) end)
+		for i = 1, math.min(B.MeleeSlats, #list) do D.HurtPlank(list[i], math.huge, push) end
+		return
+	end
+	local fx = sfx(pos, SFX.BulletWood, 0.6)
+	dust(fx, Color3.fromRGB(150,160,120), 4, 0.25, 4)
+	splinters(CFrame.new(pos), part.Color, 1, -push)
+	for _, pl in ipairs(planksOf(m)) do
+		local dmg = 0
+		if pl == part then dmg = B.Bullet
+		elseif math.abs((pl.Position - part.Position):Dot(up)) <= pl.Size.Y * 1.2 then dmg = B.Splash end
+		if dmg > 0 then D.HurtPlank(pl, dmg, push) end
+	end
+end
+
+-- Damage one slat. First hit: it darkens, cracks loose and sags (clear damaged state).
+-- At 0 HP it splinters away; with no slats left the barricade (and its Blocker) is gone.
 function D.HurtPlank(p, dmg, push)
 	if not p.Parent then return end
 	local hp = (p:GetAttribute("HP") or 100) - dmg
 	local m = p.Parent
-	splinters(p.CFrame, p.Color, (hp <= 0) and 5 or 1, push)
 	if hp <= 0 then
+		splinters(p.CFrame, p.Color, 5, push)
 		p:Destroy()
-		local left = 0
-		for _, c in ipairs(m:GetChildren()) do if c:IsA("BasePart") then left += 1 end end
-		if left == 0 then m:Destroy() end
+		if #planksOf(m) == 0 then m:Destroy() end
 		return
 	end
 	if not p:GetAttribute("Cracked") then
 		p:SetAttribute("Cracked", true)
 		p.Color = p.Color:Lerp(Color3.fromRGB(30,24,18), 0.35)
-		local tilt = CFrame.Angles(0, 0, math.rad((math.random() < 0.5 and -1 or 1) * (3 + math.random() * 4)))
-		local shift = CFrame.new(0, -0.04, ((push or Vector3.zero):Dot(p.CFrame.LookVector) >= 0 and 1 or -1) * 0.05)
+		local tilt = CFrame.Angles(0, 0, math.rad((math.random() < 0.5 and -1 or 1) * (2 + math.random() * 3)))
+		local shift = CFrame.new(0, -0.03, ((push or Vector3.zero):Dot(p.CFrame.LookVector) >= 0 and 1 or -1) * 0.04)
 		local new = p.CFrame * shift * tilt
 		for _, n in ipairs(p:GetChildren()) do if n:IsA("BasePart") then n.CFrame = new * p.CFrame:ToObjectSpace(n.CFrame) end end
 		p.CFrame = new

@@ -216,7 +216,8 @@ local PPS = game:GetService("ProximityPromptService")
 local function myHum() local c = plr.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 PPS.PromptButtonHoldBegan:Connect(function(pr)
 	-- same conditions FPControls uses to show the reinforce hands
-	if pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end
+	local barricade = pr.Name == "BarricadePrompt"
+	if not barricade and (pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0) then return end
 	local char, hum = plr.Character, myHum()
 	local tool = char and char:FindFirstChildOfClass("Tool")
 	stowing = true
@@ -233,8 +234,9 @@ local function restore()
 		hum:EquipTool(t)
 	end)
 end
-PPS.PromptButtonHoldEnded:Connect(function(pr) if pr.Name == "ReinforcePrompt" then restore() end end)
-PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" then restore() end end)
+local function stowPrompt(pr) return pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt" end
+PPS.PromptButtonHoldEnded:Connect(function(pr) if stowPrompt(pr) then restore() end end)
+PPS.PromptTriggered:Connect(function(pr) if stowPrompt(pr) then restore() end end)
 
 plr.CharacterAdded:Connect(function(char)
 	unequip(); stowing = false; stowed = nil

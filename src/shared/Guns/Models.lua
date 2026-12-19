@@ -40,26 +40,46 @@ M.Specs = {
 		},
 		Sight = V(0,.65,-.46), Muzzle = V(0,.28,-2.75), LeftHand = V(-.02,.12,-1.45), Mag = "Mag",
 	},
+	-- SMG 11: compact boxy machine pistol, mag through the grip, short threaded barrel,
+	-- front hand strap, wire stock, top rail with a Holo A style sight (open hood, ring + dot).
 	Hornet = {
 		parts = {
-			{"Receiver", V(.26,.34,1.0), V(0,.22,-.3), 0, "olive", PLA},
-			{"Upper", V(.24,.1,1.0), V(0,.42,-.3), 0, "metal", MET},
-			{"Shroud", V(.2,.22,.5), V(0,.24,-1.05), 0, "metal", MET},
-			{"Barrel", V(.08,.08,.32), V(0,.26,-1.45), 0, "metal", MET},
-			{"StockBarL", V(.04,.04,.8), V(-.07,.24,.6), 0, "steel", MET},
-			{"StockBarR", V(.04,.04,.8), V(.07,.24,.6), 0, "steel", MET},
-			{"StockPad", V(.2,.32,.06), V(0,.17,1.0), 0, "metal", PLA},
-			{"Grip", V(.15,.4,.2), V(0,-.1,.06), -12, "olive", PLA},
-			{"Mag", V(.13,.62,.2), V(0,-.22,-.5), 0, "poly", PLA},
-			{"Foregrip", V(.12,.36,.14), V(0,-.08,-1.0), 0, "metal", PLA},
-			{"SightBase", V(.16,.06,.3), V(0,.5,-.3), 0, "metal", MET},
-			{"SightHood", V(.2,.03,.22), V(0,.72,-.36), 0, "metal", MET},
-			{"SightSideL", V(.03,.2,.22), V(-.085,.62,-.36), 0, "metal", MET},
-			{"SightSideR", V(.03,.2,.22), V(.085,.62,-.36), 0, "metal", MET},
-			{"SightLens", V(.14,.17,.01), V(0,.62,-.46), 0, "glass", GLS, 0.8},
-			{"Dot", V(.02,.02,.005), V(0,.6,-.47), 0, "glow", NEO},
+			{"Receiver", V(.24,.3,1.0), V(0,.25,-.28), 0, "metal", MET},
+			{"LowerFrame", V(.22,.06,.8), V(0,.07,-.32), 0, "poly", PLA},
+			{"EjectPort", V(.01,.08,.24), V(.121,.31,-.36), 0, "steel", MET},
+			{"BoltKnob", V(.06,.05,.06), V(0,.425,-.7), 0, "steel", MET},
+			{"Grip", V(.15,.4,.22), V(0,-.12,.03), -6, "poly", PLA},
+			{"Mag", V(.11,.62,.17), V(0,-.47,.06), -6, "metal", MET},
+			{"TriggerGuard", V(.05,.035,.32), V(0,-.02,-.22), 0, "poly", PLA},
+			{"GuardFront", V(.05,.14,.035), V(0,.04,-.37), 0, "poly", PLA},
+			{"Trigger", V(.03,.09,.03), V(0,.03,-.17), 8, "steel", MET},
+			{"Barrel", V(.09,.09,.26), V(0,.3,-.9), 0, "metal", MET},
+			{"Thread", V(.11,.11,.1), V(0,.3,-1.08), 0, "steel", MET},
+			{"StrapLoop", V(.2,.05,.05), V(0,.1,-.74), 0, "poly", PLA},
+			{"Strap", V(.17,.26,.03), V(0,-.04,-.8), 0, "poly", PLA},
+			{"StockHinge", V(.22,.08,.08), V(0,.3,.25), 0, "steel", MET},
+			{"StockBarL", V(.03,.03,.72), V(-.085,.3,.6), 0, "steel", MET},
+			{"StockBarR", V(.03,.03,.72), V(.085,.3,.6), 0, "steel", MET},
+			{"StockBarLow", V(.03,.03,.6), V(0,.12,.66), 14, "steel", MET},
+			{"ButtPlate", V(.22,.3,.05), V(0,.2,.97), 0, "metal", PLA},
+			{"Rail", V(.12,.04,.92), V(0,.42,-.28), 0, "metal", MET},
+			{"RailN1", V(.14,.02,.03), V(0,.445,.1), 0, "metal", MET},
+			{"RailN2", V(.14,.02,.03), V(0,.445,.0), 0, "metal", MET},
+			{"RailN3", V(.14,.02,.03), V(0,.445,-.5), 0, "metal", MET},
+			{"RailN4", V(.14,.02,.03), V(0,.445,-.6), 0, "metal", MET},
+			-- Holo A style sight
+			{"HoloMount", V(.15,.06,.34), V(0,.47,-.27), 0, "metal", MET},
+			{"HoloBody", V(.21,.09,.38), V(0,.545,-.27), 0, "poly", PLA},
+			{"HoloButtons", V(.1,.03,.08), V(0,.6,-.1), 0, "steel", MET},
+			{"HoloBattery", V(.05,.07,.14), V(.13,.545,-.32), 0, "metal", MET},
+			{"HoloSideL", V(.03,.21,.26), V(-.095,.695,-.33), 0, "poly", PLA},
+			{"HoloSideR", V(.03,.21,.26), V(.095,.695,-.33), 0, "poly", PLA},
+			{"HoloHood", V(.22,.03,.28), V(0,.815,-.33), 0, "poly", PLA},
+			{"HoloLens", V(.16,.2,.01), V(0,.695,-.45), 0, "glass", GLS, 0.85},
+			{"Reticle", V(.14,.14,.005), V(0,.69,-.44), 0, "glow", PLA, 1},
 		},
-		Sight = V(0,.6,-.4), Muzzle = V(0,.26,-1.63), LeftHand = V(0,-.18,-1.0), Mag = "Mag",
+		Sight = V(0,.69,-.33), Muzzle = V(0,.3,-1.15), LeftHand = V(0,-.04,-.8), Mag = "Mag",
+		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)},
 	},
 	Warden = {
 		parts = {
@@ -93,6 +113,23 @@ function M.Build(id, anchored)
 		local off = CFrame.new(d[3]) * CFrame.Angles(math.rad(d[4]), 0, 0)
 		p.Parent = model
 		table.insert(list, {p, off})
+	end
+	-- holo reticle: a red ring with a centre dot, drawn on the face that looks back at the eye (+Z)
+	local r = spec.Reticle and model:FindFirstChild(spec.Reticle.part)
+	if r then
+		local g = Instance.new("SurfaceGui")
+		g.Face = Enum.NormalId.Back; g.LightInfluence = 0; g.Brightness = 2
+		g.CanvasSize = Vector2.new(200, 200); g.Parent = r
+		local ring = Instance.new("Frame")
+		ring.AnchorPoint = Vector2.new(.5, .5); ring.Position = UDim2.fromScale(.5, .5)
+		ring.Size = UDim2.fromOffset(150, 150); ring.BackgroundTransparency = 1; ring.Parent = g
+		Instance.new("UICorner", ring).CornerRadius = UDim.new(.5, 0)
+		local st = Instance.new("UIStroke", ring); st.Thickness = 9; st.Color = spec.Reticle.color
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(.5, .5); dot.Position = UDim2.fromScale(.5, .5)
+		dot.Size = UDim2.fromOffset(16, 16); dot.BorderSizePixel = 0
+		dot.BackgroundColor3 = spec.Reticle.color; dot.Parent = g
+		Instance.new("UICorner", dot).CornerRadius = UDim.new(.5, 0)
 	end
 	return model, list
 end

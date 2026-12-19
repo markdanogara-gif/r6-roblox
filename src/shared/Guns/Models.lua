@@ -81,8 +81,11 @@ M.Specs = {
 		Sight = V(0,.69,-.33), Muzzle = V(0,.3,-1.15), LeftHand = V(0,-.04,-.8), Mag = "Mag",
 		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)},
 		-- Blender mesh (tools/blender/smg11.py) imported as ReplicatedStorage.Guns.SMG11Mesh; when it's there
-		-- it replaces every part except the ones in Keep (lens + reticle stay as parts).
-		Mesh = "SMG11Mesh", Keep = {HoloLens = true, Reticle = true},
+		-- it replaces every part except the ones in Keep. The Holo A sight stays part-built (clear window,
+		-- reticle on a part), so the mesh's own "Holo" piece is skipped.
+		Mesh = "SMG11Mesh", SkipMesh = {Holo = true},
+		Keep = {HoloMount = true, HoloBody = true, HoloButtons = true, HoloBattery = true, HoloSideL = true,
+			HoloSideR = true, HoloHood = true, HoloLens = true, Reticle = true},
 	},
 	Warden = {
 		parts = {
@@ -110,7 +113,7 @@ function M.Build(id, anchored)
 	local origin = src and src:FindFirstChild("Origin")
 	if origin then
 		for _, m in ipairs(src:GetDescendants()) do
-			if m:IsA("BasePart") and m ~= origin then
+			if m:IsA("BasePart") and m ~= origin and not (spec.SkipMesh and spec.SkipMesh[m.Name]) then
 				local p = m:Clone()
 				p.Anchored = anchored; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
 				p.Massless = true; p.CastShadow = not anchored

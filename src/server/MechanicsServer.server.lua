@@ -402,7 +402,7 @@ for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Con
 -- or still in your hand if you hold too long. Unlimited on the test map (HUD shows infinity).
 -- Hurts people (falloff), punches holes in soft walls, smashes barricade slats and glass. No hatches.
 -- Client arc preview (FPControls) mirrors SPEED / LIFT / spawn offset / bounce values below.
-local Grenade = RS:WaitForChild("Guns"):WaitForChild("Grenade")
+local Grenade = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
 local GRENADES = -1          -- -1 = unlimited
 local GRENADE_FUSE = 5.0     -- from the moment X is pressed
 local GRENADE_SPEED = 55

@@ -141,7 +141,7 @@ local function vmRoot()
 	-- Firing, aiming, reloading or sprinting cancels it.
 	if inspectT then
 		local t = os.clock() - inspectT
-		if t > 3.0 or trigger or aiming or reloading or _G.MechSprinting then inspectT = nil
+		if t > 3.0 or trigger or aiming or reloading or (_G.MechSprinting and _G.MechSprinting()) then inspectT = nil
 		else
 			local a1 = ease(t / 0.5) * (1 - ease((t - 1.3) / 0.5))
 			local a2 = ease((t - 1.3) / 0.5) * (1 - ease((t - 2.4) / 0.55))

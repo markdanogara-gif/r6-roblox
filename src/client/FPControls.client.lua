@@ -49,7 +49,7 @@ end)
 local free = false
 local lean, off, roll = 0, 0, 0
 local stance, yOff = "Stand", 0
-local PRONE_EYE = -1.0 -- extra camera drop when prone (HipHeight already lowers the body)
+local EYE = {Stand = 0, Crouch = -0.5, Prone = -1.5} -- extra camera drop on top of the server's HipHeight drop
 _G.MechStance = function() return stance end
 local function updateStatus()
 	local s = {}
@@ -90,7 +90,7 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	roll += (-lean * math.rad(12) - roll) * a
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	yOff += (((stance == "Prone") and PRONE_EYE or 0) - yOff) * a
+	yOff += ((EYE[stance] or 0) - yOff) * a
 	if hum then hum.CameraOffset = Vector3.new(off, yOff, 0) end
 	-- Siege-style lean: the view slides sideways but the screen does NOT roll.
 	-- Only the body (server tilts the waist) and the gun viewmodel tilt.

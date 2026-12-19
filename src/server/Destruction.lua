@@ -1,19 +1,21 @@
 -- Destruction rules for the mechanics test range.
--- SoftPanel / SoftFloor: plywood panels. On first hit the panel is swapped for a grid of 1-stud wood cells
--- (seamless, same look). Bullets splinter a cell after ChunkHP hits, melee punches a small hole,
--- charges blow a big hole. Broken cells throw thin wood splinters, not blocks.
--- The original panel stays hidden (no collide/query) so it can still be reinforced; reinforcing patches it.
+-- SoftPanel / SoftFloor: wooden panels built from narrow vertical planks (slight colour variation, wood grain).
+-- Damage cuts real holes: each plank is split around the hit, with a little random length per plank so
+-- edges come out ragged, plus torn flaps bent away from the shot. Bullets make small pellet-sized holes,
+-- melee a ~1 stud punch hole, charges a big hole. Broken wood throws thin splinters, not blocks.
+-- The original panel part stays hidden (no collide/query) and keeps the reinforce prompt; reinforcing patches it.
 -- Glass shatters on any hit.
 -- Hatch: charges and melee only. Barricade: a few bullets or one melee.
 -- Anything with attribute Reinforced = true never breaks. Frames / Brick / Floor never break.
 local Debris = game:GetService("Debris")
 local D = {}
-local CHUNK = 1
-local MELEE_HOLE = 0.85 -- melee removes cells whose centre is within this of the hit: a ~1-2 stud punch hole
+local PLANK = 0.4        -- plank width in studs
+local BULLET_HOLE = 0.22 -- hole radius per bullet (pellet-sized)
+local MELEE_HOLE = 0.6   -- melee punch hole radius (~1.2 studs across)
 local WOOD = Color3.fromRGB(176,142,98)
-local cellsOf = {} -- hidden original panel -> its cell folder
+local panels = {}                               -- hidden panel part -> plank data
+local plankOf = setmetatable({}, {__mode = "k"}) -- plank part -> {data, col}
 D.WOOD = WOOD
-
 local function isProtected(p) return p:GetAttribute("Reinforced") == true end
 
 function D.spark(pos, normal)
@@ -47,13 +49,13 @@ local function breakWhole(part, push)
 end
 
 -- thin wood splinters instead of blocks
-local function splinters(c, n, push)
+local function splinters(cf, color, n, push)
 	for i = 1, n do
 		local b = Instance.new("Part")
-		b.Size = Vector3.new(0.08 + math.random()*0.06, 0.08, 0.35 + math.random()*0.6)
-		b.CFrame = c.CFrame * CFrame.new((math.random()-0.5)*0.6, (math.random()-0.5)*0.6, 0)
+		b.Size = Vector3.new(0.06 + math.random()*0.06, 0.06, 0.25 + math.random()*0.5)
+		b.CFrame = cf * CFrame.new((math.random()-0.5)*0.3, (math.random()-0.5)*0.3, 0)
 			* CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28)
-		b.Color = c.Color:Lerp(Color3.fromRGB(230,205,160), math.random()*0.5); b.Material = Enum.Material.Wood
+		b.Color = color:Lerp(Color3.fromRGB(230,205,160), math.random()*0.5); b.Material = Enum.Material.Wood
 		b.CanCollide = math.random() < 0.5; b.CanQuery = false; b.CanTouch = false; b.Massless = true; b.CastShadow = false
 		b.Parent = workspace
 		b.AssemblyLinearVelocity = (push or Vector3.zero) * (6 + math.random()*10) + Vector3.new((math.random()-0.5)*4, 3 + math.random()*4, (math.random()-0.5)*4)
@@ -62,96 +64,139 @@ local function splinters(c, n, push)
 	end
 end
 
-local function updateIntegrity(folder)
-	local owner
-	for p, f in pairs(cellsOf) do if f == folder then owner = p end end
-	if owner and owner.Parent then
-		local n = 0
-		for _, c in ipairs(folder:GetChildren()) do if c:IsA("BasePart") then n += 1 end end
-		owner:SetAttribute("Integrity", n / folder:GetAttribute("Total"))
-	end
+-- ===== plank panels =====
+local AX = {X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis}
+
+local function makeSeg(data, col, a, b)
+	local len = b - a
+	local s = Instance.new("Part")
+	s.Name = "Plank"; s.Anchored = true
+	-- part X runs along the plank so the wood grain follows its length
+	s.Size = Vector3.new(len, col.w - 0.002, data.thick)
+	s.CFrame = data.cf * CFrame.fromMatrix(data.uA * col.u + data.vA * (a + b) / 2, data.vA, data.uA)
+	s.Color = col.color; s.Material = data.mat
+	s.TopSurface = Enum.SurfaceType.Smooth; s.BottomSurface = Enum.SurfaceType.Smooth
+	s:SetAttribute("Plank", true)
+	s.Parent = data.folder
+	plankOf[s] = {data = data, col = col}
+	return {a = a, b = b, part = s}
 end
 
-local function breakChunk(c, push)
-	if not c.Parent then return end
-	splinters(c, 3, push)
-	c:Destroy()
-end
-
-function D.fracture(part)
+-- Swap a soft panel for planks. The panel itself is hidden but kept (it carries the reinforce prompt).
+function D.Prepare(part)
+	if panels[part] then return panels[part] end
+	if part:GetAttribute("SoftPanel") then part.Material = Enum.Material.Wood; part.Color = WOOD end
 	local s = part.Size
 	local dims = {X = s.X, Y = s.Y, Z = s.Z}
 	local thin = "X"
 	for _, k in ipairs({"Y","Z"}) do if dims[k] < dims[thin] then thin = k end end
 	local others = {}
 	for _, k in ipairs({"X","Y","Z"}) do if k ~= thin then table.insert(others, k) end end
-	local na = math.max(1, math.round(dims[others[1]] / CHUNK))
-	local nb = math.max(1, math.round(dims[others[2]] / CHUNK))
-	local la, lb = dims[others[1]] / na, dims[others[2]] / nb
-	if part:GetAttribute("Fractured") then return cellsOf[part] end
-	local folder = Instance.new("Folder"); folder.Name = part.Name .. "_Chunks"
-	folder:SetAttribute("Total", na * nb)
-	local hp = part:GetAttribute("ChunkHP") or 3
-	for i = 0, na - 1 do
-		for j = 0, nb - 1 do
-			local off = {X = 0, Y = 0, Z = 0}
-			off[others[1]] = -dims[others[1]]/2 + la*(i + 0.5)
-			off[others[2]] = -dims[others[2]]/2 + lb*(j + 0.5)
-			local size = {X = dims.X, Y = dims.Y, Z = dims.Z}
-			size[others[1]] = la; size[others[2]] = lb
-			local c = Instance.new("Part")
-			c.Name = "Chunk"; c.Anchored = true
-			c.Size = Vector3.new(size.X, size.Y, size.Z)
-			c.CFrame = part.CFrame * CFrame.new(off.X, off.Y, off.Z)
-			c.Color = part.Color; c.Material = part.Material
-			c.TopSurface = Enum.SurfaceType.Smooth; c.BottomSurface = Enum.SurfaceType.Smooth
-			c:SetAttribute("Chunk", true); c:SetAttribute("HP", hp)
-			c.Parent = folder
-		end
+	-- planks run along the most vertical axis (walls), or the longer one (floors)
+	local cf = part.CFrame
+	local function up(k) return math.abs(cf:VectorToWorldSpace(AX[k]).Y) end
+	local vk, uk = others[1], others[2]
+	if up(others[2]) > up(others[1]) + 0.1 or (math.abs(up(others[1]) - up(others[2])) <= 0.1 and dims[others[2]] > dims[others[1]]) then
+		vk, uk = others[2], others[1]
 	end
+	local folder = Instance.new("Folder"); folder.Name = part.Name .. "_Planks"
+	local data = {panel = part, folder = folder, cf = cf, uA = AX[uk], vA = AX[vk], tA = AX[thin],
+		SU = dims[uk], SV = dims[vk], thick = dims[thin], mat = part.Material, cols = {}, removed = 0}
+	local n = math.max(1, math.round(data.SU / PLANK))
+	local w = data.SU / n
+	local h, sat, v = part.Color:ToHSV()
+	local rng = Random.new(math.floor(cf.Position.X * 7 + cf.Position.Z * 13))
+	for i = 1, n do
+		local col = {u = -data.SU/2 + w * (i - 0.5), w = w,
+			color = Color3.fromHSV(h, math.clamp(sat * rng:NextNumber(0.95, 1.05), 0, 1), math.clamp(v * rng:NextNumber(0.95, 1.03), 0, 1))}
+		col.segs = {makeSeg(data, col, -data.SV/2, data.SV/2)}
+		data.cols[i] = col
+	end
+	data.total = data.SU * data.SV
 	folder.Parent = part.Parent
-	-- keep the panel (and its reinforce prompt) but take it out of play
-	part:SetAttribute("Fractured", true); part:SetAttribute("Integrity", 1)
 	part:SetAttribute("OrigTransparency", part.Transparency)
 	part.Transparency = 1; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false
-	cellsOf[part] = folder
-	part.AncestryChanged:Connect(function() if not part.Parent then folder:Destroy(); cellsOf[part] = nil end end)
-	return folder
+	part:SetAttribute("Fractured", true); part:SetAttribute("Integrity", 1)
+	panels[part] = data
+	part.AncestryChanged:Connect(function() if not part.Parent then folder:Destroy(); panels[part] = nil end end)
+	return data
+end
+D.fracture = D.Prepare -- old name
+
+-- cut [r0, r1] (along the plank) out of one plank column
+local function cut(data, col, r0, r1, push)
+	local keep = {}
+	for _, seg in ipairs(col.segs) do
+		if seg.b <= r0 or seg.a >= r1 or not seg.part.Parent then
+			if seg.part.Parent then table.insert(keep, seg) end
+		else
+			local lo, hi = math.max(seg.a, r0), math.min(seg.b, r1)
+			data.removed += (hi - lo) * col.w
+			splinters(data.cf * CFrame.new(data.uA * col.u + data.vA * (lo + hi) / 2), col.color, math.clamp(math.ceil((hi - lo) * 3), 1, 4), push)
+			seg.part:Destroy()
+			if r0 - seg.a > 0.06 then table.insert(keep, makeSeg(data, col, seg.a, r0)) end
+			if seg.b - r1 > 0.06 then table.insert(keep, makeSeg(data, col, r1, seg.b)) end
+		end
+	end
+	col.segs = keep
 end
 
--- Reinforcing a damaged panel patches it: cells go, the original panel comes back solid.
+local function segAt(col, v)
+	for _, seg in ipairs(col.segs) do if v >= seg.a and v <= seg.b and seg.part.Parent then return seg end end
+end
+
+-- torn flap of wood left hanging on the hole's edge, bent away from the shot
+local function flap(data, col, v, side, push)
+	local seg = segAt(col, v); if not seg then return end
+	local dirT = ((push or Vector3.zero):Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
+	local len = 0.2 + math.random() * 0.3
+	local f = Instance.new("Part")
+	f.Name = "Flap"; f.Anchored = true; f.CanCollide = false; f.CanQuery = false; f.CanTouch = false; f.CastShadow = false
+	f.Size = data.uA * (col.w * (0.6 + math.random() * 0.5)) + data.vA * len + data.tA * 0.05
+	local axisU = data.uA
+	local bend = math.rad(25 + math.random() * 40) * dirT * side
+	f.CFrame = data.cf * CFrame.new(data.uA * col.u + data.vA * v + data.tA * (data.thick / 2 * dirT))
+		* CFrame.fromAxisAngle(axisU, -bend) * CFrame.new(data.vA * (-side * len / 2))
+	f.Color = col.color:Lerp(Color3.fromRGB(235,220,190), 0.45); f.Material = Enum.Material.Wood
+	f.Parent = seg.part
+end
+
+-- punch a ragged hole of radius r around world position pos
+local function hole(data, pos, r, push)
+	local lp = data.cf:PointToObjectSpace(pos)
+	local dt = math.abs(lp:Dot(data.tA))
+	if dt >= r then return end
+	r = math.sqrt(r * r - dt * dt)
+	local cu, cv = lp:Dot(data.uA), lp:Dot(data.vA)
+	for _, col in ipairs(data.cols) do
+		local du = math.max(0, math.abs(col.u - cu) - col.w / 2)
+		if du < r then
+			local half = math.sqrt(r * r - du * du) * (0.7 + math.random() * 0.6)
+			local r0, r1 = cv - half, cv + half
+			cut(data, col, r0, r1, push)
+			if math.random() < 0.45 then flap(data, col, r1 + 0.02, 1, push) end
+			if math.random() < 0.45 then flap(data, col, r0 - 0.02, -1, push) end
+		end
+	end
+	data.panel:SetAttribute("Integrity", math.clamp(1 - data.removed / data.total, 0, 1))
+end
+
+-- Reinforcing a damaged panel patches it: planks go, the original panel comes back solid.
 function D.Repair(part)
-	local folder = cellsOf[part]
-	if not folder then return end
-	cellsOf[part] = nil
-	folder:Destroy()
+	local data = panels[part]
+	if not data then return end
+	panels[part] = nil
+	data.folder:Destroy()
 	part.Transparency = part:GetAttribute("OrigTransparency") or 0
 	part.CanCollide = true; part.CanQuery = true; part.CanTouch = true
 	part:SetAttribute("Fractured", nil); part:SetAttribute("Integrity", nil)
 end
+D.StyleSoft = D.Prepare -- old name
 
--- Soft panels look like plywood.
-function D.StyleSoft(part)
-	part.Material = Enum.Material.Wood; part.Color = WOOD
-end
-
-local function nearestChunk(folder, pos)
-	local best, bd = nil, math.huge
-	for _, c in ipairs(folder:GetChildren()) do
-		local d = (c.Position - pos).Magnitude
-		if d < bd then best, bd = c, d end
-	end
-	return best
-end
-
-local function removeRadius(folder, pos, r, push)
-	for _, c in ipairs(folder:GetChildren()) do
-		if c:IsA("BasePart") and (c.Position - pos).Magnitude <= r then breakChunk(c, push) end
-	end
-	updateIntegrity(folder)
-end
+local function isSoft(p) return (p:GetAttribute("SoftPanel") or p:GetAttribute("SoftFloor")) and not p:GetAttribute("Hatch") end
 
 -- kind: "bullet" | "melee". Returns true if the hit was on something breakable (for penetration).
+
 function D.Damage(part, pos, kind, dir)
 	if not part or not part.Parent then return false end
 	if isProtected(part) then D.spark(pos); return false end
@@ -169,40 +214,35 @@ function D.Damage(part, pos, kind, dir)
 		else D.spark(pos) end
 		return false
 	end
-	if part:GetAttribute("SoftPanel") or part:GetAttribute("SoftFloor") then
-		local folder = D.fracture(part)
-		part = nearestChunk(folder, pos)
-		if not part then return true end
+	local info = plankOf[part]
+	if not info and isSoft(part) then
+		local data = D.Prepare(part)
+		hole(data, pos, kind == "melee" and MELEE_HOLE or BULLET_HOLE, push)
+		return true
 	end
-	if part:GetAttribute("Chunk") then
-		local folder = part.Parent
-		if kind == "melee" then
-			-- small punch hole: the cell you hit, plus any whose centre is very close
-			breakChunk(part, push); removeRadius(folder, pos, MELEE_HOLE, push); return true
-		end
-		local hp = (part:GetAttribute("HP") or 3) - 1
-		if hp <= 0 then breakChunk(part, push); updateIntegrity(folder)
-		else part:SetAttribute("HP", hp); part.Color = part.Color:Lerp(Color3.fromRGB(60,45,30), 0.2); splinters(part, 1, push) end
+	if info then
+		if isProtected(info.data.panel) then D.spark(pos); return false end
+		hole(info.data, pos, kind == "melee" and MELEE_HOLE or BULLET_HOLE, push)
 		return true
 	end
 	return false
 end
 
 function D.Blast(pos, radius)
+	local hit = {}
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, radius)) do
 		if p.Parent and not isProtected(p) then
-			if (p:GetAttribute("SoftPanel") or p:GetAttribute("SoftFloor")) and not p:GetAttribute("Fractured") then D.fracture(p)
+			local info = plankOf[p]
+			if info then hit[info.data] = true
+			elseif isSoft(p) then hit[D.Prepare(p)] = true
 			elseif p:GetAttribute("Glass") or p:GetAttribute("Barricade") or p:GetAttribute("Hatch") then
 				breakWhole(p, (p.Position - pos).Unit)
 			end
 		end
 	end
-	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, radius)) do
-		if p.Parent and p:GetAttribute("Chunk") and (p.Position - pos).Magnitude <= radius then
-			breakChunk(p, (p.Position - pos).Unit)
-		end
+	for data in pairs(hit) do
+		if not isProtected(data.panel) then hole(data, pos, radius, (data.cf.Position - pos).Unit) end
 	end
-	for _, f in pairs(cellsOf) do updateIntegrity(f) end
 	-- people
 	local seen = {}
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, radius * 2)) do

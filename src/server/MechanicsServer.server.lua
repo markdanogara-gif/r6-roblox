@@ -46,7 +46,7 @@ end
 
 local function setupMap(map)
 	for _, p in ipairs(map:GetDescendants()) do
-		if p:IsA("BasePart") and p:GetAttribute("SoftPanel") then D.StyleSoft(p) end
+		if p:IsA("BasePart") and (p:GetAttribute("SoftPanel") or p:GetAttribute("SoftFloor")) and not p:GetAttribute("Hatch") then D.Prepare(p) end
 	end
 	for _, p in ipairs(map:GetDescendants()) do
 		if p:IsA("BasePart") and p:GetAttribute("Reinforceable") then
@@ -268,9 +268,13 @@ for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(
 local TweenService = game:GetService("TweenService")
 local STANCE = {
 	Stand  = {drop = 0,   speed = 1.0,  pitch = 0},
-	Crouch = {drop = 1.5, speed = 0.55, pitch = 0},
-	Prone  = {drop = 1.9, speed = 0.25, pitch = 70},
+	Crouch = {drop = 1.0, speed = 0.55, pitch = 0},
+	Prone  = {drop = 1.2, speed = 0.25, pitch = 70},
 }
+-- Camera jitter fix: below about 0.5 HipHeight the Humanoid's root part skims the floor and the
+-- controller bounces it every step (measured: 0 bounce at 0.6, constant bounce at 0.3, big at 0.1).
+-- So the body never goes below MIN_HIP; the rest of the eye drop is done with the camera offset (FPControls).
+local MIN_HIP = 0.6
 local stanceRemote = remotes:FindFirstChild("Stance")
 if not stanceRemote then stanceRemote = Instance.new("RemoteEvent"); stanceRemote.Name = "Stance"; stanceRemote.Parent = remotes end
 
@@ -314,7 +318,7 @@ stanceRemote.OnServerEvent:Connect(function(plr, name)
 	local baseHip = hum:GetAttribute("BaseHipHeight") or hum.HipHeight
 	local baseSpeed = hum:GetAttribute("BaseWalkSpeed") or hum.WalkSpeed
 	hum:SetAttribute("BaseHipHeight", baseHip); hum:SetAttribute("BaseWalkSpeed", baseSpeed)
-	hum.HipHeight = math.max(0.1, baseHip - st.drop)
+	hum.HipHeight = math.max(MIN_HIP, baseHip - st.drop)
 	hum.WalkSpeed = baseSpeed * st.speed
 	char:SetAttribute("Stance", name); plr:SetAttribute("Stance", name)
 	if name == "Prone" then char:SetAttribute("Lean", 0) end

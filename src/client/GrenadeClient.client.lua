@@ -169,7 +169,7 @@ RunService.RenderStepped:Connect(function()
 		p.CFrame = cam.CFrame * CFrame.new(side < 0 and L or R) * CFrame.Angles(pitch, side * math.rad(-10), 0) * CFrame.new(off)
 	end
 	if nade and nadeList then
-		G.Place(nadeList, cam.CFrame * CFrame.new(R + Vector3.new(0, 0.12, -0.6)) * CFrame.Angles(0, math.rad(-20), 0))
+		G.Place(nadeList, cam.CFrame * CFrame.new(R + Vector3.new(0.2, -0.05, -0.55)) * CFrame.Angles(0, math.rad(-20), 0))
 		for _, e in ipairs(nadeList) do
 			if e[1].Name:sub(1, 4) == "Ring" then e[1].Transparency = (now - t0 > 0.15) and 1 or 0 end -- pin pulled
 		end

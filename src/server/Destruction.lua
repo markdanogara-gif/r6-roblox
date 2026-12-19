@@ -681,7 +681,7 @@ end
 --   3.6-4.6s  lever pushed up from ~20 deg to vertical, rod extends to the far edge
 --   4.6-5.0s  hold; locks on completion
 -- The plate is visible the whole time. Model attribute "Carry" = how far from the wall it starts (studs).
-local FOLD = 0.42
+local FOLD = 0.3
 local function sm(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 function D.Pose(m, cf, w, h, isHatch, k)
 	local T = k * 5
@@ -697,7 +697,7 @@ function D.Pose(m, cf, w, h, isHatch, k)
 		local carried = 1 - press
 		local approach = sm(T / 1.2)
 		local dz = (carry + 0.6 - (carry + 0.1) * approach) * carried -- walks in to 0.5 from the wall, then pressed flat
-		local yOff = (-h/2 + 3.0) * (1 - ext) + math.sin(T * 7) * 0.06 * carried
+		local yOff = (-h/2 + 1.6) * (1 - ext) + math.sin(T * 7) * 0.06 * carried
 		local tilt = math.rad(10) * carried
 		base = cf * CFrame.new(0, yOff, dz) * CFrame.Angles(tilt, 0, 0)
 	end

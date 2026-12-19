@@ -32,10 +32,18 @@ D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}
 
 -- impact effects + sounds (free Creator Store audio)
 local SFX = {MeleeWood = 126645609816652, BulletWood = 131036980739699}
--- Candidate soft-wall bullet sounds for Mark to choose from (Settings menu has preview buttons).
--- SoftHit picks which one is used in game; option 1 is the current one.
-D.SOFT_HIT_OPTIONS = {131036980739699, 79898560742269, 85069950880846, 100725736694571, 117023348352622}
-D.SoftHit = 1
+-- Candidate soft-wall BULLET impact sounds for Mark to choose from (Settings -> Sound has preview buttons
+-- that also switch the one used in game). Option 0 is the current one until Mark picks.
+-- Keep this list in the same order as SOFT_HIT in Settings.client.lua.
+D.SOFT_HIT_OPTIONS = {
+	[0] = {id = 131036980739699, pitch = 1.0, vol = 0.5},  -- current (wood_solid_impact_bullet5)
+	{id = 79898560742269, pitch = 1.0, vol = 0.5},          -- 1: wood impact, dry knock
+	{id = 100725736694571, pitch = 1.0, vol = 0.5},         -- 2: wood impact, heavier
+	{id = 93187250058836, pitch = 1.0, vol = 0.45},         -- 3: generic bullet hit, sharp
+	{id = 6962153997, pitch = 0.85, vol = 0.4},             -- 4: bullet hit (concrete set), pitched down, crack + debris
+	{id = 126645609816652, pitch = 1.7, vol = 0.3},         -- 5: small splintering crack
+}
+D.SoftHit = 0
 local function sfx(pos, id, vol, pitch)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.Transparency = 1
@@ -228,7 +236,8 @@ local function softBullet(data, seg, pos, push)
 	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
 	local tW = data.cf:VectorToWorldSpace(data.tA)
 	local face = ((push or Vector3.zero):Dot(tW) >= 0) and -1 or 1 -- the side the shot came from
-	local fx = sfx(pos, D.SOFT_HIT_OPTIONS[D.SoftHit] or SFX.BulletWood, 0.5)
+	local o = D.SOFT_HIT_OPTIONS[D.SoftHit] or D.SOFT_HIT_OPTIONS[0]
+	local fx = sfx(pos, o.id, o.vol, o.pitch)
 	dust(fx, data.cols[1] and data.cols[1].color or D.WOOD, 3, 0.25, 4)
 	splinters(CFrame.new(pos), data.cols[1] and data.cols[1].color or D.WOOD, 1, -push)
 	if seg and seg.Parent then

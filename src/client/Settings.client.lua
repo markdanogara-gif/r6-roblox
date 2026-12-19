@@ -1,6 +1,8 @@
--- In-game settings menu. P opens / closes it (the cursor is freed while it's open).
--- FOV: 60-100, applied straight away (GunClient reads the player's FOV attribute) and saved by the server.
--- Soft wall hit sound: test-map picker; each button previews a candidate and makes it the one used in game.
+-- In-game settings / dev menu. P opens and closes it (the cursor is freed while it's open).
+-- Every slider sets a player attribute that the game reads live, and the server saves them
+-- (MechanicsServer SETTING_RANGES; saving needs the place to be published).
+--   FOV -> GunClient   WalkSpeed / SprintSpeed / LeanDist / LeanSpeed -> FPControls   GunBob -> GunClient
+-- Sound row: previews the soft-wall BULLET impact candidates; clicking one also uses it in game (test map).
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
@@ -8,88 +10,117 @@ local plr = Players.LocalPlayer
 local remotes = RS:WaitForChild("MechRemotes")
 local save = remotes:WaitForChild("SaveSettings")
 
-local FOV_MIN, FOV_MAX, FOV_DEFAULT = 60, 100, 70
-local SOFT_HIT = {131036980739699, 79898560742269, 85069950880846, 100725736694571, 117023348352622} -- same order as Destruction
+-- name, label, min, max, default, step
+local SLIDERS = {
+	{"FOV", "Field of view", 60, 100, 70, 1},
+	{"WalkSpeed", "Walk speed (studs/s)", 4, 24, 12, 0.5},
+	{"SprintSpeed", "Sprint speed (studs/s)", 6, 32, 18, 0.5},
+	{"LeanDist", "Lean distance (studs)", 0.4, 2, 1.2, 0.05},
+	{"LeanSpeed", "Lean speed (12 = 0.25 s)", 4, 30, 12, 1},
+	{"GunBob", "Gun movement amount", 0, 2, 1, 0.05},
+}
+-- same order as D.SOFT_HIT_OPTIONS in Destruction (0 = current)
+local SOFT_HIT = {
+	[0] = {131036980739699, 1.0, 0.5, "Current"},
+	{79898560742269, 1.0, 0.5, "1 Dry knock"},
+	{100725736694571, 1.0, 0.5, "2 Heavy wood"},
+	{93187250058836, 1.0, 0.45, "3 Sharp hit"},
+	{6962153997, 0.85, 0.4, "4 Crack+debris"},
+	{126645609816652, 1.7, 0.3, "5 Splinter"},
+}
 
-local DARK, PANEL, ACCENT, TEXT = Color3.fromRGB(16,18,22), Color3.fromRGB(28,31,37), Color3.fromRGB(232,176,52), Color3.fromRGB(235,232,225)
+local DARK, PANEL, ACCENT, TEXT, DIM = Color3.fromRGB(16,18,22), Color3.fromRGB(28,31,37), Color3.fromRGB(232,176,52), Color3.fromRGB(235,232,225), Color3.fromRGB(150,150,150)
 local gui = Instance.new("ScreenGui"); gui.Name = "SettingsMenu"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
 gui.DisplayOrder = 50; gui.Enabled = false; gui.Parent = plr:WaitForChild("PlayerGui")
 local function make(class, props, parent)
 	local o = Instance.new(class); for k, v in pairs(props) do o[k] = v end; o.Parent = parent; return o
 end
 local shade = make("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0,0,0), BackgroundTransparency = 0.45, BorderSizePixel = 0}, gui)
-local panel = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(460, 260),
+local H = 110 + #SLIDERS * 54 + 120
+local panel = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(560, H),
 	BackgroundColor3 = PANEL, BorderSizePixel = 0}, shade)
 make("UICorner", {CornerRadius = UDim.new(0, 6)}, panel)
-local function label(txt, pos, size, ts, align)
-	return make("TextLabel", {BackgroundTransparency = 1, Position = pos, Size = size, Text = txt, TextColor3 = TEXT,
-		Font = Enum.Font.GothamMedium, TextSize = ts or 16, TextXAlignment = align or Enum.TextXAlignment.Left}, panel)
+local function label(txt, x, y, w, ts, color, align)
+	return make("TextLabel", {BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, 22), Text = txt,
+		TextColor3 = color or TEXT, Font = Enum.Font.GothamMedium, TextSize = ts or 15, TextXAlignment = align or Enum.TextXAlignment.Left}, panel)
 end
-label("SETTINGS", UDim2.fromOffset(20, 14), UDim2.fromOffset(300, 28), 22)
-local close = make("TextButton", {Position = UDim2.new(1, -44, 0, 12), Size = UDim2.fromOffset(30, 30), Text = "X", TextColor3 = TEXT,
-	Font = Enum.Font.GothamBold, TextSize = 16, BackgroundColor3 = DARK, BorderSizePixel = 0}, panel)
+local function button(txt, x, y, w, h)
+	return make("TextButton", {Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), Text = txt, TextColor3 = TEXT,
+		Font = Enum.Font.GothamMedium, TextSize = 13, BackgroundColor3 = DARK, BorderSizePixel = 0}, panel)
+end
+label("SETTINGS  ·  DEV TUNING", 20, 14, 400, 20)
+local close = button("X", 516, 12, 30, 30)
 
--- FOV slider
-label("Field of view", UDim2.fromOffset(20, 64), UDim2.fromOffset(200, 24))
-local valueLbl = label("", UDim2.new(1, -80, 0, 64), UDim2.fromOffset(60, 24), 16, Enum.TextXAlignment.Right)
-local bar = make("Frame", {Position = UDim2.fromOffset(20, 98), Size = UDim2.new(1, -40, 0, 6), BackgroundColor3 = DARK, BorderSizePixel = 0}, panel)
-local fill = make("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = ACCENT, BorderSizePixel = 0}, bar)
-local knob = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(16, 16),
-	BackgroundColor3 = TEXT, BorderSizePixel = 0}, bar)
-make("UICorner", {CornerRadius = UDim.new(1, 0)}, knob)
-local hit = make("TextButton", {BackgroundTransparency = 1, Text = "", Position = UDim2.fromOffset(0, -10), Size = UDim2.new(1, 0, 0, 26)}, bar)
+local function fmt(v, step) return step >= 1 and tostring(math.floor(v + 0.5)) or string.format(step >= 0.1 and "%.1f" or "%.2f", v) end
+local pendingSend = {}
+local function send(k, v) pendingSend[k] = v end
+task.spawn(function() -- batch slider changes into one save every 0.5 s
+	while true do
+		task.wait(0.5)
+		if next(pendingSend) then local t = pendingSend; pendingSend = {}; save:FireServer(t) end
+	end
+end)
 
-local fov = plr:GetAttribute("FOV") or FOV_DEFAULT
-local function show(v)
-	local k = (v - FOV_MIN) / (FOV_MAX - FOV_MIN)
-	fill.Size = UDim2.fromScale(k, 1); knob.Position = UDim2.fromScale(k, 0.5); valueLbl.Text = tostring(v)
+local sliders = {}
+local dragging
+for i, d in ipairs(SLIDERS) do
+	local name, text, mn, mx, def, step = d[1], d[2], d[3], d[4], d[5], d[6]
+	local y = 56 + (i - 1) * 54
+	label(text, 20, y, 300)
+	local val = label("", 440, y, 100, 15, ACCENT, Enum.TextXAlignment.Right)
+	local bar = make("Frame", {Position = UDim2.fromOffset(20, y + 30), Size = UDim2.fromOffset(520, 6), BackgroundColor3 = DARK, BorderSizePixel = 0}, panel)
+	local fill = make("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = ACCENT, BorderSizePixel = 0}, bar)
+	local knob = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(16, 16), BackgroundColor3 = TEXT, BorderSizePixel = 0}, bar)
+	make("UICorner", {CornerRadius = UDim.new(1, 0)}, knob)
+	local hit = make("TextButton", {BackgroundTransparency = 1, Text = "", Position = UDim2.fromOffset(0, -10), Size = UDim2.new(1, 0, 0, 26)}, bar)
+	local s = {name = name, mn = mn, mx = mx, def = def, step = step, bar = bar}
+	function s.show(v)
+		local k = (v - mn) / (mx - mn)
+		fill.Size = UDim2.fromScale(k, 1); knob.Position = UDim2.fromScale(k, 0.5); val.Text = fmt(v, step)
+	end
+	function s.set(v)
+		v = math.clamp(math.floor(v / step + 0.5) * step, mn, mx)
+		s.show(v)
+		plr:SetAttribute(name, v) -- applies at once here; the server keeps and saves the same value
+		send(name, v)
+	end
+	s.show(plr:GetAttribute(name) or def)
+	plr:GetAttributeChangedSignal(name):Connect(function() local v = plr:GetAttribute(name); if v and dragging ~= s then s.show(v) end end)
+	hit.MouseButton1Down:Connect(function(x) dragging = s; s.set(mn + math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1) * (mx - mn)) end)
+	sliders[i] = s
 end
-local function setFov(v, send)
-	fov = math.clamp(math.floor(v + 0.5), FOV_MIN, FOV_MAX)
-	show(fov)
-	plr:SetAttribute("FOV", fov) -- applies at once on this client; the server copy is what gets saved
-	if send then save:FireServer({FOV = fov}) end
-end
-show(fov)
-plr:GetAttributeChangedSignal("FOV"):Connect(function() local v = plr:GetAttribute("FOV"); if v then fov = v; show(v) end end)
-
-local dragging = false
-local function dragTo(x)
-	local k = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-	setFov(FOV_MIN + k * (FOV_MAX - FOV_MIN), false)
-end
-hit.MouseButton1Down:Connect(function(x) dragging = true; dragTo(x) end)
 UIS.InputChanged:Connect(function(i)
-	if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then dragTo(i.Position.X) end
+	if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+		local s = dragging
+		s.set(s.mn + math.clamp((i.Position.X - s.bar.AbsolutePosition.X) / s.bar.AbsoluteSize.X, 0, 1) * (s.mx - s.mn))
+	end
 end)
-UIS.InputEnded:Connect(function(i)
-	if dragging and i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false; save:FireServer({FOV = fov}) end
-end)
+UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = nil end end)
 
--- soft wall hit sound picker (test map)
-label("Soft wall hit sound (click to hear + use)", UDim2.fromOffset(20, 136), UDim2.fromOffset(400, 24))
-local picked = 1
+local ySound = 56 + #SLIDERS * 54 + 6
+label("Soft wall BULLET hit sound (click to hear it and use it)", 20, ySound, 520)
+local picked = 0
 local btns = {}
-local function refreshPick() for i, b in ipairs(btns) do b.BackgroundColor3 = (i == picked) and ACCENT or DARK; b.TextColor3 = (i == picked) and DARK or TEXT end end
-for i, id in ipairs(SOFT_HIT) do
-	local b = make("TextButton", {Position = UDim2.fromOffset(20 + (i - 1) * 84, 168), Size = UDim2.fromOffset(76, 36), Text = "Option " .. i,
-		Font = Enum.Font.GothamMedium, TextSize = 14, BorderSizePixel = 0}, panel)
+local function refreshPick()
+	for i, b in pairs(btns) do b.BackgroundColor3 = (i == picked) and ACCENT or DARK; b.TextColor3 = (i == picked) and DARK or TEXT end
+end
+for i = 0, #SOFT_HIT do
+	local o = SOFT_HIT[i]
+	local b = button(o[4], 20 + i * 87, ySound + 28, 82, 34)
+	b.TextScaled = true
 	btns[i] = b
 	b.MouseButton1Click:Connect(function()
 		picked = i; refreshPick()
-		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://" .. id; s.Volume = 1; s.Parent = gui; s:Play()
+		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://" .. o[1]; s.PlaybackSpeed = o[2]; s.Volume = o[3] * 2; s.Parent = gui; s:Play()
 		s.Ended:Connect(function() s:Destroy() end)
 		save:FireServer({SoftHit = i})
 	end)
 end
 refreshPick()
-label("P to close", UDim2.fromOffset(20, 222), UDim2.fromOffset(300, 22), 13)
+local reset = button("Reset to defaults", 20, H - 44, 150, 30)
+reset.MouseButton1Click:Connect(function() for _, s in ipairs(sliders) do s.set(s.def) end end)
+label("P to close", 400, H - 40, 140, 13, DIM, Enum.TextXAlignment.Right)
 
-local function setOpen(open)
-	gui.Enabled = open
-	_G.MechMenuOpen = open
-end
+local function setOpen(open) gui.Enabled = open; _G.MechMenuOpen = open end
 close.MouseButton1Click:Connect(function() setOpen(false) end)
-UIS.InputBegan:Connect(function(i, gp)
-	if i.KeyCode == Enum.KeyCode.P and not gp then setOpen(not gui.Enabled) end
-end)
+UIS.InputBegan:Connect(function(i, gp) if i.KeyCode == Enum.KeyCode.P and not gp then setOpen(not gui.Enabled) end end)

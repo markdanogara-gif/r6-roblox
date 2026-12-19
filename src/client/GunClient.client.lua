@@ -26,6 +26,10 @@ local trigger, aiming, adsK = false, false, 0
 local nextShot, lastShot, shotIdx = 0, 0, 0
 local pendP, pendY, recoverPool = 0, 0, 0
 local kick, swayX, swayY, bobT = 0, 0, 0, 0
+-- declared up here because vmRoot / unequip use them (declaring them further down made them nil globals
+-- there, which errored every frame and broke ADS and firing)
+local sprintK = 0
+local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
 local stowed, stowing = nil, false     -- gun put away while reinforcing
 
 -- ===== sounds =====
@@ -138,17 +142,19 @@ local function vmRoot()
 		local t = ease(k / 0.18) * (1 - ease((k - 0.82) / 0.18))
 		off = off * CFrame.new(-0.15 * t, -0.15 * t, 0.1 * t) * CFrame.Angles(math.rad(12) * t, 0, math.rad(28) * t)
 	end
-	-- movement: walking = subtle figure-8 sway; sprinting = gun dips and tilts, with a bigger up-down bob.
-	-- All of it fades out while aiming (a -> 0) so ADS stays steady.
-	local a = 1 - adsK
+	-- movement: walking = slow, subtle sway; sprinting = gun dips a little with a gentle up-down bob.
+	-- Fades out completely while aiming. GunBob (Settings -> Dev tuning) scales it, 1 = default.
+	local a = (1 - adsK) ^ 2
+	local amt = (plr:GetAttribute("GunBob") or 1) * a
 	local w = 1 - sprintK
-	off = off * CFrame.new(math.sin(bobT) * 0.03 * a * w, -math.abs(math.cos(bobT)) * 0.025 * a * w, 0)
-		* CFrame.Angles(0, 0, math.sin(bobT) * 0.012 * a * w)
+	off = off * CFrame.new(math.sin(bobT) * 0.012 * amt * w, -math.abs(math.cos(bobT)) * 0.01 * amt * w, 0)
 	if sprintK > 0.001 then
 		local sk = sprintK * a
-		off = off * CFrame.new(0.06 * sk, -0.14 * sk + math.sin(bobT * 2) * 0.05 * sk, 0.06 * sk)
-			* CFrame.Angles(-0.18 * sk + math.cos(bobT * 2) * 0.03 * sk, 0.45 * sk, 0.22 * sk + math.sin(bobT) * 0.03 * sk)
+		local bk = sprintK * amt
+		off = off * CFrame.new(0.03 * sk, -0.07 * sk + math.sin(bobT * 2) * 0.018 * bk, 0.03 * sk)
+			* CFrame.Angles(-0.08 * sk, 0.2 * sk, 0.1 * sk + math.sin(bobT) * 0.012 * bk)
 	end
+	a = 1 - 0.85 * adsK -- mouse sway below keeps its old strength
 	off = off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a)
 	off = off * CFrame.new(0, 0, kick * g.KickBack) * CFrame.Angles(math.rad(kick * g.KickRot * (1 - 0.6 * adsK)), 0, 0)
 	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * off
@@ -287,8 +293,6 @@ local function cursorFree()
 	return (_G.MechCursorFree and _G.MechCursorFree()) or UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter
 end
 -- player's chosen hip-fire FOV (Settings menu -> FOV attribute); ADS zoom scales with it
-local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
-local sprintK = 0
 local function moveFrac()
 	local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 	if not root then return 0 end
@@ -454,8 +458,8 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	swayY += (math.clamp(-md.Y * 0.0016, -0.08, 0.08) - swayY) * math.min(1, dt * 10)
 	local mv = moveFrac()
 	local sprinting = _G.MechSprinting and _G.MechSprinting() and mv > 0.3
-	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * 8)
-	bobT += dt * (8 + 2 * sprintK) * mv
+	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * 5)
+	bobT += dt * (5 + 1 * sprintK) * mv
 	kick += (0 - kick) * math.min(1, dt * 18)
 	poseViewmodel(vmRoot())
 end)

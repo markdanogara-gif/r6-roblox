@@ -154,18 +154,25 @@ function Icons.headshot(c)        -- 24 x 24
 	rect(c, 11, 0, 2, 7); rect(c, 11, 17, 2, 7); rect(c, 0, 11, 7, 2); rect(c, 17, 11, 7, 2)
 	local d = rect(c, 10, 10, 4, 4); corner(d)
 end
-function Icons.stance(c, stance)  -- 22 x 46 standing figure
-	local head = rect(c, 7, 0, 9, 9, WHITE); corner(head)
+function Icons.stance(c, stance)  -- clear silhouettes: standing / crouched / lying flat
 	if stance == "Crouch" then
-		rect(c, 5, 11, 11, 14, WHITE, -15, 3); rect(c, 3, 24, 7, 10, WHITE, 30, 2); rect(c, 11, 26, 6, 18, WHITE, 0, 2)
-		rect(c, 13, 13, 9, 4, WHITE)
+		local head = rect(c, 9, 8, 9, 9, WHITE); corner(head)
+		rect(c, 5, 18, 11, 13, WHITE, -18, 3)      -- torso leaning forward
+		rect(c, 4, 30, 14, 6, WHITE, nil, 2)       -- thigh, horizontal
+		rect(c, 13, 32, 6, 14, WHITE, nil, 2)      -- shin, down to the floor
+		rect(c, 1, 38, 6, 8, WHITE, nil, 2)        -- back knee on the ground
 	elseif stance == "Prone" then
-		head.Position = UDim2.fromOffset(0, 32)
-		rect(c, 0, 38, 44, 7, WHITE, nil, 3)
+		local head = rect(c, 0, 33, 9, 9, WHITE); corner(head)
+		rect(c, 9, 35, 35, 7, WHITE, nil, 3)
 	else
+		local head = rect(c, 7, 0, 9, 9, WHITE); corner(head)
 		rect(c, 5, 10, 12, 17, WHITE, nil, 3); rect(c, 5, 25, 5, 20, WHITE, nil, 2); rect(c, 12, 25, 5, 20, WHITE, nil, 2)
 		rect(c, 13, 11, 9, 4, WHITE)
 	end
+end
+function Icons.Melee(c, col)       -- kill feed icon for melee kills: a blade
+	rect(c, 6, 8, 34, 6, col or WHITE, -8, 2)
+	rect(c, 38, 4, 14, 9, col or WHITE, -8, 2)
 end
 function Icons.ability(c)         -- small device icon for the gadget panel
 	local b = rect(c, 4, 2, 14, 22, WHITE, -18, 6)
@@ -369,6 +376,7 @@ local barFill = box(barBg, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), WHITE,
 local barGhost = box(barBg, UDim2.fromOffset(0, 0), UDim2.fromScale(0, 1), WHITE, 0.35)
 local barCap = box(barBg, UDim2.fromOffset(0, 0), UDim2.fromOffset(3, 16), Color3.fromRGB(8, 8, 8), 0.2)
 local stanceIcon = canvas(root, UDim2.new(0, 280, 1, -60), 22, 46)
+local stanceText = text(root, "STAND", 12, WHITE, FB, UDim2.new(0, 262, 1, -12), UDim2.fromOffset(60, 14), Enum.TextXAlignment.Center)
 local curStance
 local function setStance(s)
 	s = s or "Stand"
@@ -377,6 +385,7 @@ local function setStance(s)
 	for _, c in ipairs(stanceIcon:GetChildren()) do c:Destroy() end
 	stanceIcon.Size = s == "Prone" and UDim2.fromOffset(44, 46) or UDim2.fromOffset(22, 46)
 	Icons.stance(stanceIcon, s)
+	stanceText.Text = string.upper(s)
 end
 setStance(plr:GetAttribute("Stance"))
 plr:GetAttributeChangedSignal("Stance"):Connect(function() setStance(plr:GetAttribute("Stance")) end)

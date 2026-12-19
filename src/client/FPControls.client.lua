@@ -53,14 +53,17 @@ local lean, off, roll = 0, 0, 0
 local LEAN_DIST = 1.2   -- how far the view slides when leaning (studs)
 local LEAN_SPEED = 12   -- higher = snappier (12 = settles in about 0.25 s)
 local stance, yOff = "Stand", 0
--- ===== movement speeds (multipliers of the character's normal WalkSpeed, 16 by default) =====
+-- ===== movement speeds =====
+-- Walk and sprint are studs/s and can be tuned live in the Settings menu (P -> Dev tuning), which sets the
+-- player attributes WalkSpeed / SprintSpeed; the numbers here are the defaults. The rest multiply walk speed.
 local MOVE = {
-	Walk = 1.0,     -- normal
-	Sprint = 1.45,  -- W + tap Shift
+	Walk = 12,      -- normal walking speed (studs/s); Roblox default was 16, Mark found that too fast
+	Sprint = 18,    -- W + tap Shift
 	Slow = 0.5,     -- hold Alt
-	Crouch = 0.55,  -- multiplies with Walk/Slow
+	Crouch = 0.55,
 	Prone = 0.25,
 }
+local function setting(name, default) local v = plr:GetAttribute(name); return (type(v) == "number") and v or default end
 local sprinting = false
 local EYE = {Stand = 0, Crouch = -0.5, Prone = -1.5} -- extra camera drop on top of the server's HipHeight drop
 _G.MechStance = function() return stance end
@@ -84,7 +87,7 @@ UIS.InputBegan:Connect(function(input, gp)
 	if k == Enum.KeyCode.LeftShift or k == Enum.KeyCode.RightShift then
 		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
 		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" then
-			if stance == "Crouch" then stance = "Stand"; remotes:WaitForChild("Stance"):FireServer(stance) end
+			if stance == "Crouch" then stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance) end
 			sprinting = true
 			if lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- sprinting cancels the lean at once
 			updateStatus()
@@ -96,6 +99,7 @@ UIS.InputBegan:Connect(function(input, gp)
 		local want = (k == Enum.KeyCode.C) and "Crouch" or "Prone"
 		stance = (stance == want) and "Stand" or want
 		if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
+		plr:SetAttribute("Stance", stance) -- HUD updates instantly; the server sets the same value
 		remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
 	end
 	if stance == "Prone" and (k == Enum.KeyCode.Q or k == Enum.KeyCode.E) then return end
@@ -112,7 +116,8 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	else
 		UIS.MouseBehavior = Enum.MouseBehavior.LockCenter; UIS.MouseIconEnabled = false
 	end
-	local a = math.min(1, dt * LEAN_SPEED)
+	local a = math.min(1, dt * setting("LeanSpeed", LEAN_SPEED))
+	local LEAN_DIST = setting("LeanDist", LEAN_DIST)
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	-- Siege-style lean: the view slides sideways (never rolls), stopping short of walls so you can't see through them
@@ -130,13 +135,10 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	-- walk speed: sprint ends when W is released or you slow walk
 	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or UIS:IsKeyDown(Enum.KeyCode.LeftAlt) or UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)) then sprinting = false; updateStatus() end
 	if hum then
-		local base = hum:GetAttribute("BaseWalkSpeed")
-		if not base then base = hum.WalkSpeed; hum:SetAttribute("BaseWalkSpeed", base) end
-		local mult = (stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1
-		if sprinting then mult = MOVE.Sprint
-		elseif UIS:IsKeyDown(Enum.KeyCode.LeftAlt) and not free then mult *= MOVE.Slow
-		else mult *= MOVE.Walk end
-		local want = base * mult
+		local walk = setting("WalkSpeed", MOVE.Walk)
+		local want = walk * ((stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1)
+		if sprinting then want = setting("SprintSpeed", MOVE.Sprint)
+		elseif UIS:IsKeyDown(Enum.KeyCode.LeftAlt) and not free then want *= MOVE.Slow end
 		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
 	end
 	if hum then hum.CameraOffset = Vector3.new(off, yOff, 0) end
@@ -151,7 +153,7 @@ _G.MechSprinting = function() return sprinting end
 
 -- no jumping
 local function noJump(char)
-	stance = "Stand"; sprinting = false; updateStatus()
+	stance = "Stand"; sprinting = false; plr:SetAttribute("Stance", "Stand"); updateStatus()
 	local h = char:WaitForChild("Humanoid")
 	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 end

@@ -62,6 +62,7 @@ local function hook(h)
 		if killer and killer.Character ~= model then
 			Score:FireClient(killer, 100, "Enemy Killed")
 			if head then Score:FireClient(killer, 20, "Headshot") end
+			if h:GetAttribute("LastHitGun") == "Melee" then Score:FireClient(killer, 10, "Melee Bonus") end
 		end
 	end)
 end

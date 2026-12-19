@@ -278,7 +278,14 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	if not res then return end
 	local m = res.Instance:FindFirstAncestorOfClass("Model")
 	local h = m and m:FindFirstChildOfClass("Humanoid")
-	if h then h:TakeDamage(35); remotes.Hit:FireClient(plr, false); return end
+	if h then
+		-- melee is a one-hit kill (Mark); tagged for the kill feed / +10 Melee Bonus in HUDServer
+		if h.Health > 0 then
+			h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitGun", "Melee"); h:SetAttribute("LastHitHead", false)
+			h:TakeDamage(h.Health + 1)
+		end
+		remotes.Hit:FireClient(plr, false); return
+	end
 	D.Damage(res.Instance, res.Position, "melee", dir.Unit)
 end)
 
@@ -441,21 +448,33 @@ local DSS = game:GetService("DataStoreService")
 local okStore, settingsStore = pcall(function() return DSS:GetDataStore("PlayerSettings_v1") end)
 local settingsRemote = remotes:FindFirstChild("SaveSettings")
 if not settingsRemote then settingsRemote = Instance.new("RemoteEvent"); settingsRemote.Name = "SaveSettings"; settingsRemote.Parent = remotes end
+-- every tunable the Settings menu can send, with its allowed range (dev mode on the test map)
+local SETTING_RANGES = {
+	FOV = {60, 100}, WalkSpeed = {4, 24}, SprintSpeed = {6, 32},
+	LeanDist = {0.4, 2.0}, LeanSpeed = {4, 30}, GunBob = {0, 2},
+}
+local function applySetting(p, k, v)
+	local r = SETTING_RANGES[k]
+	if r and type(v) == "number" and v == v then p:SetAttribute(k, math.clamp(v, r[1], r[2])) end
+end
 local function loadSettings(p)
 	if not okStore then return end
 	local ok, data = pcall(function() return settingsStore:GetAsync("u" .. p.UserId) end)
-	if ok and type(data) == "table" and type(data.FOV) == "number" then p:SetAttribute("FOV", math.clamp(data.FOV, 60, 100)) end
+	if ok and type(data) == "table" then for k, v in pairs(data) do applySetting(p, k, v) end end
 end
 local pendingSave = {}
 settingsRemote.OnServerEvent:Connect(function(p, t)
 	if type(t) ~= "table" then return end
-	if type(t.FOV) == "number" and t.FOV == t.FOV then p:SetAttribute("FOV", math.clamp(math.floor(t.FOV + 0.5), 60, 100)) end
-	if type(t.SoftHit) == "number" and D.SOFT_HIT_OPTIONS[t.SoftHit] then D.SoftHit = t.SoftHit end -- test-map sound picker
+	for k, v in pairs(t) do applySetting(p, k, v) end
+	if type(t.SoftHit) == "number" and D.SOFT_HIT_OPTIONS[t.SoftHit] then D.SoftHit = t.SoftHit end; t.SoftHit = nil -- test-map sound picker
 	if okStore and not pendingSave[p] then -- save at most every 6 s
 		pendingSave[p] = true
 		task.delay(6, function()
 			pendingSave[p] = nil
-			if p.Parent then pcall(function() settingsStore:SetAsync("u" .. p.UserId, {FOV = p:GetAttribute("FOV")}) end) end
+			if not p.Parent then return end
+			local data = {}
+			for k in pairs(SETTING_RANGES) do data[k] = p:GetAttribute(k) end
+			pcall(function() settingsStore:SetAsync("u" .. p.UserId, data) end)
 		end)
 	end
 end)

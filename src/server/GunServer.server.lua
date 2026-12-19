@@ -1,0 +1,136 @@
+-- Server side of the gun system: checks every shot, applies damage, ammo and reloads.
+-- Gun data lives in ReplicatedStorage.Guns.Config.
+local RS = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local D = require(script.Parent.Destruction)
+local C = require(RS.Guns.Config)
+local R = RS.Guns.Remotes
+local mechHit = RS:WaitForChild("MechRemotes"):WaitForChild("Hit")
+
+local state = {}  -- state[plr][gunId] = {mag, reserve, reloadUntil, last}
+
+local function gunState(plr, id)
+	state[plr] = state[plr] or {}
+	local s = state[plr][id]
+	if not s then
+		local g = C.Guns[id]
+		s = {mag = g.Mag + (g.Chamber and 1 or 0), reserve = g.Reserve, reloadUntil = 0, last = 0}
+		state[plr][id] = s
+	end
+	return s
+end
+
+local function publish(plr, id)
+	local s = gunState(plr, id)
+	R.State:FireClient(plr, id, s.mag, s.reserve)
+end
+
+local function heldGun(plr)
+	local char = plr.Character
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	local id = tool and tool:GetAttribute("GunId")
+	if id and C.Guns[id] then return id, char end
+end
+
+local function alive(char)
+	local h = char and char:FindFirstChildOfClass("Humanoid")
+	return h and h.Health > 0
+end
+
+local LIMBS = {
+	["LeftUpperArm"]=1, ["LeftLowerArm"]=1, ["LeftHand"]=1, ["RightUpperArm"]=1, ["RightLowerArm"]=1, ["RightHand"]=1,
+	["LeftUpperLeg"]=1, ["LeftLowerLeg"]=1, ["LeftFoot"]=1, ["RightUpperLeg"]=1, ["RightLowerLeg"]=1, ["RightFoot"]=1,
+	["Left Arm"]=1, ["Right Arm"]=1, ["Left Leg"]=1, ["Right Leg"]=1,
+}
+
+R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
+	local held, char = heldGun(plr)
+	if held ~= id or not alive(char) then return end
+	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	local g = C.Guns[id]
+	local s = gunState(plr, id)
+	local now = os.clock()
+	if now < s.reloadUntil or s.mag <= 0 then return end
+	if now - s.last < g.Rate * 0.75 then return end
+	s.last = now
+	s.mag -= 1
+	local head = char:FindFirstChild("Head")
+	if not head then return end
+	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
+	dir = dir.Unit
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = {char}
+	local mult, travelled, from = 1, 0, origin
+	local endPos = origin + dir * C.Shared.MaxRange
+	for _ = 1, C.Shared.MaxPenetrations + 1 do
+		local res = workspace:Raycast(from, dir * (C.Shared.MaxRange - travelled), params)
+		if not res then break end
+		travelled += (res.Position - from).Magnitude
+		local m = res.Instance:FindFirstAncestorOfClass("Model")
+		local h = m and m:FindFirstChildOfClass("Humanoid")
+		if h and m ~= char then
+			endPos = res.Position
+			if h.Health > 0 then
+				local isHead = res.Instance.Name == "Head"
+				local dmg
+				if isHead and C.Shared.HeadKills then
+					dmg = h.Health + 1
+				else
+					dmg = g.Damage * C.RangeMult(g, travelled) * mult
+					if LIMBS[res.Instance.Name] then dmg *= C.Shared.LimbMult end
+					dmg = math.floor(dmg + 0.5)
+				end
+				h:SetAttribute("LastHitBy", plr.UserId)
+				h:SetAttribute("LastHitGun", id)
+				h:SetAttribute("LastHitHead", isHead)
+				h:TakeDamage(dmg)
+				mechHit:FireClient(plr, isHead)
+			end
+			break
+		end
+		endPos = res.Position
+		D.spark(res.Position, res.Normal)
+		local soft = D.Damage(res.Instance, res.Position, "bullet", dir)
+		if not soft then break end
+		mult *= g.Penetration
+		from = res.Position + dir * 1.1
+		travelled += 1.1
+	end
+	-- let everyone else hear and see it
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= plr then R.Shot:FireClient(p, char, id, endPos) end
+	end
+end)
+
+R.Reload.OnServerEvent:Connect(function(plr, id)
+	local held = heldGun(plr)
+	if held ~= id then return end
+	local g = C.Guns[id]
+	local s = gunState(plr, id)
+	local now = os.clock()
+	if now < s.reloadUntil then return end
+	local full = g.Mag + (g.Chamber and 1 or 0)
+	if s.mag >= full or s.reserve <= 0 then return end
+	local empty = s.mag <= 0
+	local want = (empty or not g.Chamber) and g.Mag or full
+	local take = math.min(want - s.mag, s.reserve)
+	s.reloadUntil = now + (empty and g.ReloadEmpty or g.ReloadTac) * 0.85
+	task.delay((empty and g.ReloadEmpty or g.ReloadTac) * 0.85, function()
+		s.mag += take; s.reserve -= take
+		publish(plr, id)
+	end)
+end)
+
+local function refill(plr)
+	state[plr] = {}
+	for _, id in ipairs(C.Order) do publish(plr, id) end
+end
+local function hook(plr)
+	plr.CharacterAdded:Connect(function() task.wait(0.5); refill(plr) end)
+end
+Players.PlayerAdded:Connect(hook)
+for _, p in ipairs(Players:GetPlayers()) do hook(p) end
+Players.PlayerRemoving:Connect(function(p) state[p] = nil end)
+_G.GunRefill = refill

@@ -1,0 +1,444 @@
+-- Client side of the gun system: first-person viewmodel, aiming, recoil, spread, sounds, reload.
+-- LMB fire · RMB aim (hold) · R reload · B fire mode · 1/2/3 weapons
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local RS = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+local C = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
+local M = require(RS.Guns:WaitForChild("Models"))
+local R = RS.Guns:WaitForChild("Remotes")
+local mech = RS:WaitForChild("MechRemotes")
+local plr = Players.LocalPlayer
+local cam = workspace.CurrentCamera
+
+-- ===== state =====
+local ammo = {}  -- ammo[id] = {mag, reserve}
+for _, id in ipairs(C.Order) do
+	local g = C.Guns[id]; ammo[id] = {g.Mag + (g.Chamber and 1 or 0), g.Reserve}
+end
+local modeIdx = {}
+local cur, curTool, g, spec           -- equipped gun id, tool, config, model spec
+local vm, vmParts, arms                -- viewmodel
+local equipT, reloading, reloadT0, reloadDur, reloadEmpty = 0, false, 0, 0, false
+local trigger, aiming, adsK = false, false, 0
+local nextShot, lastShot, shotIdx = 0, 0, 0
+local pendP, pendY, recoverPool = 0, 0, 0
+local kick, swayX, swayY, bobT = 0, 0, 0, 0
+local stowed, stowing = nil, false     -- gun put away while reinforcing
+
+-- ===== sounds =====
+-- Every sound is created and loaded once at start, then cloned per play (no load wait on the first shot).
+-- start = seconds of silence at the head of the file to skip, so the bang lines up with the muzzle flash.
+local templates = {}
+local function template(id)
+	local t = templates[id]
+	if not t then
+		t = Instance.new("Sound"); t.SoundId = id; t.Parent = SoundService
+		templates[id] = t
+	end
+	return t
+end
+local function sound(id, vol, pitch, parent, start)
+	local s = template(id):Clone()
+	s.Volume = vol or 0.6; s.PlaybackSpeed = pitch or 1
+	if parent then s.RollOffMaxDistance = 400; s.RollOffMinDistance = 12 end
+	s.Parent = parent or SoundService
+	s.TimePosition = start or 0
+	s:Play()
+	Debris:AddItem(s, 4)
+	return s
+end
+do
+	local all = {}
+	for _, gg in pairs(C.Guns) do table.insert(all, template(gg.Sounds.Fire)) end
+	for _, id in pairs(C.Sounds) do table.insert(all, template(id)) end
+	task.spawn(function() game:GetService("ContentProvider"):PreloadAsync(all) end)
+end
+local function named(key, vol, pitch) return sound(C.Sounds[key], vol, pitch, nil, C.SoundStart[key]) end
+
+-- ===== HUD =====
+local gui = Instance.new("ScreenGui"); gui.Name = "GunHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
+gui.Parent = plr:WaitForChild("PlayerGui")
+local cross = {}
+for i = 1, 4 do
+	local f = Instance.new("Frame"); f.AnchorPoint = Vector2.new(0.5, 0.5); f.BorderSizePixel = 0
+	f.BackgroundColor3 = Color3.new(1, 1, 1); f.Size = (i <= 2) and UDim2.fromOffset(2, 8) or UDim2.fromOffset(8, 2)
+	f.Parent = gui; cross[i] = f
+end
+local dot = Instance.new("Frame"); dot.AnchorPoint = Vector2.new(0.5, 0.5); dot.Size = UDim2.fromOffset(2, 2)
+dot.Position = UDim2.fromScale(0.5, 0.5); dot.BorderSizePixel = 0; dot.Parent = gui
+-- gun name / fire mode / key hints are shown by GameHUD (it reads AmmoText and the FireMode attribute)
+
+-- hide the old fixed crosshair from FPControls (ours spreads with accuracy)
+task.spawn(function()
+	local hud = plr.PlayerGui:WaitForChild("MechHUD", 15)
+	if not hud then return end
+	for _, f in ipairs(hud:GetChildren()) do
+		if f:IsA("Frame") and f.Rotation == 0 and f.Position.X.Scale == 0.5 and f.Position.Y.Scale == 0.5
+			and f.Size.X.Offset <= 8 and f.Size.Y.Offset <= 8 then
+			f.BackgroundTransparency = 1
+		end
+	end
+end)
+
+local function mode() return g and g.Modes[modeIdx[cur] or 1] or "" end
+local function showAmmo()
+	if not cur then plr:SetAttribute("AmmoText", ""); plr:SetAttribute("FireMode", ""); return end
+	local a = ammo[cur]
+	plr:SetAttribute("AmmoText", reloading and "RELOADING" or (a[1] .. " / " .. a[2]))
+	plr:SetAttribute("FireMode", mode())
+end
+
+R.State.OnClientEvent:Connect(function(id, mag, reserve)
+	ammo[id] = {mag, reserve}
+	if id == cur and not reloading then showAmmo() end
+end)
+
+mech.Hit.OnClientEvent:Connect(function(head)
+	named("Hit", head and 0.9 or 0.6, head and 1.25 or 1)
+end)
+
+-- ===== viewmodel =====
+local SLEEVE, GLOVE = Color3.fromRGB(52, 58, 64), Color3.fromRGB(28, 30, 32)
+local function armPart(size, color, mat)
+	local p = Instance.new("Part"); p.Size = size; p.Color = color; p.Material = mat
+	p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	return p
+end
+local function buildViewmodel(id)
+	if vm then vm:Destroy() end
+	vm, vmParts = M.Build(id, true)
+	vm.Name = "GunViewmodel"
+	arms = {}
+	for _, side in ipairs({"L", "R"}) do
+		local s = armPart(Vector3.new(.26, .26, 1), SLEEVE, Enum.Material.Fabric); s.Parent = vm
+		local h = armPart(Vector3.new(.24, .2, .34), GLOVE, Enum.Material.Fabric); h.Parent = vm
+		arms[side] = {s, h}
+	end
+	vm.Parent = cam
+end
+
+local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+
+local function vmRoot()
+	if not vm then return end
+	local ho = g.HipOffset
+	local hip = CFrame.new(ho[1], ho[2], ho[3])
+	local s = spec.Sight
+	local ads = CFrame.new(-s.X, -s.Y, -g.EyeDist - s.Z)
+	local off = hip:Lerp(ads, ease(adsK))
+	-- equip: swing up from below
+	local e = 1 - ease((os.clock() - equipT) / g.Equip)
+	if e > 0 then off = off * CFrame.new(0, -1.1 * e, 0.3 * e) * CFrame.Angles(-0.9 * e, 0, 0) end
+	-- reload: tilt the gun over
+	if reloading then
+		local k = (os.clock() - reloadT0) / reloadDur
+		local t = ease(k / 0.18) * (1 - ease((k - 0.82) / 0.18))
+		off = off * CFrame.new(-0.15 * t, -0.15 * t, 0.1 * t) * CFrame.Angles(math.rad(12) * t, 0, math.rad(28) * t)
+	end
+	local a = 1 - 0.85 * adsK
+	off = off * CFrame.new(math.sin(bobT) * 0.035 * a, -math.abs(math.cos(bobT)) * 0.03 * a, 0)
+	off = off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a)
+	off = off * CFrame.new(0, 0, kick * g.KickBack) * CFrame.Angles(math.rad(kick * g.KickRot * (1 - 0.6 * adsK)), 0, 0)
+	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * off
+end
+
+local function poseViewmodel(root)
+	for _, e in ipairs(vmParts) do
+		local p, o = e[1], e[2]
+		if p.Name == spec.Mag and reloading then
+			local k = (os.clock() - reloadT0) / reloadDur
+			local out = ease((k - 0.15) / 0.15) * (1 - ease((k - 0.5) / 0.15))
+			o = CFrame.new(0, -1.2 * out, 0.2 * out) * o
+			p.Transparency = (k > 0.3 and k < 0.5) and 1 or 0
+		elseif p.Name == spec.Mag then p.Transparency = 0 end
+		p.CFrame = root * o
+	end
+	-- arms: gloves on the grips, sleeves back to the shoulders
+	local rHand = root * CFrame.new(0, -0.05, 0.06)
+	local lHand = root * CFrame.new(spec.LeftHand)
+	if reloading then
+		local k = (os.clock() - reloadT0) / reloadDur
+		local out = ease((k - 0.2) / 0.2) * (1 - ease((k - 0.55) / 0.15))
+		local magCf = root * CFrame.new(0, -0.4, -0.55)
+		lHand = lHand:Lerp(magCf * CFrame.new(0, -0.9 * out, 0), ease(k / 0.2) * (1 - ease((k - 0.7) / 0.15)))
+	end
+	local view = cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0)
+	local shoulders = {L = view * Vector3.new(-0.8, -1.6, 0.5), R = view * Vector3.new(0.8, -1.6, 0.7)}
+	for side, hand in pairs({L = lHand, R = rHand}) do
+		local s, h = arms[side][1], arms[side][2]
+		h.CFrame = hand
+		local a, b = shoulders[side], hand.Position
+		local len = (b - a).Magnitude
+		s.Size = Vector3.new(.26, .26, len)
+		s.CFrame = CFrame.lookAt((a + b) / 2, b)
+	end
+end
+
+-- ===== equip / unequip =====
+local function unequip()
+	cur, curTool, g, spec = nil, nil, nil, nil
+	trigger, aiming, reloading = false, false, false
+	if vm then vm:Destroy(); vm = nil end
+	cam.FieldOfView = C.Shared.HipFov
+	UIS.MouseDeltaSensitivity = 1
+	showAmmo()
+end
+local function equip(tool)
+	local id = tool:GetAttribute("GunId")
+	if not C.Guns[id] then return end
+	cur, curTool, g, spec = id, tool, C.Guns[id], M.Specs[id]
+	equipT = os.clock(); reloading = false; adsK = 0; shotIdx = 0
+	nextShot = os.clock() + g.Equip
+	buildViewmodel(id)
+	showAmmo()
+end
+local function hookChar(char)
+	char.ChildAdded:Connect(function(c)
+		if not c:IsA("Tool") then return end
+		if stowing then  -- no pulling a weapon out mid-reinforce
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			task.defer(function() if hum and c.Parent == char then hum:UnequipTools() end end)
+			return
+		end
+		if c:GetAttribute("GunId") then equip(c) end
+	end)
+	char.ChildRemoved:Connect(function(c) if c == curTool then unequip() end end)
+	local hum = char:WaitForChild("Humanoid")
+	hum.Died:Connect(unequip)
+end
+-- ===== put the gun away while reinforcing =====
+-- FPControls shows gloved hands pushing the plate; the held tool is unequipped for the hold
+-- (so no second pair of arms, and other players see it put away), then re-equipped after.
+local PPS = game:GetService("ProximityPromptService")
+local function myHum() local c = plr.Character; return c and c:FindFirstChildOfClass("Humanoid") end
+PPS.PromptButtonHoldBegan:Connect(function(pr)
+	-- same conditions FPControls uses to show the reinforce hands
+	if pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end
+	local char, hum = plr.Character, myHum()
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	stowing = true
+	if hum and tool then stowed = tool; hum:UnequipTools() end
+end)
+local function restore()
+	if not stowing then return end
+	stowing = false
+	local t = stowed; stowed = nil
+	if not t then return end
+	task.delay(0.25, function()  -- FPControls drops the hands after 0.25 s
+		local hum, char = myHum(), plr.Character
+		if stowing or not hum or hum.Health <= 0 or t.Parent ~= plr.Backpack or char:FindFirstChildOfClass("Tool") then return end
+		hum:EquipTool(t)
+	end)
+end
+PPS.PromptButtonHoldEnded:Connect(function(pr) if pr.Name == "ReinforcePrompt" then restore() end end)
+PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" then restore() end end)
+
+plr.CharacterAdded:Connect(function(char)
+	unequip(); stowing = false; stowed = nil
+	for _, id in ipairs(C.Order) do local gg = C.Guns[id]; ammo[id] = {gg.Mag + (gg.Chamber and 1 or 0), gg.Reserve} end
+	hookChar(char)
+end)
+if plr.Character then hookChar(plr.Character) end
+
+-- ===== reload =====
+local function reload()
+	if not cur or reloading then return end
+	local a = ammo[cur]
+	local full = g.Mag + (g.Chamber and 1 or 0)
+	if a[1] >= full or a[2] <= 0 then return end
+	local id, gg = cur, g
+	reloadEmpty = a[1] <= 0
+	reloading, reloadT0 = true, os.clock()
+	reloadDur = reloadEmpty and gg.ReloadEmpty or gg.ReloadTac
+	trigger = false
+	R.Reload:FireServer(id)
+	showAmmo()
+	local myT0 = reloadT0
+	local function still() return reloading and reloadT0 == myT0 and cur == id end
+	task.delay(reloadDur * 0.2, function() if still() then named("MagOut", 0.5) end end)
+	task.delay(reloadDur * 0.55, function() if still() then named("MagIn", 0.6) end end)
+	if reloadEmpty then task.delay(reloadDur * 0.82, function() if still() then named("Chamber", 0.6) end end) end
+	task.delay(reloadDur, function()
+		if not still() then return end
+		local want = (reloadEmpty or not gg.Chamber) and gg.Mag or full
+		local take = math.min(want - a[1], a[2])
+		if ammo[id] == a then a[1] += take; a[2] -= take end
+		reloading = false
+		showAmmo()
+	end)
+end
+
+-- ===== shooting =====
+local function cursorFree()
+	return (_G.MechCursorFree and _G.MechCursorFree()) or UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter
+end
+local function moveFrac()
+	local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return 0 end
+	local v = root.AssemblyLinearVelocity
+	return math.clamp(Vector3.new(v.X, 0, v.Z).Magnitude / 16, 0, 1)
+end
+local function spreadDeg()
+	if not g then return 0 end
+	local k = ease(adsK)
+	return g.HipSpread + (g.AdsSpread - g.HipSpread) * k + C.Shared.MoveSpread * moveFrac() * (1 - k)
+end
+
+local function tracer(from, to, width, life)
+	local len = (to - from).Magnitude
+	if len < 0.5 then return end
+	local t = Instance.new("Part")
+	t.Anchored = true; t.CanCollide = false; t.CanQuery = false; t.CanTouch = false; t.CastShadow = false
+	t.Material = Enum.Material.Neon; t.Color = Color3.fromRGB(255, 205, 140); t.Transparency = 0.2
+	t.Size = Vector3.new(width, width, len)
+	t.CFrame = CFrame.lookAt(from, to) * CFrame.new(0, 0, -len / 2)
+	t.Parent = workspace
+	Debris:AddItem(t, life)
+end
+
+local function flash(cf)
+	local f = Instance.new("Part")
+	f.Anchored = true; f.CanCollide = false; f.CanQuery = false; f.CanTouch = false; f.CastShadow = false
+	f.Material = Enum.Material.Neon; f.Color = Color3.fromRGB(255, 190, 110); f.Transparency = 0.25
+	f.Size = Vector3.new(0.22, 0.22, 0.35)
+	f.CFrame = cf * CFrame.new(0, 0, -0.18) * CFrame.Angles(0, 0, math.random() * 6.28)
+	local l = Instance.new("PointLight"); l.Color = Color3.fromRGB(255, 180, 100); l.Range = 9; l.Brightness = 1.4; l.Parent = f
+	f.Parent = workspace
+	Debris:AddItem(f, 0.035)
+end
+
+local function shoot()
+	local a = ammo[cur]
+	if a[1] <= 0 then
+		named("Dry", 0.6)
+		trigger = false
+		if a[2] > 0 then task.delay(0.2, reload) end
+		return
+	end
+	a[1] -= 1
+	local now = os.clock()
+	if now - lastShot > g.Rate * 2.5 then shotIdx = 0 end
+	shotIdx += 1; lastShot = now
+	local cf = cam.CFrame
+	local r = math.rad(spreadDeg()) * math.sqrt(math.random())
+	local ang = math.random() * math.pi * 2
+	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
+	R.Fire:FireServer(cur, cf.Position, dir)
+	-- local effects
+	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = {plr.Character, cam}
+	local res = workspace:Raycast(cf.Position, dir * C.Shared.MaxRange, params)
+	local hitPos = res and res.Position or cf.Position + dir * C.Shared.MaxRange
+	local root = vmRoot()
+	if root then
+		local muzzle = root * CFrame.new(spec.Muzzle)
+		flash(muzzle)
+		if math.random() < 0.6 then tracer(muzzle.Position, hitPos, 0.035, 0.03) end
+	end
+	sound(g.Sounds.Fire, g.Sounds.FireVol, g.Sounds.FirePitch * (0.97 + math.random() * 0.06), nil, g.Sounds.FireStart)
+	-- recoil: learnable pattern + a little jitter
+	local p = C.Recoil(g, shotIdx)
+	local j = g.RecoilJitter
+	pendP += math.rad(p[1] + (math.random() - 0.5) * j)
+	pendY -= math.rad(p[2] + (math.random() - 0.5) * j * 2)
+	kick = 1
+	showAmmo()
+end
+
+-- ===== other players' shots: 3D sound at their gun + tracer =====
+R.Shot.OnClientEvent:Connect(function(char, id, endPos)
+	local gg, sp = C.Guns[id], M.Specs[id]
+	if not gg or not char or not char.Parent then return end
+	local tool = char:FindFirstChildOfClass("Tool")
+	local handle = tool and tool:FindFirstChild("Handle")
+	local head = char:FindFirstChild("Head")
+	local muzzle = handle and (handle.CFrame * CFrame.new(sp.Muzzle)) or (head and head.CFrame)
+	if not muzzle then return end
+	sound(gg.Sounds.Fire, gg.Sounds.FireVol, gg.Sounds.FirePitch, handle or head, gg.Sounds.FireStart)
+	flash(CFrame.lookAt(muzzle.Position, endPos))
+	if math.random() < 0.6 then tracer(muzzle.Position, endPos, 0.05, 0.04) end
+end)
+
+-- ===== input =====
+UIS.InputBegan:Connect(function(i, gp)
+	if not cur then return end
+	if i.UserInputType == Enum.UserInputType.MouseButton1 and not gp then trigger = true
+	elseif i.UserInputType == Enum.UserInputType.MouseButton2 and not gp then aiming = true
+	elseif gp then return
+	elseif i.KeyCode == Enum.KeyCode.R then reload()
+	elseif i.KeyCode == Enum.KeyCode.B and #g.Modes > 1 then
+		modeIdx[cur] = ((modeIdx[cur] or 1) % #g.Modes) + 1
+		named("Dry", 0.4, 1.4)
+		showAmmo()
+	end
+end)
+UIS.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 then trigger = false
+	elseif i.UserInputType == Enum.UserInputType.MouseButton2 then aiming = false end
+end)
+
+-- ===== per frame =====
+-- shooting + camera recoil run after FPControls' lean (Camera+1)
+RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, function(dt)
+	if cur then
+		local now = os.clock()
+		local free = cursorFree()
+		if trigger and not free and not reloading and now >= nextShot then
+			shoot()
+			nextShot = (now - nextShot > g.Rate) and (now + g.Rate) or (nextShot + g.Rate)
+			if mode() == "Single" then trigger = false end
+		end
+		local want = (aiming and not reloading and not free) and 1 or 0
+		adsK = math.clamp(adsK + (want == 1 and 1 or -1) * dt / g.AdsTime, 0, 1)
+		local k = ease(adsK)
+		cam.FieldOfView = C.Shared.HipFov + (g.AdsFov - C.Shared.HipFov) * k
+		UIS.MouseDeltaSensitivity = 1 + (C.Shared.AdsSensitivity - 1) * k
+	end
+	-- apply recoil to the camera smoothly
+	local step = math.min(1, dt * 28)
+	local dp, dy = pendP * step, pendY * step
+	pendP -= dp; pendY -= dy
+	if g then recoverPool += dp * g.Recover end
+	if os.clock() - lastShot > 0.14 and recoverPool > 1e-4 then
+		local r = recoverPool * math.min(1, dt * 7)
+		recoverPool -= r; dp -= r
+	end
+	if not cur then recoverPool = 0 end
+	if math.abs(dp) > 1e-6 or math.abs(dy) > 1e-6 then
+		local c = cam.CFrame
+		local pos = c.Position
+		local rot = CFrame.Angles(0, dy, 0) * (c - pos) * CFrame.Angles(dp, 0, 0)
+		if rot.LookVector.Y < 0.98 then cam.CFrame = CFrame.new(pos) * rot end
+	end
+end)
+
+RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5, function(dt)
+	-- crosshair
+	local show = cur ~= nil and not cursorFree() and adsK < 0.5
+	local noGun = cur == nil and not cursorFree()
+	local gap = 6
+	if cur then
+		local half = math.rad(cam.FieldOfView / 2)
+		gap = math.max(4, math.tan(math.rad(spreadDeg())) / math.tan(half) * cam.ViewportSize.Y / 2)
+	end
+	local pos = {{0, -gap - 4}, {0, gap + 4}, {-gap - 4, 0}, {gap + 4, 0}}
+	for i, f in ipairs(cross) do
+		f.Visible = show or noGun
+		f.Position = UDim2.new(0.5, pos[i][1], 0.5, pos[i][2])
+	end
+	dot.Visible = show or noGun
+	if not vm or not cur then return end
+	-- hide the third-person gun in first person
+	for _, d in ipairs(curTool:GetChildren()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end
+	-- sway, bob, kick
+	local md = UIS:GetMouseDelta()
+	swayX += (math.clamp(-md.X * 0.0016, -0.08, 0.08) - swayX) * math.min(1, dt * 10)
+	swayY += (math.clamp(-md.Y * 0.0016, -0.08, 0.08) - swayY) * math.min(1, dt * 10)
+	local mv = moveFrac()
+	bobT += dt * 9 * mv
+	kick += (0 - kick) * math.min(1, dt * 18)
+	poseViewmodel(vmRoot())
+end)

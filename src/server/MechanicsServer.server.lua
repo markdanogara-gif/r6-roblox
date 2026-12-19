@@ -1,0 +1,245 @@
+local RS = game:GetService("ReplicatedStorage")
+local SS = game:GetService("ServerStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local REINFORCEMENTS = 2
+local INFINITE_REINFORCEMENTS = true -- test map: Mark asked for unlimited
+local D = require(script.Parent.Destruction)
+local remotes = RS:WaitForChild("MechRemotes")
+
+local RANGE = 600
+local BODY, HEAD = 34, 100
+
+-- ===== map setup + reset =====
+local backup
+local function addPrompt(part, action, object, hold)
+	local att = Instance.new("Attachment"); att.Name = "PromptAtt"; att.Parent = part
+	local pr = Instance.new("ProximityPrompt")
+	pr.ActionText = action; pr.ObjectText = object; pr.HoldDuration = hold
+	pr.KeyboardKeyCode = Enum.KeyCode.F; pr.MaxActivationDistance = 6; pr.RequiresLineOfSight = false
+	pr.Parent = att
+	return pr
+end
+
+local function setupMap(map)
+	for _, p in ipairs(map:GetDescendants()) do
+		if p:IsA("BasePart") and p:GetAttribute("Reinforceable") then
+			local pr = addPrompt(p, "Reinforce", p:GetAttribute("Hatch") and "Hatch" or "Wall", 5) -- 5s, timed from Mark's reference clip
+			pr.Name = "ReinforcePrompt"
+			local pend
+			pr.PromptButtonHoldBegan:Connect(function(plr)
+				if pend or p:GetAttribute("Reinforced") then return end
+				if not INFINITE_REINFORCEMENTS and (plr:GetAttribute("ReinforcementsLeft") or 0) <= 0 then return end
+				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+				if not root then return end
+				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
+				local m = D.BuildPlate(w, h)
+				m.Parent = p.Parent
+				D.PlateStart(m, cf, w, h, isHatch)
+				local t0, dur = os.clock(), pr.HoldDuration
+				local conn = RunService.Heartbeat:Connect(function()
+					D.Pose(m, cf, w, h, isHatch, math.clamp((os.clock() - t0) / dur, 0, 1))
+				end)
+				pend = {plr = plr, m = m, conn = conn, cf = cf, w = w, h = h}
+			end)
+			pr.PromptButtonHoldEnded:Connect(function(plr)
+				task.delay(0.15, function()
+					if pend and pend.plr == plr and not pend.done then
+						pend.conn:Disconnect(); pend.m:Destroy(); pend = nil
+					end
+				end)
+			end)
+			pr.Triggered:Connect(function(plr)
+				if not pend or pend.plr ~= plr then return end
+				pend.done = true; pend.conn:Disconnect()
+				D.LockPlate(pend.m, pend.cf, p, pend.w, pend.h)
+				D.Attach(p, pend.m)
+				if not INFINITE_REINFORCEMENTS then plr:SetAttribute("ReinforcementsLeft", (plr:GetAttribute("ReinforcementsLeft") or 1) - 1) end
+				pr.Enabled = false
+				pend = nil
+			end)
+		elseif p:IsA("BasePart") and p:GetAttribute("DoorSlot") then
+			local pr = addPrompt(p, "Barricade", "Doorway", 1.2)
+			pr.Triggered:Connect(function()
+				local b = Instance.new("Part")
+				b.Name = "Barricade"; b.Anchored = true; b.Size = p.Size; b.CFrame = p.CFrame
+				b.Material = Enum.Material.WoodPlanks; b.Color = Color3.fromRGB(150,110,70); b.Transparency = 0.1
+				b:SetAttribute("Barricade", true); b:SetAttribute("HP", 4)
+				b.Parent = p.Parent
+				pr.Enabled = false
+				b.AncestryChanged:Connect(function() if not b.Parent and p.Parent then pr.Enabled = true end end)
+			end)
+		end
+	end
+end
+
+-- ===== dummies =====
+local function makeDummy()
+	local m = Instance.new("Model"); m.Name = "TestDummy"
+	local col = Color3.fromRGB(150,150,155)
+	local function part(name, size, y, x)
+		local p = Instance.new("Part"); p.Name = name; p.Size = size; p.Anchored = true
+		p.CFrame = CFrame.new(x or 0, y, 0); p.Color = col; p.Parent = m; return p
+	end
+	local root = part("HumanoidRootPart", Vector3.new(2,2,1), 3); root.Transparency = 1; root.CanCollide = false
+	part("Torso", Vector3.new(2,2,1), 3)
+	local head = part("Head", Vector3.new(1.2,1.2,1.2), 4.6); head.Color = Color3.fromRGB(200,170,140)
+	part("Left Leg", Vector3.new(1,2,1), 1, -0.5); part("Right Leg", Vector3.new(1,2,1), 1, 0.5)
+	part("Left Arm", Vector3.new(1,2,1), 3, -1.5); part("Right Arm", Vector3.new(1,2,1), 3, 1.5)
+	local h = Instance.new("Humanoid"); h.RequiresNeck = false; h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
+	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer; h.Parent = m
+	m.PrimaryPart = root
+	return m
+end
+local template = makeDummy()
+local function spawnDummy(spot)
+	local d = template:Clone()
+	d:PivotTo(spot.CFrame * CFrame.new(0, 3, 0))
+	d.Parent = workspace
+	d.Humanoid.Died:Connect(function()
+		for _, p in ipairs(d:GetChildren()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Color = Color3.fromRGB(120,40,40) end end
+		task.wait(3)
+		d:Destroy()
+		if spot.Parent then spawnDummy(spot) end
+	end)
+end
+local function spawnDummies(map)
+	for _, d in ipairs(workspace:GetChildren()) do if d.Name == "TestDummy" then d:Destroy() end end
+	local spots = map:FindFirstChild("DummySpots")
+	if spots then for _, s in ipairs(spots:GetChildren()) do spawnDummy(s) end end
+end
+
+local map = workspace:WaitForChild("MechanicsRange")
+backup = map:Clone()
+setupMap(map)
+spawnDummies(map)
+
+local ctl = workspace:FindFirstChild("RangeControls")
+if ctl and ctl:FindFirstChild("ResetButton") then
+	local pr = addPrompt(ctl.ResetButton, "Reset range", "Walls, hatches, dummies", 0.6)
+	pr.Triggered:Connect(function()
+		local cur = workspace:FindFirstChild("MechanicsRange"); if cur then cur:Destroy() end
+		map = backup:Clone(); map.Parent = workspace
+		setupMap(map); spawnDummies(map)
+		for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCEMENTS and -1 or REINFORCEMENTS) end
+	end)
+end
+
+-- ===== shooting =====
+local lastFire, lastMelee, charges = {}, {}, {}
+local function charParams(char)
+	local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude; p.FilterDescendantsInstances = {char}
+	return p
+end
+local function validOrigin(char, origin)
+	local head = char and char:FindFirstChild("Head")
+	if not head or typeof(origin) ~= "Vector3" then return nil end
+	if (origin - head.Position).Magnitude > 8 then return head.Position end
+	return origin
+end
+local function alive(char)
+	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0
+end
+
+remotes.Fire.OnServerEvent:Connect(function(plr, origin, dir)
+	local char = plr.Character
+	if not alive(char) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	local now = os.clock(); if lastFire[plr] and now - lastFire[plr] < 0.07 then return end; lastFire[plr] = now
+	origin = validOrigin(char, origin); if not origin then return end
+	dir = dir.Unit
+	local params = charParams(char)
+	local mult, dist = 1, RANGE
+	for _ = 1, 4 do -- bullets punch through soft stuff, losing damage each time
+		local res = workspace:Raycast(origin, dir * dist, params)
+		if not res then return end
+		local m = res.Instance:FindFirstAncestorOfClass("Model")
+		local h = m and m:FindFirstChildOfClass("Humanoid")
+		if h then
+			local head = res.Instance.Name == "Head"
+			h:TakeDamage((head and HEAD or BODY) * mult)
+			remotes.Hit:FireClient(plr, head)
+			return
+		end
+		D.spark(res.Position, res.Normal)
+		local soft = D.Damage(res.Instance, res.Position, "bullet", dir)
+		if not soft then return end
+		mult *= 0.6
+		dist -= (res.Position - origin).Magnitude
+		origin = res.Position + dir * 1.1
+	end
+end)
+
+remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
+	local char = plr.Character
+	if not alive(char) or typeof(dir) ~= "Vector3" then return end
+	local now = os.clock(); if lastMelee[plr] and now - lastMelee[plr] < 0.5 then return end; lastMelee[plr] = now
+	origin = validOrigin(char, origin); if not origin then return end
+	local res = workspace:Raycast(origin, dir.Unit * 5, charParams(char))
+	if not res then return end
+	local m = res.Instance:FindFirstAncestorOfClass("Model")
+	local h = m and m:FindFirstChildOfClass("Humanoid")
+	if h then h:TakeDamage(35); remotes.Hit:FireClient(plr, false); return end
+	D.Damage(res.Instance, res.Position, "melee", dir.Unit)
+end)
+
+-- ===== breach charge =====
+remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
+	local char = plr.Character
+	if not alive(char) or typeof(dir) ~= "Vector3" then return end
+	origin = validOrigin(char, origin); if not origin then return end
+	local res = workspace:Raycast(origin, dir.Unit * 6, charParams(char))
+	if not res or res.Instance:FindFirstAncestorOfClass("Model") and res.Instance:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return end
+	if charges[plr] then charges[plr]:Destroy() end
+	local c = Instance.new("Part")
+	c.Name = "BreachCharge"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false
+	c.Size = Vector3.new(1.4, 1.4, 0.3); c.Color = Color3.fromRGB(70,70,60); c.Material = Enum.Material.Metal
+	c.CFrame = CFrame.lookAt(res.Position + res.Normal * 0.15, res.Position + res.Normal * 2)
+	local l = Instance.new("PointLight"); l.Color = Color3.fromRGB(255,40,40); l.Range = 4; l.Brightness = 2; l.Parent = c
+	c:SetAttribute("Normal", res.Normal)
+	c.Parent = workspace
+	charges[plr] = c
+	plr:SetAttribute("ChargePlanted", true)
+end)
+
+remotes.Detonate.OnServerEvent:Connect(function(plr)
+	local c = charges[plr]; charges[plr] = nil
+	plr:SetAttribute("ChargePlanted", false)
+	if not c or not c.Parent then return end
+	local n = c:GetAttribute("Normal") or Vector3.zero
+	local pos = c.Position - n * 0.6
+	c:Destroy()
+	D.Blast(pos, 3.6)
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+	if charges[plr] then charges[plr]:Destroy() end
+	charges[plr], lastFire[plr], lastMelee[plr] = nil, nil, nil
+end)
+
+local function refill(p) p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCEMENTS and -1 or REINFORCEMENTS) end
+Players.PlayerAdded:Connect(function(p) refill(p); p.CharacterAdded:Connect(function() refill(p) end) end)
+for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(function() refill(p) end) end
+
+-- ===== lean (body tilt) =====
+-- The leaning player's camera doesn't roll; everyone sees their upper body tilt instead.
+local TweenService = game:GetService("TweenService")
+remotes.Lean.OnServerEvent:Connect(function(plr, dir)
+	if dir ~= -1 and dir ~= 0 and dir ~= 1 then return end
+	local char = plr.Character; if not char then return end
+	char:SetAttribute("Lean", dir)
+	local ut = char:FindFirstChild("UpperTorso")
+	local joint = ut and ut:FindFirstChild("Waist")             -- R15
+	if not joint then
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		joint = hrp and hrp:FindFirstChild("RootJoint")          -- R6
+	end
+	if not joint then return end
+	-- newer avatars use AnimationConstraint joints (C0 read-only): tilt via the joint's Attachment0 instead
+	local target, prop = joint, "C0"
+	if joint:IsA("AnimationConstraint") then target, prop = joint.Attachment0, "CFrame" end
+	if not target then return end
+	local base = target:GetAttribute("BaseLeanCF")
+	if not base then base = target[prop]; target:SetAttribute("BaseLeanCF", base) end
+	local tilt = (joint.Name == "RootJoint") and CFrame.Angles(0, -dir * math.rad(25), 0) or CFrame.Angles(0, 0, -dir * math.rad(25))
+	TweenService:Create(target, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {[prop] = base * tilt}):Play()
+end)

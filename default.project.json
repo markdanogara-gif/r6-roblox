@@ -1,0 +1,40 @@
+{
+  "name": "r6-roblox",
+  "tree": {
+    "$className": "DataModel",
+    "ServerScriptService": {
+      "$ignoreUnknownInstances": true,
+      "Destruction": { "$path": "src/server/Destruction.lua" },
+      "MechanicsServer": { "$path": "src/server/MechanicsServer.server.lua" },
+      "NoJump": { "$path": "src/server/NoJump.server.lua" },
+      "GunServer": { "$path": "src/server/GunServer.server.lua" },
+      "HUDServer": { "$path": "src/server/HUDServer.server.lua" }
+    },
+    "ReplicatedStorage": {
+      "$ignoreUnknownInstances": true,
+      "Guns": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Config": { "$path": "src/shared/Guns/Config.lua" },
+        "Models": { "$path": "src/shared/Guns/Models.lua" }
+      }
+    },
+    "StarterPlayer": {
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$ignoreUnknownInstances": true,
+        "FPControls": { "$path": "src/client/FPControls.client.lua" },
+        "GunClient": { "$path": "src/client/GunClient.client.lua" },
+        "GameHUD": { "$path": "src/client/GameHUD.client.lua" }
+      }
+    },
+    "StarterPack": {
+      "$ignoreUnknownInstances": true,
+      "Breach Charge": {
+        "$className": "Tool",
+        "$ignoreUnknownInstances": true,
+        "ChargeClient": { "$path": "src/starterpack/Breach Charge/ChargeClient.client.lua" }
+      }
+    }
+  }
+}

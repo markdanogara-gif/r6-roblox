@@ -1,0 +1,781 @@
+-- Game-wide HUD (layout from Mark's reference screenshot, own art).
+-- Designed at 1920x1080 and scaled to the screen height.
+-- Reads: ReplicatedStorage.HUD.MatchState (scores, timer, rosters; placeholder data from HUDServer),
+-- GunClient state (player attributes AmmoText / FireMode, Guns.Remotes.State),
+-- the Humanoid (health), tags HUDObjective / HUDRoom (objective markers, room names),
+-- and optional player attributes for gadgets: HUD_Drones, HUD_Pings, HUD_Ability, HUD_AbilityMax,
+-- HUD_Gadget, HUD_Special, Stance ("Stand" / "Crouch" / "Prone").
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local CS = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
+local plr = Players.LocalPlayer
+local cam = workspace.CurrentCamera
+local HUD = RS:WaitForChild("HUD")
+local MS = HUD:WaitForChild("MatchState")
+local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
+local GunRemotes = RS.Guns:WaitForChild("Remotes")
+
+-- ===== palette / fonts =====
+local WHITE = Color3.fromRGB(245, 245, 240)
+local NAVY = Color3.fromRGB(6, 21, 30)
+local BLUE = Color3.fromRGB(43, 100, 138)       -- alive teammate slot
+local BLUE_SELF = Color3.fromRGB(54, 142, 203)
+local BLUE_DEAD = Color3.fromRGB(30, 47, 57)
+local BLUE_TXT = Color3.fromRGB(36, 140, 215)
+local CYAN = Color3.fromRGB(27, 252, 226)
+local ORANGE = Color3.fromRGB(167, 94, 41)
+local ORANGE_TXT = Color3.fromRGB(236, 128, 46)
+local ORANGE_DEAD = Color3.fromRGB(58, 42, 31)
+local BROWN = Color3.fromRGB(35, 21, 10)
+local GOLD = Color3.fromRGB(243, 206, 80)
+local OBJ = Color3.fromRGB(226, 236, 40)
+local FEED_O = Color3.fromRGB(238, 132, 52)
+local FEED_B = Color3.fromRGB(30, 134, 214)
+local PANEL = Color3.fromRGB(224, 225, 218)
+local DARK = Color3.fromRGB(16, 16, 16)
+local FAM = "rbxasset://fonts/families/BuilderSans.json"
+local FB = Font.new(FAM, Enum.FontWeight.Bold)
+local FX = Font.new(FAM, Enum.FontWeight.ExtraBold)
+local FM = Font.new(FAM, Enum.FontWeight.Medium)
+
+-- ===== root, scaled from 1080p =====
+local gui = Instance.new("ScreenGui")
+gui.Name = "GameHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 2
+gui.Parent = plr:WaitForChild("PlayerGui")
+local root = Instance.new("Frame")
+root.Name = "Root"; root.BackgroundTransparency = 1; root.AnchorPoint = Vector2.new(0.5, 0.5)
+root.Position = UDim2.fromScale(0.5, 0.5); root.Parent = gui
+local uiScale = Instance.new("UIScale"); uiScale.Parent = root
+local function resize()
+	local v = cam.ViewportSize
+	local s = math.max(v.Y, 1) / 1080
+	uiScale.Scale = s
+	root.Size = UDim2.fromOffset(v.X / s, v.Y / s)
+end
+resize()
+cam:GetPropertyChangedSignal("ViewportSize"):Connect(resize)
+
+-- ===== helpers =====
+local function box(parent, pos, size, color, tr, name)
+	local f = Instance.new("Frame")
+	f.BorderSizePixel = 0; f.Position = pos; f.Size = size
+	f.BackgroundColor3 = color or WHITE; f.BackgroundTransparency = tr or 0
+	if name then f.Name = name end
+	f.Parent = parent
+	return f
+end
+local function corner(f, r) local c = Instance.new("UICorner"); c.CornerRadius = r or UDim.new(1, 0); c.Parent = f; return f end
+local function stroke(f, color, th, tr)
+	local s = Instance.new("UIStroke"); s.Color = color; s.Thickness = th or 2; s.Transparency = tr or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = f; return s
+end
+local function text(parent, str, size, color, font, pos, sz, xa, ya)
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1; t.Text = str; t.TextSize = size; t.TextColor3 = color or WHITE
+	t.FontFace = font or FB; t.Position = pos; t.Size = sz
+	t.TextXAlignment = xa or Enum.TextXAlignment.Center; t.TextYAlignment = ya or Enum.TextYAlignment.Center
+	t.Parent = parent
+	return t
+end
+-- an icon canvas: children placed in its own pixel space
+local function canvas(parent, pos, w, h, anchor)
+	local f = box(parent, pos, UDim2.fromOffset(w, h), WHITE, 1)
+	f.AnchorPoint = anchor or Vector2.new(0.5, 0.5)
+	return f
+end
+local function rect(c, x, y, w, h, color, rot, round)
+	local f = box(c, UDim2.fromOffset(x, y), UDim2.fromOffset(w, h), color or WHITE, 0)
+	if rot then f.Rotation = rot end
+	if round then corner(f, UDim.new(0, round)) end
+	return f
+end
+local function ring(c, x, y, d, color, th)
+	local f = box(c, UDim2.fromOffset(x, y), UDim2.fromOffset(d, d), WHITE, 1)
+	corner(f); stroke(f, color or WHITE, th or 2)
+	return f
+end
+
+-- ===== icons (all original, drawn from shapes) =====
+local Icons = {}
+function Icons.rifle(c, col)      -- 64 x 22
+	rect(c, 0, 7, 11, 8, col, nil, 1); rect(c, 10, 5, 28, 8, col); rect(c, 38, 7, 20, 3, col)
+	rect(c, 57, 6, 5, 5, col); rect(c, 20, 2, 12, 3, col); rect(c, 26, 12, 6, 10, col, 10); rect(c, 15, 12, 5, 8, col, -12)
+end
+function Icons.smg(c, col)
+	rect(c, 4, 8, 9, 4, col); rect(c, 12, 5, 26, 8, col); rect(c, 38, 7, 12, 3, col)
+	rect(c, 24, 13, 5, 9, col); rect(c, 15, 12, 5, 8, col, -12); rect(c, 20, 3, 8, 2, col)
+end
+function Icons.pistol(c, col)
+	rect(c, 18, 4, 28, 7, col, nil, 1); rect(c, 20, 10, 22, 3, col); rect(c, 21, 11, 7, 11, col, -14, 1)
+end
+Icons.Ridgeback, Icons.Hornet, Icons.Warden = Icons.rifle, Icons.smg, Icons.pistol
+function Icons.camera(c)          -- 36 x 24
+	rect(c, 0, 3, 24, 18, WHITE, nil, 3)
+	local clip = box(c, UDim2.fromOffset(24, 0), UDim2.fromOffset(12, 24), WHITE, 1); clip.ClipsDescendants = true
+	local wing = rect(clip, 3, 3, 18, 18, WHITE); wing.Rotation = 45
+end
+function Icons.pin(c)             -- 24 x 32
+	local head = rect(c, 2, 0, 20, 20, WHITE); corner(head)
+	local tip = rect(c, 5, 9, 14, 14, WHITE); tip.Rotation = 45
+	local hole = rect(c, 8, 6, 8, 8, DARK); corner(hole); hole.ZIndex = 3
+end
+function Icons.mouse(c, top, bottom) -- 22 x 32
+	local b = rect(c, 0, 0, 22, 32, WHITE, nil, 10)
+	rect(c, 10, 2, 2, 12, DARK).ZIndex = 2
+	rect(c, 0, 14, 22, 2, DARK).ZIndex = 2
+	if top then text(c, top, 10, DARK, FB, UDim2.fromOffset(0, 1), UDim2.fromOffset(22, 13)).ZIndex = 3 end
+	if bottom then text(c, bottom, 11, DARK, FB, UDim2.fromOffset(0, 16), UDim2.fromOffset(22, 15)).ZIndex = 3 end
+	return b
+end
+function Icons.plates(c)          -- 22 x 22, stacked charges
+	for i = 0, 4 do rect(c, 0, i * 4.5, 22, 3, WHITE, nil, 1) end
+end
+function Icons.reinforce(c)       -- 34 x 30, reinforced wall plate
+	for i = 0, 4 do rect(c, 3, 2 + i * 6, 28, 3, WHITE) end
+	rect(c, 0, 0, 3, 30, WHITE); rect(c, 31, 0, 3, 30, WHITE)
+	rect(c, 15, 0, 4, 30, WHITE)
+end
+function Icons.shield(c, col)     -- 30 x 36 (defenders)
+	local top = rect(c, 2, 0, 26, 20, col, nil, 3)
+	local tip = rect(c, 6, 10, 18, 18, col); tip.Rotation = 45
+	rect(c, 13, 4, 4, 18, NAVY).ZIndex = 2
+end
+function Icons.swords(c, col)     -- 40 x 40 (attackers)
+	for _, r in ipairs({45, -45}) do
+		rect(c, 18, 3, 4, 34, col, r)
+		local a = math.rad(r)
+		rect(c, 20 - 9 * math.sin(a) - 7, 20 + 9 * math.cos(a) - 2, 14, 4, col, r)
+	end
+end
+function Icons.headshot(c)        -- 24 x 24
+	ring(c, 2, 2, 20, WHITE, 2)
+	rect(c, 11, 0, 2, 7); rect(c, 11, 17, 2, 7); rect(c, 0, 11, 7, 2); rect(c, 17, 11, 7, 2)
+	local d = rect(c, 10, 10, 4, 4); corner(d)
+end
+function Icons.stance(c, stance)  -- 22 x 46 standing figure
+	local head = rect(c, 7, 0, 9, 9, WHITE); corner(head)
+	if stance == "Crouch" then
+		rect(c, 5, 11, 11, 14, WHITE, -15, 3); rect(c, 3, 24, 7, 10, WHITE, 30, 2); rect(c, 11, 26, 6, 18, WHITE, 0, 2)
+		rect(c, 13, 13, 9, 4, WHITE)
+	elseif stance == "Prone" then
+		head.Position = UDim2.fromOffset(0, 32)
+		rect(c, 0, 38, 44, 7, WHITE, nil, 3)
+	else
+		rect(c, 5, 10, 12, 17, WHITE, nil, 3); rect(c, 5, 25, 5, 20, WHITE, nil, 2); rect(c, 12, 25, 5, 20, WHITE, nil, 2)
+		rect(c, 13, 11, 9, 4, WHITE)
+	end
+end
+function Icons.ability(c)         -- small device icon for the gadget panel
+	local b = rect(c, 4, 2, 14, 22, WHITE, -18, 6)
+	rect(c, 8, 0, 6, 6, WHITE, -18, 2)
+end
+
+-- operator emblems (placeholder art: each a simple original shape)
+local OPS = {
+	Anvil = {"square", Color3.fromRGB(205, 210, 214)}, Wren = {"diamond", Color3.fromRGB(190, 220, 200)},
+	Lattice = {"grid", Color3.fromRGB(235, 235, 235)}, Ember = {"flame", Color3.fromRGB(240, 170, 120)},
+	Halo = {"ring", Color3.fromRGB(240, 244, 236)},
+	Volt = {"bolt", Color3.fromRGB(150, 210, 90)}, Mako = {"fin", Color3.fromRGB(245, 245, 245)},
+	Spur = {"star", Color3.fromRGB(235, 235, 235)}, Talon = {"claw", Color3.fromRGB(230, 230, 230)},
+	Orbit = {"orbit", Color3.fromRGB(225, 232, 240)},
+}
+local function emblem(c, op, dim)
+	local e = OPS[op] or {"square", WHITE}
+	local col = e[2]
+	local s = e[1]
+	if s == "square" then rect(c, 8, 8, 24, 24, col, nil, 4); rect(c, 14, 14, 12, 12, NAVY, nil, 2)
+	elseif s == "diamond" then rect(c, 9, 9, 22, 22, col, 45); rect(c, 15, 15, 10, 10, NAVY, 45)
+	elseif s == "grid" then for i = 0, 2 do for j = 0, 2 do rect(c, 6 + i * 10, 6 + j * 10, 8, 8, col, nil, 1) end end
+	elseif s == "flame" then local a = rect(c, 10, 12, 20, 20, col, 45, 10); rect(c, 16, 6, 8, 14, col, 20, 4)
+	elseif s == "ring" then ring(c, 6, 6, 28, col, 4); local d = rect(c, 15, 15, 10, 10, col); corner(d)
+	elseif s == "bolt" then rect(c, 16, 3, 7, 18, col, 25); rect(c, 12, 17, 16, 5, col); rect(c, 17, 19, 7, 18, col, 25)
+	elseif s == "fin" then rect(c, 4, 22, 32, 8, col, nil, 4); rect(c, 14, 6, 10, 22, col, 25, 3)
+	elseif s == "star" then for r = 0, 135, 45 do rect(c, 18, 4, 4, 32, col, r) end
+	elseif s == "claw" then for i = 0, 2 do rect(c, 9 + i * 8, 6, 5, 26, col, -15, 2) end
+	elseif s == "orbit" then ring(c, 4, 12, 32, col, 3).Size = UDim2.fromOffset(32, 16); local d = rect(c, 14, 14, 12, 12, col); corner(d)
+	end
+	if dim then
+		for _, d in ipairs(c:GetDescendants()) do
+			if d:IsA("Frame") and d.BackgroundColor3 ~= NAVY then d.BackgroundTransparency = math.max(d.BackgroundTransparency, 0.55) end
+			if d:IsA("UIStroke") then d.Transparency = 0.55 end
+		end
+	end
+end
+local function xMark(c, x, y, col)   -- small X under a dead slot (14 px)
+	local a = rect(c, x, y + 6, 16, 3, col or WHITE, 45); local b = rect(c, x, y + 6, 16, 3, col or WHITE, -45)
+	return a, b
+end
+
+-- ============================================================
+-- TOP BAR
+-- ============================================================
+local top = box(root, UDim2.new(0.5, -960, 0, 0), UDim2.fromOffset(1920, 90), WHITE, 1, "TopBar")
+local function clipAt(x, w)
+	local c = box(top, UDim2.fromOffset(x, 0), UDim2.fromOffset(w, 72), WHITE, 1)
+	c.ClipsDescendants = true
+	return c
+end
+-- left cap (team reinforcements), edge "\" from x 370 (top) to 406 (bottom)
+local capL = clipAt(366, 154)
+do
+	local function slab(leftTop, color)
+		-- frame rotated so its left edge runs from (leftTop,0) to (leftTop+36,72) in capL space
+		local ang = math.atan2(36, 72)
+		local f = box(capL, UDim2.fromOffset(0, 0), UDim2.fromOffset(800, 800), color, 0)
+		f.AnchorPoint = Vector2.new(0.5, 0.5); f.Rotation = -math.deg(ang)
+		local mx, my = leftTop + 18, 36
+		f.Position = UDim2.fromOffset(mx + 400 * math.cos(ang), my - 400 * math.sin(ang))
+		return f
+	end
+	slab(4, BLUE_SELF); slab(9, NAVY); slab(116, BLUE)
+end
+local reinfIcon = canvas(capL, UDim2.fromOffset(59, 36), 34, 30); Icons.reinforce(reinfIcon)
+reinfIcon.ZIndex = 5
+local reinfText = text(capL, "10", 40, WHITE, FX, UDim2.fromOffset(84, 6), UDim2.fromOffset(40, 60))
+
+-- blue roster 520..785
+local slotsBlue, slotsOrange = {}, {}
+for i = 1, 5 do
+	local f = box(top, UDim2.fromOffset(520 + (i - 1) * 53, 0), UDim2.fromOffset(53, 72), BLUE_DEAD, 0)
+	local line = box(top, UDim2.fromOffset(520 + (i - 1) * 53, 72), UDim2.fromOffset(53, 5), CYAN, 0)
+	line.Visible = false
+	slotsBlue[i] = {bg = f, line = line}
+end
+-- blue score 785..900
+box(top, UDim2.fromOffset(785, 0), UDim2.fromOffset(115, 72), NAVY, 0)
+local roleIconB = canvas(top, UDim2.fromOffset(822, 37), 30, 36)
+local blueScore = text(top, "0", 54, BLUE_TXT, FX, UDim2.fromOffset(840, 4), UDim2.fromOffset(52, 64))
+-- timer 900..1020
+local timerBg = box(top, UDim2.fromOffset(900, 0), UDim2.fromOffset(120, 72), Color3.fromRGB(28, 20, 16), 0.45)
+local timer = text(top, "0:00", 46, WHITE, FB, UDim2.fromOffset(900, 6), UDim2.fromOffset(120, 60))
+-- orange score 1020..1135
+box(top, UDim2.fromOffset(1020, 0), UDim2.fromOffset(115, 72), BROWN, 0.1)
+local orangeScore = text(top, "0", 54, ORANGE_TXT, FX, UDim2.fromOffset(1024, 4), UDim2.fromOffset(40, 64))
+local roleIconO = canvas(top, UDim2.fromOffset(1101, 37), 40, 40)
+-- orange roster on an orange base, right edge "/" from x 1437 (top) to 1401 (bottom)
+local capR = clipAt(1135, 310)
+do
+	local ang = math.atan2(36, 72)
+	local f = box(capR, UDim2.fromOffset(0, 0), UDim2.fromOffset(800, 800), ORANGE, 0)
+	f.AnchorPoint = Vector2.new(0.5, 0.5); f.Rotation = math.deg(ang)
+	local mx, my = 1437 - 1135 - 18, 36
+	f.Position = UDim2.fromOffset(mx - 400 * math.cos(ang), my - 400 * math.sin(ang))
+end
+for i = 1, 5 do
+	local f = box(top, UDim2.fromOffset(1146 + (i - 1) * 52, 0), UDim2.fromOffset(52, 72), ORANGE_DEAD, 0)
+	slotsOrange[i] = {bg = f}
+end
+local statusText = text(root, "", 18, WHITE, FM, UDim2.new(0.5, -200, 0, 70), UDim2.fromOffset(400, 22))
+
+local function fillSlot(slot, data, team)
+	for _, c in ipairs(slot.bg:GetChildren()) do c:Destroy() end
+	local alive, unknown, isSelf = data.alive, data.unknown, data.self
+	local bg
+	if team == "Blue" then bg = (not alive) and BLUE_DEAD or (isSelf and BLUE_SELF or BLUE)
+	else bg = (not alive) and ORANGE_DEAD or ORANGE end
+	slot.bg.BackgroundColor3 = bg
+	if slot.line then slot.line.Visible = isSelf == true and MS:GetAttribute("Mode") ~= "Training" end
+	local c = canvas(slot.bg, UDim2.fromOffset(26, 28), 40, 40)
+	if unknown then
+		local q = text(c, "?", 32, alive and WHITE or Color3.fromRGB(150, 140, 130), FX, UDim2.fromOffset(0, 0), UDim2.fromOffset(40, 40))
+		if alive then local qb = box(c, UDim2.fromOffset(4, 2), UDim2.fromOffset(32, 36), Color3.fromRGB(120, 66, 28), 0); qb.ZIndex = 0 end
+	else
+		emblem(c, data.op, not alive)
+	end
+	if alive and team == "Blue" then
+		-- alive teammate: short white health marks under the portrait
+		local m = canvas(slot.bg, UDim2.fromOffset(26, 59), 36, 3)
+		rect(m, 0, 0, 24, 3, WHITE); rect(m, 27, 0, 9, 3, WHITE)
+	elseif not alive then
+		local m = canvas(slot.bg, UDim2.fromOffset(26, 60), 16, 16)
+		xMark(m, 0, 0)
+	end
+end
+
+local function rosterData(team, i)
+	local f = MS:FindFirstChild(team)
+	local s = f and f:FindFirstChild("Slot" .. i)
+	if not s then return {alive = false, op = "", unknown = true} end
+	local d = {alive = s:GetAttribute("Alive") == true, op = s:GetAttribute("Operator"), unknown = s:GetAttribute("Unknown") == true,
+		self = s:GetAttribute("Self") == true}
+	if d.self then
+		local h = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+		d.alive = h ~= nil and h.Health > 0
+	end
+	return d
+end
+local function refreshRosters()
+	for i = 1, 5 do fillSlot(slotsBlue[i], rosterData("Blue", i), "Blue"); fillSlot(slotsOrange[i], rosterData("Orange", i), "Orange") end
+end
+local function refreshRoles()
+	for _, c in ipairs(roleIconB:GetChildren()) do c:Destroy() end
+	for _, c in ipairs(roleIconO:GetChildren()) do c:Destroy() end
+	local blueDef = (MS:GetAttribute("BlueRole") or "Defense") == "Defense"
+	if blueDef then
+		Icons.shield(roleIconB, BLUE_TXT); roleIconO.Size = UDim2.fromOffset(40, 40); Icons.swords(roleIconO, ORANGE_TXT)
+	else
+		roleIconB.Size = UDim2.fromOffset(40, 40); Icons.swords(roleIconB, BLUE_TXT); Icons.shield(roleIconO, ORANGE_TXT)
+	end
+end
+local function refreshScores()
+	blueScore.Text = tostring(MS:GetAttribute("BlueScore") or 0)
+	orangeScore.Text = tostring(MS:GetAttribute("OrangeScore") or 0)
+	statusText.Text = MS:GetAttribute("Status") or ""
+	local r = MS:GetAttribute("TeamReinforcements")
+	reinfText.Text = r and tostring(r) or ""
+end
+-- Training (MatchState.Mode = "Training"): no time limit, so the top shows only the timer box with an infinity sign.
+-- Everything else on the top bar is kept for matches and just hidden here.
+local function training() return MS:GetAttribute("Mode") == "Training" end
+local function refreshTimer()
+	if training() then
+		timer.Text = "\u{221E}"; timer.TextSize = 60; timer.Position = UDim2.fromOffset(900, 2)
+		return
+	end
+	timer.TextSize = 46; timer.Position = UDim2.fromOffset(900, 6)
+	local t = math.ceil(MS:GetAttribute("TimeLeft") or 0)
+	timer.Text = string.format("%d:%02d", t // 60, t % 60)
+end
+local function applyMode()
+	local tr = training()
+	for _, c in ipairs(top:GetChildren()) do
+		if c:IsA("GuiObject") then c.Visible = (not tr) or c == timerBg or c == timer end
+	end
+	if not tr then for i = 1, 5 do slotsBlue[i].line.Visible = rosterData("Blue", i).self == true end end
+	statusText.Visible = not tr
+	refreshTimer()
+end
+MS.AttributeChanged:Connect(function(a)
+	if a == "Mode" then applyMode()
+	elseif a == "TimeLeft" then refreshTimer()
+	elseif a == "BlueRole" then refreshRoles()
+	else refreshScores() end
+end)
+for _, d in ipairs(MS:GetDescendants()) do
+	if d:IsA("Configuration") then d.AttributeChanged:Connect(refreshRosters) end
+end
+refreshRoles(); refreshScores(); refreshRosters(); applyMode()
+
+-- ============================================================
+-- BOTTOM LEFT: health + stance
+-- ============================================================
+local healthNum = text(root, "100", 56, WHITE, FB, UDim2.new(0, 56, 1, -118), UDim2.fromOffset(70, 54), Enum.TextXAlignment.Left, Enum.TextYAlignment.Bottom)
+healthNum.AutomaticSize = Enum.AutomaticSize.X
+local healthMax = text(root, "/ 100", 30, Color3.fromRGB(205, 205, 200), FB, UDim2.new(0, 120, 1, -121), UDim2.fromOffset(80, 40), Enum.TextXAlignment.Left, Enum.TextYAlignment.Bottom)
+local barBg = box(root, UDim2.new(0, 58, 1, -62), UDim2.fromOffset(182, 16), Color3.fromRGB(8, 8, 8), 0.45)
+local barFill = box(barBg, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), WHITE, 0)
+local barGhost = box(barBg, UDim2.fromOffset(0, 0), UDim2.fromScale(0, 1), WHITE, 0.35)
+local barCap = box(barBg, UDim2.fromOffset(0, 0), UDim2.fromOffset(3, 16), Color3.fromRGB(8, 8, 8), 0.2)
+local stanceIcon = canvas(root, UDim2.new(0, 280, 1, -60), 22, 46)
+local curStance
+local function setStance(s)
+	s = s or "Stand"
+	if s == curStance then return end
+	curStance = s
+	for _, c in ipairs(stanceIcon:GetChildren()) do c:Destroy() end
+	stanceIcon.Size = s == "Prone" and UDim2.fromOffset(44, 46) or UDim2.fromOffset(22, 46)
+	Icons.stance(stanceIcon, s)
+end
+setStance(plr:GetAttribute("Stance"))
+plr:GetAttributeChangedSignal("Stance"):Connect(function() setStance(plr:GetAttribute("Stance")) end)
+
+local shownHealth, ghost, ghostT = 100, 100, 0
+local function hookHealth(char)
+	local h = char:WaitForChild("Humanoid")
+	local function upd()
+		local hp, mx = math.max(0, math.ceil(h.Health)), h.MaxHealth
+		if hp < shownHealth then ghost = math.max(ghost, shownHealth); ghostT = os.clock() end
+		shownHealth = hp
+		healthNum.Text = tostring(hp)
+		healthMax.Text = "/ " .. math.floor(mx)
+		local k = mx > 0 and hp / mx or 0
+		barFill.Size = UDim2.fromScale(k, 1)
+		barCap.Position = UDim2.new(k, 0, 0, 0); barCap.Visible = k > 0 and k < 1
+		healthNum.TextColor3 = (k <= 0.25) and Color3.fromRGB(255, 92, 72) or WHITE
+		refreshRosters()
+	end
+	ghost = h.Health; shownHealth = h.Health
+	h.HealthChanged:Connect(upd); h:GetPropertyChangedSignal("MaxHealth"):Connect(upd)
+	upd()
+end
+plr.CharacterAdded:Connect(hookHealth)
+if plr.Character then task.spawn(hookHealth, plr.Character) end
+task.spawn(function()
+	while true do
+		-- keep "/ max" right after the number
+		healthMax.Position = UDim2.new(0, 56 + healthNum.TextBounds.X / uiScale.Scale + 6, 1, -121)
+		task.wait(0.2)
+	end
+end)
+
+-- ============================================================
+-- BOTTOM CENTRE: room, compass, counts
+-- ============================================================
+local roomText = text(root, "", 19, WHITE, FM, UDim2.new(0.5, -200, 1, -252), UDim2.fromOffset(400, 22))
+roomText.TextStrokeTransparency = 0.75
+local R = 97
+local comp = box(root, UDim2.new(0.5, -R, 1, -115 - R), UDim2.fromOffset(R * 2, R * 2), WHITE, 1, "Compass")
+-- lower half: dark disc
+local lower = box(comp, UDim2.fromOffset(0, R), UDim2.fromOffset(R * 2, R), WHITE, 1); lower.ClipsDescendants = true
+corner(box(lower, UDim2.fromOffset(0, -R), UDim2.fromOffset(R * 2, R * 2), Color3.fromRGB(4, 4, 4), 0.35))
+corner(box(lower, UDim2.fromOffset(R - 33, -33), UDim2.fromOffset(66, 66), Color3.fromRGB(0, 0, 0), 0.4))
+-- upper half: blue / white / blue bands, dark hole
+local upper = box(comp, UDim2.fromOffset(0, 0), UDim2.fromOffset(R * 2, R), WHITE, 1); upper.ClipsDescendants = true
+local function disc(r, color, tr) return corner(box(upper, UDim2.fromOffset(R - r, R - r), UDim2.fromOffset(r * 2, r * 2), color, tr or 0)) end
+disc(97, Color3.fromRGB(52, 86, 118), 0.08)
+disc(78, Color3.fromRGB(214, 218, 218), 0.05)
+disc(47, Color3.fromRGB(52, 86, 118), 0.08)
+disc(31, Color3.fromRGB(6, 6, 6), 0.1)
+-- fixed facing line (front) and behind line
+box(comp, UDim2.fromOffset(R - 1, -6), UDim2.fromOffset(2, R - 25), WHITE, 0.1).ZIndex = 3
+box(comp, UDim2.fromOffset(R - 1, R + 52), UDim2.fromOffset(2, R - 44), Color3.fromRGB(150, 150, 150), 0.2).ZIndex = 3
+-- horizon edge line
+box(comp, UDim2.fromOffset(-4, R - 1), UDim2.fromOffset(R * 2 + 8, 2), WHITE, 0.1).ZIndex = 3
+-- rotating layer: letters + ticks
+local letters = {}
+for _, d in ipairs({{"N", 0}, {"E", 90}, {"S", 180}, {"W", 270}}) do
+	local holder = box(comp, UDim2.fromOffset(0, 0), UDim2.fromOffset(18, 18), BLUE_SELF, d[1] == "N" and 0 or 1)
+	holder.AnchorPoint = Vector2.new(0.5, 0.5); holder.ZIndex = 4
+	if d[1] == "N" then stroke(holder, WHITE, 1, 0.4) end
+	local t = text(holder, d[1], 17, WHITE, FB, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1))
+	t.ZIndex = 5
+	letters[#letters + 1] = {holder, d[2]}
+end
+local ticks = {}
+for b = 45, 315, 90 do
+	local t = box(comp, UDim2.fromOffset(0, 0), UDim2.fromOffset(2, 8), WHITE, 0.15)
+	t.AnchorPoint = Vector2.new(0.5, 0.5); t.ZIndex = 3
+	ticks[#ticks + 1] = {t, b}
+end
+-- objective markers on the compass
+local function diamond(parent, size, label, fill, z)
+	local d = box(parent, UDim2.fromOffset(0, 0), UDim2.fromOffset(size, size), fill or OBJ, 0)
+	d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45; d.ZIndex = z or 6
+	stroke(d, Color3.fromRGB(20, 20, 0), 1.5, 0.2)
+	local t = text(d, label, size * 0.95, Color3.fromRGB(10, 10, 10), FB, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1))
+	t.Rotation = -45; t.ZIndex = (z or 6) + 1
+	return d
+end
+local compMarkers = {}
+
+-- side counts
+local function countBox(xOff, iconFn, w, h, attr, default)
+	local ic = canvas(root, UDim2.new(0.5, xOff, 1, -100), w, h)
+	iconFn(ic)
+	local b = box(root, UDim2.new(0.5, xOff - 14, 1, -71), UDim2.fromOffset(28, 26), WHITE, 0)
+	corner(b, UDim.new(0, 4))
+	local t = text(b, tostring(default), 20, DARK, FB, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1))
+	local function upd() local v = plr:GetAttribute(attr); t.Text = tostring(v == nil and default or v) end
+	plr:GetAttributeChangedSignal(attr):Connect(upd); upd()
+end
+countBox(-260, Icons.camera, 36, 24, "HUD_Drones", 5)
+countBox(-190, Icons.pin, 24, 32, "HUD_Pings", 4)
+-- right of compass: ability (mouse with count over max) + gadget stack
+local abilityIcon = canvas(root, UDim2.new(0.5, 408, 1, -64), 22, 32)
+local function refreshAbility()
+	for _, c in ipairs(abilityIcon:GetChildren()) do c:Destroy() end
+	local v, mx = plr:GetAttribute("HUD_Ability"), plr:GetAttribute("HUD_AbilityMax")
+	Icons.mouse(abilityIcon, tostring(v == nil and 0 or v), tostring(mx == nil and 4 or mx))
+end
+refreshAbility()
+plr:GetAttributeChangedSignal("HUD_Ability"):Connect(refreshAbility)
+plr:GetAttributeChangedSignal("HUD_AbilityMax"):Connect(refreshAbility)
+local platesIcon = canvas(root, UDim2.new(0.5, 472, 1, -66), 22, 22); Icons.plates(platesIcon)
+local gadgetCount = text(root, "1", 28, WHITE, FB, UDim2.new(0.5, 512, 1, -86), UDim2.fromOffset(30, 40), Enum.TextXAlignment.Left)
+local function refreshGadget() local v = plr:GetAttribute("HUD_Gadget"); gadgetCount.Text = tostring(v == nil and 1 or v) end
+plr:GetAttributeChangedSignal("HUD_Gadget"):Connect(refreshGadget); refreshGadget()
+
+-- world objective markers (diamond with letter + chevron)
+local worldMarkers = {}
+local function addWorldMarker(part)
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "HUDObjectiveMarker"; bb.AlwaysOnTop = true; bb.LightInfluence = 0
+	bb.Size = UDim2.fromOffset(34, 48); bb.Adornee = part; bb.MaxDistance = 1000
+	local d = box(bb, UDim2.fromOffset(17, 16), UDim2.fromOffset(20, 20), WHITE, 1)
+	d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45
+	stroke(d, Color3.fromRGB(176, 186, 52), 2, 0.05)
+	local t = text(bb, part:GetAttribute("Label") or "?", 15, Color3.fromRGB(176, 186, 52), FM, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 24))
+	local chev = canvas(bb, UDim2.fromOffset(17, 40), 16, 8)
+	rect(chev, 1, 0, 9, 2, Color3.fromRGB(150, 150, 150), 30); rect(chev, 6, 0, 9, 2, Color3.fromRGB(150, 150, 150), -30)
+	bb.Parent = gui
+	worldMarkers[part] = bb
+	compMarkers[part] = diamond(comp, 15, part:GetAttribute("Label") or "?")
+end
+local function removeWorldMarker(part)
+	if worldMarkers[part] then worldMarkers[part]:Destroy(); worldMarkers[part] = nil end
+	if compMarkers[part] then compMarkers[part]:Destroy(); compMarkers[part] = nil end
+end
+CS:GetInstanceAddedSignal("HUDObjective"):Connect(addWorldMarker)
+CS:GetInstanceRemovedSignal("HUDObjective"):Connect(removeWorldMarker)
+for _, p in ipairs(CS:GetTagged("HUDObjective")) do addWorldMarker(p) end
+
+local function roomAt(pos)
+	for _, p in ipairs(CS:GetTagged("HUDRoom")) do
+		if p:IsA("BasePart") then
+			local l = p.CFrame:PointToObjectSpace(pos)
+			local s = p.Size / 2
+			if math.abs(l.X) <= s.X and math.abs(l.Y) <= s.Y and math.abs(l.Z) <= s.Z then return p:GetAttribute("RoomName") or p.Name end
+		end
+	end
+	return ""
+end
+
+-- ============================================================
+-- BOTTOM RIGHT: gadget panel, weapon panels
+-- ============================================================
+local gadMouse = canvas(root, UDim2.new(1, -333, 1, -162), 22, 32)
+Icons.mouse(gadMouse)
+local gadPanel = box(root, UDim2.new(1, -308, 1, -182), UDim2.fromOffset(248, 37), Color3.fromRGB(92, 90, 84), 0.3)
+local gadIcon = canvas(gadPanel, UDim2.fromOffset(40, 18), 22, 26); Icons.ability(gadIcon)
+local gadCount = text(gadPanel, "0", 26, WHITE, FB, UDim2.fromOffset(78, 0), UDim2.fromOffset(40, 37), Enum.TextXAlignment.Left)
+local function refreshSpecial()
+	local v = plr:GetAttribute("HUD_Special"); v = v == nil and 0 or v
+	gadCount.Text = tostring(v)
+	local tr = (v == 0) and 0.55 or 0
+	gadCount.TextTransparency = tr
+	for _, d in ipairs(gadIcon:GetChildren()) do d.BackgroundTransparency = tr end
+end
+plr:GetAttributeChangedSignal("HUD_Special"):Connect(refreshSpecial); refreshSpecial()
+
+local wPanel = box(root, UDim2.new(1, -313, 1, -135), UDim2.fromOffset(253, 53), PANEL, 0.02)
+box(wPanel, UDim2.fromOffset(0, 0), UDim2.fromOffset(4, 53), CYAN, 0)
+local wIcon = canvas(wPanel, UDim2.fromOffset(44, 27), 64, 22)
+local magText = text(wPanel, "", 54, Color3.fromRGB(8, 8, 8), FX, UDim2.fromOffset(86, -1), UDim2.fromOffset(80, 56), Enum.TextXAlignment.Left)
+magText.AutomaticSize = Enum.AutomaticSize.X
+local resText = text(wPanel, "", 32, Color3.fromRGB(8, 8, 8), FX, UDim2.fromOffset(150, 10), UDim2.fromOffset(80, 44), Enum.TextXAlignment.Left)
+local modeText = text(wPanel, "", 13, Color3.fromRGB(70, 70, 70), FB, UDim2.fromOffset(170, 4), UDim2.fromOffset(76, 14), Enum.TextXAlignment.Right)
+local sIcon = canvas(root, UDim2.new(1, -272, 1, -60), 64, 22)
+local sMag = text(root, "", 32, WHITE, FX, UDim2.new(1, -228, 1, -80), UDim2.fromOffset(40, 40), Enum.TextXAlignment.Left)
+sMag.AutomaticSize = Enum.AutomaticSize.X
+local sRes = text(root, "", 23, WHITE, FX, UDim2.new(1, -190, 1, -76), UDim2.fromOffset(60, 34), Enum.TextXAlignment.Left)
+
+-- ammo tracking: server truth per gun + live AmmoText for the equipped gun
+local ammo = {}
+for _, id in ipairs(GunCfg.Order) do local g = GunCfg.Guns[id]; ammo[id] = {g.Mag + (g.Chamber and 1 or 0), g.Reserve} end
+local equipped, lastPrimary = nil, nil
+local loadout = {}
+local function isSecondary(id) local g = GunCfg.Guns[id]; return g and g.Class == "Pistol" end
+local function drawGun(c, id, col)
+	for _, d in ipairs(c:GetChildren()) do d:Destroy() end
+	local fn = Icons[id] or Icons.rifle
+	fn(c, col)
+end
+local function scanLoadout()
+	loadout = {}
+	local function scan(container)
+		if not container then return end
+		for _, t in ipairs(container:GetChildren()) do
+			local id = t:IsA("Tool") and t:GetAttribute("GunId")
+			if id and GunCfg.Guns[id] then loadout[id] = true end
+		end
+	end
+	scan(plr:FindFirstChild("Backpack")); scan(plr.Character)
+end
+local function refreshWeapons()
+	local primary, secondary
+	for _, id in ipairs(GunCfg.Order) do
+		if loadout[id] then
+			if isSecondary(id) then secondary = secondary or id
+			elseif not primary or id == lastPrimary then primary = id end
+		end
+	end
+	local main = equipped or primary or secondary
+	local other
+	if main then other = isSecondary(main) and primary or secondary end
+	wPanel.Visible = main ~= nil
+	if main then
+		local txt = (equipped == main) and plr:GetAttribute("AmmoText") or nil
+		local a = ammo[main]
+		if txt == "RELOADING" then
+			magText.Text = tostring(a[1]); resText.Text = tostring(a[2])
+			magText.TextTransparency = 0.6
+		else
+			if txt then
+				local m, r = string.match(txt, "^(%d+)%s*/%s*(%d+)$")
+				if m then a[1], a[2] = tonumber(m), tonumber(r) end
+			end
+			magText.Text = tostring(a[1]); resText.Text = tostring(a[2])
+			magText.TextTransparency = 0
+		end
+		drawGun(wIcon, main, Color3.fromRGB(14, 14, 14))
+		local fm = plr:GetAttribute("FireMode")
+		modeText.Text = (equipped == main and fm and fm ~= "") and string.upper(fm) or ""
+	end
+	sIcon.Visible = other ~= nil; sMag.Visible = other ~= nil; sRes.Visible = other ~= nil
+	if other then
+		drawGun(sIcon, other, WHITE)
+		sMag.Text = tostring(ammo[other][1]); sRes.Text = tostring(ammo[other][2])
+	end
+end
+task.spawn(function()
+	while true do
+		local s = uiScale.Scale
+		resText.Position = UDim2.fromOffset(86 + magText.TextBounds.X / s + 10, 10)
+		sRes.Position = UDim2.new(1, -228 + sMag.TextBounds.X / s + 7, 1, -76)
+		task.wait(0.1)
+	end
+end)
+GunRemotes.State.OnClientEvent:Connect(function(id, mag, reserve)
+	if ammo[id] then ammo[id] = {mag, reserve} end
+	refreshWeapons()
+end)
+plr:GetAttributeChangedSignal("AmmoText"):Connect(refreshWeapons)
+plr:GetAttributeChangedSignal("FireMode"):Connect(refreshWeapons)
+local function hookChar(char)
+	local function onAdd(c)
+		if c:IsA("Tool") and c:GetAttribute("GunId") then
+			equipped = c:GetAttribute("GunId")
+			if not isSecondary(equipped) then lastPrimary = equipped end
+			scanLoadout(); refreshWeapons()
+		end
+	end
+	char.ChildAdded:Connect(onAdd)
+	char.ChildRemoved:Connect(function(c)
+		if c:IsA("Tool") and c:GetAttribute("GunId") == equipped then equipped = nil; task.defer(function() scanLoadout(); refreshWeapons() end) end
+	end)
+	for _, c in ipairs(char:GetChildren()) do onAdd(c) end
+end
+plr.CharacterAdded:Connect(function(char)
+	equipped = nil
+	for _, id in ipairs(GunCfg.Order) do local g = GunCfg.Guns[id]; ammo[id] = {g.Mag + (g.Chamber and 1 or 0), g.Reserve} end
+	hookChar(char)
+	local bp = plr:WaitForChild("Backpack", 5)
+	if bp then bp.ChildAdded:Connect(function() scanLoadout(); refreshWeapons() end) end
+	task.wait(0.2); scanLoadout(); refreshWeapons()
+end)
+if plr.Character then hookChar(plr.Character) end
+local bp0 = plr:WaitForChild("Backpack", 5)
+if bp0 then bp0.ChildAdded:Connect(function() scanLoadout(); refreshWeapons() end) end
+scanLoadout(); refreshWeapons()
+
+-- ============================================================
+-- RIGHT SIDE: kill feed + score popups
+-- ============================================================
+local feed = box(root, UDim2.new(1, -1105, 0, 289), UDim2.fromOffset(1000, 200), WHITE, 1, "KillFeed")
+local feedLayout = Instance.new("UIListLayout"); feedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+feedLayout.SortOrder = Enum.SortOrder.LayoutOrder; feedLayout.Padding = UDim.new(0, 4); feedLayout.Parent = feed
+local feedN = 0
+local function nameBox(parent, name, color, order)
+	local b = box(parent, UDim2.new(), UDim2.fromOffset(0, 23), color, 0)
+	b.AutomaticSize = Enum.AutomaticSize.X; b.LayoutOrder = order
+	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 7); pad.PaddingRight = UDim.new(0, 7); pad.Parent = b
+	local t = text(b, name, 17, WHITE, FM, UDim2.new(), UDim2.fromOffset(0, 23))
+	t.AutomaticSize = Enum.AutomaticSize.X
+	return b
+end
+HUD.KillFeed.OnClientEvent:Connect(function(e)
+	feedN += 1
+	local row = box(feed, UDim2.new(), UDim2.fromOffset(0, 23), WHITE, 1)
+	row.AutomaticSize = Enum.AutomaticSize.X; row.LayoutOrder = -feedN
+	local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.VerticalAlignment = Enum.VerticalAlignment.Center; l.Parent = row
+	local function col(team) return team == "Orange" and FEED_O or FEED_B end
+	if e.killer then nameBox(row, e.killer, col(e.killerTeam), 1) end
+	local mid = box(row, UDim2.new(), UDim2.fromOffset(e.head and 140 or 106, 23), Color3.fromRGB(0, 0, 0), 0.05)
+	mid.LayoutOrder = 2
+	local gi = canvas(mid, UDim2.fromOffset(52, 12), 64, 22); gi.Size = UDim2.fromOffset(64, 22)
+	local sc = Instance.new("UIScale"); sc.Scale = 1.05; sc.Parent = gi
+	drawGun(gi, e.gun or "Ridgeback", WHITE)
+	if e.head then local hs = canvas(mid, UDim2.fromOffset(120, 12), 24, 24); local s2 = Instance.new("UIScale"); s2.Scale = 0.85; s2.Parent = hs; Icons.headshot(hs) end
+	nameBox(row, e.victim or "?", col(e.victimTeam), 3)
+	task.delay(6, function()
+		for _, d in ipairs(row:GetDescendants()) do
+			if d:IsA("Frame") then TweenService:Create(d, TweenInfo.new(0.5), {BackgroundTransparency = 1}):Play()
+			elseif d:IsA("TextLabel") then TweenService:Create(d, TweenInfo.new(0.5), {TextTransparency = 1}):Play() end
+		end
+		task.wait(0.55); row:Destroy()
+	end)
+	local rows = {}
+	for _, r in ipairs(feed:GetChildren()) do if r:IsA("Frame") then table.insert(rows, r) end end
+	if #rows > 5 then table.sort(rows, function(a, b) return a.LayoutOrder > b.LayoutOrder end); rows[1]:Destroy() end
+end)
+
+local pops = box(root, UDim2.new(1, -420, 0, 574), UDim2.fromOffset(310, 220), WHITE, 1, "ScorePopups")
+local popLayout = Instance.new("UIListLayout"); popLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+popLayout.SortOrder = Enum.SortOrder.LayoutOrder; popLayout.Padding = UDim.new(0, 6); popLayout.Parent = pops
+local popN = 0
+HUD.Score.OnClientEvent:Connect(function(points, label)
+	popN += 1
+	local p = box(pops, UDim2.new(), UDim2.fromOffset(310, 48), WHITE, 1)
+	p.LayoutOrder = -popN
+	local bar = box(p, UDim2.new(1, -3, 0, 0), UDim2.fromOffset(3, 48), GOLD, 0)
+	local n = text(p, "+" .. tostring(points), 26, GOLD, FX, UDim2.fromOffset(0, 0), UDim2.new(1, -12, 0, 28), Enum.TextXAlignment.Right)
+	local t = text(p, label or "", 18, Color3.fromRGB(240, 224, 150), FM, UDim2.fromOffset(0, 26), UDim2.new(1, -12, 0, 20), Enum.TextXAlignment.Right)
+	n.TextStrokeTransparency = 0.85; t.TextStrokeTransparency = 0.85
+	task.delay(2.6, function()
+		for _, o in ipairs({n, t}) do TweenService:Create(o, TweenInfo.new(0.4), {TextTransparency = 1, TextStrokeTransparency = 1}):Play() end
+		TweenService:Create(bar, TweenInfo.new(0.4), {BackgroundTransparency = 1}):Play()
+		task.wait(0.45); p:Destroy()
+	end)
+end)
+
+-- ============================================================
+-- per frame: compass + room
+-- ============================================================
+local function heading()
+	local lv = cam.CFrame.LookVector
+	return math.deg(math.atan2(lv.X, -lv.Z))   -- 0 = north (-Z), 90 = east (+X)
+end
+local lastRoomCheck = 0
+RunService.RenderStepped:Connect(function()
+	local hd = heading()
+	for _, e in ipairs(letters) do
+		local rel = math.rad(e[2] - hd)
+		local holder = e[1]
+		holder.Position = UDim2.fromOffset(R + math.sin(rel) * (R + 9), R - math.cos(rel) * (R + 9))
+		holder.Rotation = math.deg(rel)
+		local front = math.cos(rel) > -0.05
+		holder.BackgroundTransparency = (e[2] == 0) and (front and 0 or 0.4) or 1
+		holder:FindFirstChildOfClass("TextLabel").TextTransparency = front and 0 or 0.35
+	end
+	for _, e in ipairs(ticks) do
+		local rel = math.rad(e[2] - hd)
+		e[1].Position = UDim2.fromOffset(R + math.sin(rel) * (R - 9), R - math.cos(rel) * (R - 9))
+		e[1].Rotation = math.deg(rel)
+	end
+	local char = plr.Character
+	local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+	local here = rootPart and rootPart.Position or cam.CFrame.Position
+	for part, d in pairs(compMarkers) do
+		local off = part.Position - here
+		local flat = Vector3.new(off.X, 0, off.Z)
+		local bearing = math.deg(math.atan2(flat.X, -flat.Z))
+		local rel = math.rad(bearing - hd)
+		local r = 40 + math.clamp(flat.Magnitude / 60, 0, 1) * 47
+		d.Position = UDim2.fromOffset(R + math.sin(rel) * r, R - math.cos(rel) * r)
+	end
+	local now = os.clock()
+	if now - lastRoomCheck > 0.2 then
+		lastRoomCheck = now
+		roomText.Text = roomAt(here)
+	end
+	-- health ghost drains after a moment
+	if ghost > shownHealth and now - ghostT > 0.8 then ghost = math.max(shownHealth, ghost - 60 * (1 / 60)) end
+	local h = char and char:FindFirstChildOfClass("Humanoid")
+	local mx = h and h.MaxHealth or 100
+	local k0, k1 = shownHealth / mx, math.max(shownHealth, ghost) / mx
+	barGhost.Position = UDim2.fromScale(k0, 0); barGhost.Size = UDim2.fromScale(math.max(0, k1 - k0), 1)
+end)
+
+-- ============================================================
+-- tidy the older test HUDs (FPControls' MechHUD); nothing is edited in their scripts
+-- ============================================================
+task.spawn(function()
+	local mech = plr.PlayerGui:WaitForChild("MechHUD", 15)
+	if not mech then return end
+	for _, t in ipairs(mech:GetChildren()) do
+		if t:IsA("TextLabel") then
+			if t.TextSize == 24 and t.AnchorPoint == Vector2.new(1, 1) then
+				t.Visible = false                                  -- old ammo text (now in the weapon panel)
+			elseif t.AnchorPoint == Vector2.new(0, 1) then
+				-- controls help: top-left, small
+				t.AnchorPoint = Vector2.new(0, 0); t.Position = UDim2.fromOffset(16, 120); t.TextSize = 12
+				t.TextTransparency = 0.25; t.TextYAlignment = Enum.TextYAlignment.Top; t.TextWrapped = true; t.Size = UDim2.fromOffset(340, 80)
+			elseif t.AnchorPoint == Vector2.new(0.5, 0) then
+				t.Position = UDim2.new(0.5, 0, 0, 104); t.TextSize = 14  -- cursor / lean status, below the top bar
+			end
+		end
+	end
+end)

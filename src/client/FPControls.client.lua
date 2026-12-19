@@ -1,0 +1,265 @@
+-- First person controls for the test range.
+-- Left Alt or M: free / lock the cursor. Q / E: lean (toggle). V: melee.
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local RS = game:GetService("ReplicatedStorage")
+local remotes = RS:WaitForChild("MechRemotes")
+local plr = Players.LocalPlayer
+local cam = workspace.CurrentCamera
+plr.CameraMode = Enum.CameraMode.LockFirstPerson
+
+-- HUD
+local gui = Instance.new("ScreenGui"); gui.Name = "MechHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
+gui.Parent = plr:WaitForChild("PlayerGui")
+local function frame(size, pos, color)
+	local f = Instance.new("Frame"); f.AnchorPoint = Vector2.new(0.5,0.5); f.Size = size; f.Position = pos
+	f.BackgroundColor3 = color or Color3.new(1,1,1); f.BorderSizePixel = 0; f.Parent = gui; return f
+end
+local cross = {}
+for _, d in ipairs({{0,-9,2,8},{0,9,2,8},{-9,0,8,2},{9,0,8,2}}) do
+	table.insert(cross, frame(UDim2.fromOffset(d[3], d[4]), UDim2.new(0.5, d[1], 0.5, d[2])))
+end
+table.insert(cross, frame(UDim2.fromOffset(2,2), UDim2.fromScale(0.5,0.5)))
+local hit = {}
+for _, r in ipairs({45, -45}) do
+	local f = frame(UDim2.fromOffset(16,2), UDim2.fromScale(0.5,0.5), Color3.fromRGB(255,255,255)); f.Rotation = r; f.Visible = false
+	table.insert(hit, f)
+end
+local function text(pos, anchor, align, size)
+	local t = Instance.new("TextLabel"); t.BackgroundTransparency = 1; t.AnchorPoint = anchor; t.Position = pos
+	t.Size = size; t.Font = Enum.Font.GothamMedium; t.TextSize = 16; t.TextColor3 = Color3.fromRGB(240,235,225)
+	t.TextStrokeTransparency = 0.5; t.TextXAlignment = align; t.Parent = gui; return t
+end
+local ammo = text(UDim2.new(1,-24,1,-24), Vector2.new(1,1), Enum.TextXAlignment.Right, UDim2.fromOffset(240,28)); ammo.TextSize = 24; ammo.Text = ""
+local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.Left, UDim2.fromOffset(700,40))
+help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
+help.Text = "LMB fire · R reload · Q/E lean · V melee · Space vault · hold F reinforce/barricade · Charge: click to plant, click again to blow · Left Alt or M: cursor"
+local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignment.Center, UDim2.fromOffset(400,24))
+
+local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
+plr:GetAttributeChangedSignal("AmmoText"):Connect(refreshAmmo)
+
+remotes.Hit.OnClientEvent:Connect(function(head)
+	for _, f in ipairs(hit) do f.Visible = true; f.BackgroundColor3 = head and Color3.fromRGB(255,80,60) or Color3.new(1,1,1) end
+	task.delay(0.12, function() for _, f in ipairs(hit) do f.Visible = false end end)
+end)
+
+-- cursor toggle
+local free = false
+local lean, off, roll = 0, 0, 0
+local function updateStatus()
+	local s = {}
+	if free then table.insert(s, "CURSOR FREE (Alt / M to lock)") end
+	if lean ~= 0 then table.insert(s, lean < 0 and "LEAN LEFT" or "LEAN RIGHT") end
+	status.Text = table.concat(s, "   ")
+	for _, f in ipairs(cross) do f.Visible = not free end
+end
+updateStatus()
+
+UIS.InputBegan:Connect(function(input, gp)
+	local k = input.KeyCode
+	if k == Enum.KeyCode.LeftAlt or (k == Enum.KeyCode.M and not gp) then
+		free = not free; updateStatus(); return
+	end
+	if gp then return end
+	if k == Enum.KeyCode.Q then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
+	elseif k == Enum.KeyCode.E then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
+	elseif k == Enum.KeyCode.V then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
+end)
+
+RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	if free then
+		UIS.MouseBehavior = Enum.MouseBehavior.Default; UIS.MouseIconEnabled = true
+	else
+		UIS.MouseBehavior = Enum.MouseBehavior.LockCenter; UIS.MouseIconEnabled = false
+	end
+	local a = math.min(1, dt * 12)
+	off += (lean * 0.9 - off) * a -- matches where the tilted head ends up
+	roll += (-lean * math.rad(12) - roll) * a
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then hum.CameraOffset = Vector3.new(off, 0, 0) end
+	-- Siege-style lean: the view slides sideways but the screen does NOT roll.
+	-- Only the body (server tilts the waist) and the gun viewmodel tilt.
+	-- GunClient reads _G.MechLeanRoll (radians, right lean negative) and rolls the viewmodel by it.
+	_G.MechLeanRoll = roll
+end)
+
+_G.MechCursorFree = function() return free end
+
+-- no jumping
+local function noJump(char)
+	local h = char:WaitForChild("Humanoid")
+	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+end
+plr.CharacterAdded:Connect(noJump)
+if plr.Character then noJump(plr.Character) end
+
+-- ===== REINFORCE HANDS + "(2 left)" text =====
+local PPS = game:GetService("ProximityPromptService")
+local function leftText(pr)
+	if pr.Name == "ReinforcePrompt" then
+		local n = plr:GetAttribute("ReinforcementsLeft") or 0
+		pr.ActionText = (n < 0) and "Reinforce (unlimited)" or ("Reinforce (" .. n .. " left)")
+	end
+end
+PPS.PromptShown:Connect(leftText)
+plr:GetAttributeChangedSignal("ReinforcementsLeft"):Connect(function()
+	for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("ProximityPrompt") then leftText(d) end end
+end)
+
+local hands
+local function makeHands()
+	local m = Instance.new("Model"); m.Name = "ReinforceHands"
+	local glove = Color3.fromRGB(28,30,32)
+	local sleeve = Color3.fromRGB(52,58,64)
+	local function part(n, size, color)
+		local p = Instance.new("Part"); p.Name = n; p.Size = size; p.Color = color; p.Anchored = true
+		p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+		p.Material = Enum.Material.Fabric; p.Parent = m; return p
+	end
+	local parts = {}
+	for _, side in ipairs({-1, 1}) do
+		table.insert(parts, {part("Sleeve", Vector3.new(0.22,0.22,1.1), sleeve), side, Vector3.new(0,0,0.55)})
+		table.insert(parts, {part("Glove", Vector3.new(0.26,0.1,0.32), glove), side, Vector3.new(0,0,-0.3)})
+	end
+	return m, parts
+end
+local handParts
+local holdT0, holdDur
+PPS.PromptButtonHoldBegan:Connect(function(pr)
+	if pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end
+	if hands then hands:Destroy() end
+	hands, handParts = makeHands(); hands.Parent = cam
+	holdT0, holdDur = os.clock(), pr.HoldDuration
+end)
+local function dropHands()
+	if hands then local h = hands; hands = nil; task.delay(0.25, function() h:Destroy() end) end
+end
+PPS.PromptButtonHoldEnded:Connect(function() dropHands() end)
+PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" then dropHands() end end)
+RunService.RenderStepped:Connect(function()
+	if not hands or not handParts then return end
+	local k = math.clamp((os.clock() - holdT0) / holdDur, 0, 1)
+	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+	-- same timeline as the plate (see Destruction.Pose)
+	-- 0-0.28 hands come up from below; 0.28-0.44 push the plate up the wall;
+	-- 0.44-0.72 work the jack in the middle; 0.72-0.92 right hand swings the lever up
+	local L = Vector3.new(-0.55, -2.2, -1.3):Lerp(Vector3.new(-0.5, -1.5, -1.5), ease(k / 0.28))
+	local R = Vector3.new(0.55, -2.2, -1.3):Lerp(Vector3.new(0.5, -1.5, -1.5), ease(k / 0.28))
+	local up = ease((k - 0.28) / 0.16)
+	L = L:Lerp(Vector3.new(-0.45, -0.55, -1.7), up); R = R:Lerp(Vector3.new(0.45, -0.55, -1.7), up)
+	local mid = ease((k - 0.44) / 0.1)
+	L = L:Lerp(Vector3.new(-0.35, -0.35, -1.75), mid); R = R:Lerp(Vector3.new(0.6, -0.3, -1.75), mid)
+	local lever = ease((k - 0.72) / 0.2)
+	local th = math.rad(20 + 70 * lever)
+	R = R:Lerp(Vector3.new(0.25 + math.cos(th) * 0.9, -0.3 + math.sin(th) * 0.9, -1.75), ease((k - 0.68) / 0.06))
+	local pitch = math.rad(60 - 50 * up)
+	for _, e in ipairs(handParts) do
+		local p, side, off = e[1], e[2], e[3]
+		local pos = side < 0 and L or R
+		p.CFrame = cam.CFrame * CFrame.new(pos) * CFrame.Angles(pitch, side * math.rad(-10), 0) * CFrame.new(off)
+	end
+end)
+-- ===== VAULT =====
+-- Space vaults over a low obstacle / half wall right in front of you (or climbs onto a deep one).
+-- Jumping stays disabled; Space does nothing when there's nothing to vault.
+local CAS = game:GetService("ContextActionService")
+local MIN_H, MAX_H = 0.8, 4.2     -- obstacle top above your feet
+local REACH = 2.6                 -- how close the obstacle has to be
+local BODY_H = 5.2                -- headroom needed above the obstacle
+local vaulting = false
+
+local function rayParams(char)
+	local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude
+	p.FilterDescendantsInstances = {char, cam}; return p
+end
+
+local function findVault(char, root)
+	local params = rayParams(char)
+	local fwd = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+	if fwd.Magnitude < 0.1 then return end
+	fwd = fwd.Unit
+	local down = workspace:Raycast(root.Position, Vector3.new(0, -8, 0), params)
+	if not down then return end
+	local feetY = down.Position.Y
+	local rootOff = root.Position.Y - feetY
+	-- front face at knee height
+	local knee = Vector3.new(root.Position.X, feetY + 0.6, root.Position.Z)
+	local front = workspace:Raycast(knee, fwd * (REACH + 1), params)
+	if not front or front.Instance.CanCollide == false then return end
+	if math.abs(front.Normal.Y) > 0.5 then return end
+	local hitDist = (Vector3.new(front.Position.X, 0, front.Position.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude
+	if hitDist > REACH + 1 then return end
+	-- top of the obstacle
+	local probe = front.Position + fwd * 0.3 + Vector3.new(0, MAX_H + 2, 0)
+	local top = workspace:Raycast(probe, Vector3.new(0, -(MAX_H + 2), 0), params)
+	if not top then return end
+	local h = top.Position.Y - feetY
+	if h < MIN_H or h > MAX_H then return end
+	-- depth: from beyond, cast back toward the player at knee height
+	local farStart = front.Position + fwd * 6 + Vector3.new(0, 0, 0)
+	local back = workspace:Raycast(farStart, -fwd * 6, params)
+	local depth = back and (back.Position - front.Position):Dot(fwd) or 6
+	local topY = top.Position.Y
+	local peakY = topY + 0.35 + rootOff
+	-- headroom over the obstacle
+	local clearStart = Vector3.new(root.Position.X, topY + 0.2, root.Position.Z)
+	local head = workspace:Blockcast(CFrame.new(clearStart + Vector3.new(0, BODY_H/2, 0)), Vector3.new(1.6, BODY_H - 0.2, 1.2), fwd * (hitDist + math.min(depth, 3) + 1.2), params)
+	if head then return end
+	local landXZ, landY
+	if depth > 3 then
+		-- deep: climb onto it
+		landXZ = front.Position + fwd * 1.4
+		landY = topY
+	else
+		landXZ = front.Position + fwd * (depth + 1.3)
+		local g = workspace:Raycast(Vector3.new(landXZ.X, topY + 1, landXZ.Z), Vector3.new(0, -(topY + 10 - feetY), 0), params)
+		if not g then return end
+		landY = g.Position.Y
+		if landY < feetY - 6 then return end
+	end
+	local function at(xz, y) return Vector3.new(xz.X, y, xz.Z) end
+	local A = root.Position
+	local B = at(front.Position - fwd * 0.4, peakY)
+	local C = at(front.Position + fwd * math.min(depth, 1.4) + fwd * 0.2, peakY + 0.15)
+	local Dp = at(landXZ, landY + rootOff)
+	return {A, B, C, Dp}, fwd
+end
+
+local function doVault()
+	if vaulting then return end
+	local char = plr.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return end
+	local pts, fwd = findVault(char, root)
+	if not pts then return end
+	vaulting = true
+	local rot = CFrame.lookAt(Vector3.zero, fwd)
+	hum:ChangeState(Enum.HumanoidStateType.Physics)
+	local segs = {{pts[1], pts[2], 0.2}, {pts[2], pts[3], 0.18}, {pts[3], pts[4], 0.17}}
+	for _, sg in ipairs(segs) do
+		local t0 = os.clock()
+		while true do
+			local a = math.clamp((os.clock() - t0) / sg[3], 0, 1)
+			local e = a * a * (3 - 2 * a)
+			root.CFrame = CFrame.new(sg[1]:Lerp(sg[2], e)) * rot
+			root.AssemblyLinearVelocity = Vector3.zero
+			if a >= 1 then break end
+			RunService.RenderStepped:Wait()
+		end
+	end
+	root.AssemblyLinearVelocity = fwd * 4
+	hum:ChangeState(Enum.HumanoidStateType.Running)
+	vaulting = false
+end
+
+CAS:BindActionAtPriority("MechVault", function(_, state)
+	if state == Enum.UserInputState.Begin then task.spawn(doVault) end
+	return Enum.ContextActionResult.Sink
+end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Space)
+
+plr.CharacterAdded:Connect(function() lean = 0 -- respawn
+	_G.MechLeanRoll = 0; updateStatus() end)

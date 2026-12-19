@@ -21,5 +21,5 @@ Scripts for the Siege-style Roblox game, synced into Roblox Studio with [Rojo](h
 
 ## Daily use
 1. Open Testing map 1 in Studio.
-2. In this folder: `rojo serve`
+2. Double-click `start-rojo.bat` (needs `rojo.exe` in this folder).
 3. In Studio: Plugins > Rojo > Connect.

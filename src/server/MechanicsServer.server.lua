@@ -4,6 +4,28 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local REINFORCEMENTS = 2
 local INFINITE_REINFORCEMENTS = true -- test map: Mark asked for unlimited
+
+-- Reinforcement sound: original soundalike of Mark's reference clip, built from free
+-- Creator Store SFX (ProSoundEffects), timed to the same beats as the 5s hold animation.
+-- t = seconds into the hold; start skips the silent lead-in of each file.
+local REINFORCE_CUES = {
+	{t = 0.15, id = 9116785204, vol = 0.5, pitch = 1.0, start = 0.08}, -- unclip / grab
+	{t = 1.40, id = 9113451892, vol = 0.8, pitch = 0.7, start = 0.10}, -- plate slides up the wall
+	{t = 2.20, id = 9116673944, vol = 0.9, pitch = 0.9, start = 0.0},  -- plate seats, clamps bite
+	{t = 2.50, id = 9118047781, vol = 0.6, pitch = 1.3, start = 0.08}, -- hands crank the jack
+	{t = 3.60, id = 9114854551, vol = 0.7, pitch = 1.0, start = 0.15}, -- lever swings, rod extends
+}
+local REINFORCE_LOCK_CUE = {id = 9116673771, vol = 1.0, pitch = 0.85, start = 0.0} -- locked
+
+local function playCue(parent, c)
+	local s = Instance.new("Sound")
+	s.SoundId = "rbxassetid://" .. c.id
+	s.Volume = c.vol; s.PlaybackSpeed = c.pitch; s.TimePosition = c.start
+	s.RollOffMinDistance = 8; s.RollOffMaxDistance = 90
+	s.Parent = parent
+	s:Play()
+	s.Ended:Connect(function() s:Destroy() end)
+end
 local D = require(script.Parent.Destruction)
 local remotes = RS:WaitForChild("MechRemotes")
 
@@ -36,9 +58,17 @@ local function setupMap(map)
 				local m = D.BuildPlate(w, h)
 				m.Parent = p.Parent
 				D.PlateStart(m, cf, w, h, isHatch)
+				local anchor = Instance.new("Part")
+				anchor.Name = "SoundAnchor"; anchor.Anchored = true; anchor.CanCollide = false; anchor.CanQuery = false
+				anchor.Transparency = 1; anchor.Size = Vector3.new(0.2, 0.2, 0.2); anchor.CFrame = cf; anchor.Parent = m
 				local t0, dur = os.clock(), pr.HoldDuration
+				local cue = 1
 				local conn = RunService.Heartbeat:Connect(function()
-					D.Pose(m, cf, w, h, isHatch, math.clamp((os.clock() - t0) / dur, 0, 1))
+					local el = os.clock() - t0
+					D.Pose(m, cf, w, h, isHatch, math.clamp(el / dur, 0, 1))
+					while REINFORCE_CUES[cue] and el >= REINFORCE_CUES[cue].t do
+						playCue(anchor, REINFORCE_CUES[cue]); cue += 1
+					end
 				end)
 				pend = {plr = plr, m = m, conn = conn, cf = cf, w = w, h = h}
 			end)
@@ -53,6 +83,8 @@ local function setupMap(map)
 				if not pend or pend.plr ~= plr then return end
 				pend.done = true; pend.conn:Disconnect()
 				D.LockPlate(pend.m, pend.cf, p, pend.w, pend.h)
+				local anchor = pend.m:FindFirstChild("SoundAnchor")
+				if anchor then playCue(anchor, REINFORCE_LOCK_CUE) end
 				D.Attach(p, pend.m)
 				if not INFINITE_REINFORCEMENTS then plr:SetAttribute("ReinforcementsLeft", (plr:GetAttribute("ReinforcementsLeft") or 1) - 1) end
 				pr.Enabled = false

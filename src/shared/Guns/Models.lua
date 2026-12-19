@@ -80,6 +80,9 @@ M.Specs = {
 		},
 		Sight = V(0,.69,-.33), Muzzle = V(0,.3,-1.15), LeftHand = V(0,-.04,-.8), Mag = "Mag",
 		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)},
+		-- Blender mesh (tools/blender/smg11.py) imported as ReplicatedStorage.Guns.SMG11Mesh; when it's there
+		-- it replaces every part except the ones in Keep (lens + reticle stay as parts).
+		Mesh = "SMG11Mesh", Keep = {HoloLens = true, Reticle = true},
 	},
 	Warden = {
 		parts = {
@@ -103,7 +106,21 @@ function M.Build(id, anchored)
 	local spec = M.Specs[id]
 	local model = Instance.new("Model"); model.Name = id
 	local list = {}
+	local src = spec.Mesh and script.Parent:FindFirstChild(spec.Mesh)
+	local origin = src and src:FindFirstChild("Origin")
+	if origin then
+		for _, m in ipairs(src:GetDescendants()) do
+			if m:IsA("BasePart") and m ~= origin then
+				local p = m:Clone()
+				p.Anchored = anchored; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
+				p.Massless = true; p.CastShadow = not anchored
+				p.Parent = model
+				table.insert(list, {p, origin.CFrame:ToObjectSpace(m.CFrame)})
+			end
+		end
+	end
 	for _, d in ipairs(spec.parts) do
+		if origin and not (spec.Keep and spec.Keep[d[1]]) then continue end
 		local p = Instance.new("Part")
 		p.Name = d[1]; p.Size = d[2]; p.Color = COL[d[5]]; p.Material = d[6]
 		p.Transparency = d[7] or 0

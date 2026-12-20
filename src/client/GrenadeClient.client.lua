@@ -1,8 +1,9 @@
 -- Grenades + flashbangs (keys from Binds: Grenade = X, Flash = middle mouse).
 -- Hold the key to take it out, release to throw; Aim (right-click) while holding puts it away.
--- Frag: the pin comes out when you press, so it's cooking - it goes off 3.5 s later wherever it is,
--- and the crosshair blinks faster as the fuse runs down (GunClient reads the CookStart attribute).
--- Flashbang: same throw, but the fuse only starts when it leaves your hand (no cooking).
+-- Both go off 2 s after first touching a surface, or 3 s after the throw if they never do (Grenade.lua).
+-- (With Grenade.FRAG_COOK on, the old cookable frag returns: fuse from the pin pull, blinking crosshair.)
+-- Nearby warning: an arrow round the crosshair points at any live grenade/flashbang within 5 m, with a
+-- small icon of which one it is; a frag within 2 m turns it red.
 -- While held, a solid flat white line (beams, no glow) runs from the grenade in your hand along the
 -- flight path with its bounces, and a throw crosshair (dot, ring, 4 arcs) replaces the gun crosshair;
 -- for a cooking frag the throw crosshair blinks red, faster as the fuse runs down.
@@ -19,7 +20,7 @@ local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 
 local FUSE = G.FUSE
-local KINDS = {Frag = {bind = "Grenade", attr = "HUD_Gadget", cook = true}, Flash = {bind = "Flash", attr = "HUD_Special", cook = false}}
+local KINDS = {Frag = {bind = "Grenade", attr = "HUD_Gadget", cook = G.FRAG_COOK}, Flash = {bind = "Flash", attr = "HUD_Special", cook = false}}
 
 local holding, kind, t0, stowed, throwT
 local pulsePhase = 0
@@ -198,7 +199,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local up = ease(held / 0.3)
 		L = Vector3.new(-0.55, -2.0, -1.2):Lerp(Vector3.new(-0.45, -0.75, -1.6), up)  -- left hand points at the target
 		R = Vector3.new(0.6, -2.0, -1.0):Lerp(Vector3.new(0.55, -0.45, -1.05), up)  -- right hand cocked back
-		local pts = simulate(KINDS[kind].cook and (FUSE - held) or (G.FLASH_AIR + G.FLASH_IMPACT))
+		local pts = simulate(KINDS[kind].cook and (FUSE - held) or (G.AIR_FUSE + G.IMPACT_FUSE))
 		-- start the drawn line at the grenade in your hand and blend into the true path over ~8 studs
 		local handOff = (cam.CFrame * CFrame.new(R + Vector3.new(0.2, -0.05, -0.55))).Position - pts[1]
 		local dist = 0
@@ -258,4 +259,103 @@ remotes:WaitForChild("FlashBang").OnClientEvent:Connect(function(pos)
 	if k < 0.05 then return end
 	white.BackgroundTransparency = 1 - math.min(1, k * 1.6)
 	TweenService:Create(white, TweenInfo.new(0.8 + 3.5 * k, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {BackgroundTransparency = 1}):Play()
+end)
+
+-- ===== nearby grenade / flashbang warning =====
+-- An arrow on a ring round the crosshair points toward each live projectile (tagged LiveProjectile by the
+-- server) within G.WARN_RANGE, with a small icon of the device inside a dark disc. A frag within
+-- G.WARN_DANGER turns red. Arrows fade in/out and are removed once the projectile is gone or far away.
+local CollectionService = game:GetService("CollectionService")
+local warnGui = Instance.new("ScreenGui"); warnGui.Name = "ProjectileWarning"; warnGui.IgnoreGuiInset = true
+warnGui.ResetOnSpawn = false; warnGui.DisplayOrder = 6; warnGui.Parent = plr:WaitForChild("PlayerGui")
+local WHITE, RED, DARKBG = Color3.fromRGB(240, 240, 236), Color3.fromRGB(235, 50, 40), Color3.fromRGB(14, 15, 16)
+local RING_R = 120 -- px from screen centre (scaled with screen height below)
+local function fr(parent, size, pos, col, round)
+	local f = Instance.new("Frame"); f.AnchorPoint = Vector2.new(0.5, 0.5); f.Size = size; f.Position = pos
+	f.BackgroundColor3 = col; f.BorderSizePixel = 0; f.Parent = parent
+	if round then local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(round, 0); c.Parent = f end
+	return f
+end
+local function makeIcon(parent, kind)
+	-- tiny device silhouettes drawn with frames (24 x 24 box)
+	local tint = {}
+	local function add(f) table.insert(tint, f); return f end
+	if kind == "Flash" then
+		add(fr(parent, UDim2.fromOffset(9, 15), UDim2.fromOffset(12, 13.5), WHITE, 0.25))       -- can
+		local band = fr(parent, UDim2.fromOffset(9, 3), UDim2.fromOffset(12, 13.5), DARKBG)  -- band
+		band.BackgroundTransparency = 0.3
+		add(fr(parent, UDim2.fromOffset(5, 3), UDim2.fromOffset(12, 4.5), WHITE))               -- fuse
+		add(fr(parent, UDim2.fromOffset(2, 9), UDim2.fromOffset(17.5, 10), WHITE))              -- spoon
+	else
+		add(fr(parent, UDim2.fromOffset(14, 14), UDim2.fromOffset(12, 14), WHITE, 0.5))         -- round body
+		add(fr(parent, UDim2.fromOffset(6, 4), UDim2.fromOffset(12, 6), WHITE))                 -- fuse
+		add(fr(parent, UDim2.fromOffset(2, 8), UDim2.fromOffset(16.5, 9), WHITE))               -- spoon
+	end
+	return tint
+end
+local warnings = {} -- model -> {root, arrow, tint, kind, a}
+local function newWarning(kind)
+	local root = Instance.new("Frame"); root.AnchorPoint = Vector2.new(0.5, 0.5); root.BackgroundTransparency = 1
+	root.Size = UDim2.fromOffset(34, 34); root.Parent = warnGui
+	local scale = Instance.new("UIScale"); scale.Parent = root
+	local canvas = Instance.new("CanvasGroup"); canvas.BackgroundTransparency = 1; canvas.Size = UDim2.fromScale(1, 1); canvas.Parent = root
+	local disc = fr(canvas, UDim2.fromOffset(30, 30), UDim2.fromScale(0.5, 0.5), DARKBG, 0.5); disc.BackgroundTransparency = 0.25
+	local stroke = Instance.new("UIStroke"); stroke.Thickness = 2; stroke.Color = WHITE; stroke.Parent = disc
+	local iconBox = Instance.new("Frame"); iconBox.BackgroundTransparency = 1; iconBox.AnchorPoint = Vector2.new(0.5, 0.5)
+	iconBox.Size = UDim2.fromOffset(24, 24); iconBox.Position = UDim2.fromScale(0.5, 0.5); iconBox.Parent = disc
+	local tint = makeIcon(iconBox, kind)
+	-- arrow: a triangle glyph just outside the disc, rotated to point away from the screen centre
+	local arrow = Instance.new("TextLabel"); arrow.BackgroundTransparency = 1; arrow.AnchorPoint = Vector2.new(0.5, 0.5)
+	arrow.Size = UDim2.fromOffset(20, 16); arrow.Text = "\u{25B2}"; arrow.Font = Enum.Font.GothamBold; arrow.TextSize = 18
+	arrow.TextColor3 = WHITE; arrow.TextStrokeTransparency = 0.4; arrow.Parent = warnGui
+	return {root = root, canvas = canvas, arrow = arrow, stroke = stroke, tint = tint, kind = kind, a = 0, scale = scale}
+end
+local function dropWarning(m)
+	local w = warnings[m]; if not w then return end
+	warnings[m] = nil; w.root:Destroy(); w.arrow:Destroy()
+end
+RunService.RenderStepped:Connect(function(dt)
+	local char = plr.Character
+	local me = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head"))
+	local seen = {}
+	if me then
+		for _, m in ipairs(CollectionService:GetTagged("LiveProjectile")) do
+			local body = m:IsA("Model") and m.PrimaryPart
+			local kind = m:GetAttribute("Projectile")
+			if body and kind and m:IsDescendantOf(workspace) then
+				local d = (body.Position - me.Position).Magnitude
+				if d <= G.WARN_RANGE then
+					seen[m] = d
+					if not warnings[m] then warnings[m] = newWarning(kind) end
+				end
+			end
+		end
+	end
+	local vp = cam.ViewportSize
+	local s = math.max(0.7, vp.Y / 1080)
+	local cx, cy = vp.X / 2, vp.Y / 2
+	for m, w in pairs(warnings) do
+		local d = seen[m]
+		w.a = math.clamp(w.a + (d and dt or -dt) * 8, 0, 1)
+		if not d and w.a <= 0 then dropWarning(m)
+		else
+			local body = m.PrimaryPart
+			if body then
+				-- direction on screen: flattened into the camera's horizontal plane, so "ahead" is up
+				local rel = cam.CFrame:PointToObjectSpace(body.Position)
+				local ang = math.atan2(rel.X, -rel.Z) -- 0 = straight ahead
+				local r = RING_R * s
+				local px, py = cx + math.sin(ang) * r, cy - math.cos(ang) * r
+				w.root.Position = UDim2.fromOffset(px, py); w.scale.Scale = s
+				w.arrow.Position = UDim2.fromOffset(px + math.sin(ang) * 25 * s, py - math.cos(ang) * 25 * s)
+				w.arrow.Rotation = math.deg(ang); w.arrow.TextSize = 18 * s; w.arrow.Size = UDim2.fromOffset(20 * s, 16 * s)
+				local danger = w.kind == "Frag" and d and d <= G.WARN_DANGER
+				local col = danger and RED or WHITE
+				w.stroke.Color = col; w.arrow.TextColor3 = col
+				for _, f in ipairs(w.tint) do f.BackgroundColor3 = col end
+			end
+			w.canvas.GroupTransparency = 1 - w.a
+			w.arrow.TextTransparency = 1 - w.a; w.arrow.TextStrokeTransparency = 1 - 0.6 * w.a
+		end
+	end
 end)

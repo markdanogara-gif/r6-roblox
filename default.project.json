@@ -30,6 +30,7 @@
         "FPControls": { "$path": "src/client/FPControls.client.lua" },
         "GunClient": { "$path": "src/client/GunClient.client.lua" },
         "GameHUD": { "$path": "src/client/GameHUD.client.lua" },
+        "Minimap": { "$path": "src/client/Minimap.client.lua" },
         "Settings": { "$path": "src/client/Settings.client.lua" },
         "GrenadeClient": { "$path": "src/client/GrenadeClient.client.lua" },
         "Loadout": { "$path": "src/client/Loadout.client.lua" },

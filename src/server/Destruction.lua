@@ -1,5 +1,5 @@
 -- Destruction rules for the mechanics test range.
--- SoftPanel / SoftFloor: wooden panels built from narrow vertical planks (slight colour variation, wood grain).
+-- SoftPanel: plaster walls (two plaster skins, lath, studs, hollow; see "soft panels"). SoftFloor: wooden planks.
 -- Damage cuts real holes: each plank is split around the hit, with a little random length per plank so
 -- edges come out ragged, plus torn flaps bent away from the shot. Bullets wear an area (D.SOFT) into a small hole,
 -- melee a ~1 stud punch hole, charges a big hole. Broken wood throws thin splinters, not blocks.
@@ -103,157 +103,420 @@ local function breakWhole(part, push)
 	part:Destroy()
 end
 
--- thin wood splinters instead of blocks
+-- ===== flying + falling debris =====
+-- Splinters, lath bits and plaster chunks fly off, then land and stay on the floor for a while.
+-- Non-colliding (a colliding part can't opt out of raycasts and would soak up bullets), so each piece
+-- raycasts for the floor once and is anchored there when it gets down to it.
+local RunService = game:GetService("RunService")
+local falling = {}
+local floorParams = RaycastParams.new()
+floorParams.FilterType = Enum.RaycastFilterType.Exclude
+local DEBRIS_STAY = 6
+floorParams.RespectCanCollide = true
+local builtFolders = {} -- every built wall's layers: debris must not land on the wall it came out of
+local function landLater(b, life)
+	local res = workspace:Raycast(b.Position, Vector3.new(0, -40, 0), floorParams)
+	if res then
+		table.insert(falling, {part = b, y = res.Position.Y, t = os.clock()})
+		Debris:AddItem(b, DEBRIS_STAY + math.random() * 2)
+	else
+		Debris:AddItem(b, life)
+	end
+end
+RunService.Heartbeat:Connect(function()
+	for i = #falling, 1, -1 do
+		local f = falling[i]
+		local b = f.part
+		if not b.Parent then
+			table.remove(falling, i)
+		elseif b.Position.Y <= f.y + 0.05 and os.clock() - f.t > 0.05 then
+			b.Anchored = true
+			b.AssemblyLinearVelocity = Vector3.zero
+			-- lie flat on the floor: thinnest side up, random spin
+			local sz = b.Size
+			local flat, h = CFrame.identity, sz.Y
+			if sz.Z <= sz.X and sz.Z <= sz.Y then flat, h = CFrame.Angles(math.pi/2, 0, 0), sz.Z
+			elseif sz.X <= sz.Y then flat, h = CFrame.Angles(0, 0, math.pi/2), sz.X end
+			b.CFrame = CFrame.new(b.Position.X, f.y + h / 2, b.Position.Z) * CFrame.Angles(0, math.random() * 6.28, 0) * flat
+			table.remove(falling, i)
+		elseif os.clock() - f.t > 4 then
+			table.remove(falling, i)
+		end
+	end
+end)
+
+local function flyPart(size, cf, color, mat, push, spin, speed, lift)
+	local b = Instance.new("Part")
+	b.Size = size; b.CFrame = cf
+	b.Color = color; b.Material = mat
+	b.CanCollide = false; b.CanQuery = false; b.CanTouch = false; b.Massless = true; b.CastShadow = false
+	b.TopSurface = Enum.SurfaceType.Smooth; b.BottomSurface = Enum.SurfaceType.Smooth
+	b.Parent = workspace
+	b.AssemblyLinearVelocity = (push or Vector3.zero) * (speed * (0.5 + math.random()))
+		+ Vector3.new((math.random()-0.5)*4, lift * (0.5 + math.random()), (math.random()-0.5)*4)
+	b.AssemblyAngularVelocity = Vector3.new(math.random()-0.5, math.random()-0.5, math.random()-0.5) * spin
+	return b
+end
+
+-- thin wood splinters
 local function splinters(cf, color, n, push)
 	for i = 1, n do
-		local b = Instance.new("Part")
-		b.Size = Vector3.new(0.06 + math.random()*0.06, 0.06, 0.25 + math.random()*0.5)
-		b.CFrame = cf * CFrame.new((math.random()-0.5)*0.3, (math.random()-0.5)*0.3, 0)
-			* CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28)
-		b.Color = color:Lerp(Color3.fromRGB(230,205,160), math.random()*0.5); b.Material = Enum.Material.Wood
-		-- non-colliding: CanQuery only switches off when CanCollide is off, and colliding splinters soaked up bullets
-		b.CanCollide = false; b.CanQuery = false; b.CanTouch = false; b.Massless = true; b.CastShadow = false
-		b.Parent = workspace
-		b.AssemblyLinearVelocity = (push or Vector3.zero) * (6 + math.random()*10) + Vector3.new((math.random()-0.5)*4, 3 + math.random()*4, (math.random()-0.5)*4)
-		b.AssemblyAngularVelocity = Vector3.new(math.random()-0.5, math.random()-0.5, math.random()-0.5) * 20
-		Debris:AddItem(b, 1 + math.random() * 0.6)
+		local b = flyPart(Vector3.new(0.03 + math.random()*0.05, 0.03 + math.random()*0.03, 0.15 + math.random()*0.45),
+			cf * CFrame.new((math.random()-0.5)*0.3, (math.random()-0.5)*0.3, 0) * CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28),
+			color:Lerp(Color3.fromRGB(230,205,160), math.random()*0.5), Enum.Material.Wood, push, 20, 10, 4)
+		landLater(b, 1 + math.random() * 0.6)
 	end
 end
 
--- ===== plank panels =====
-local AX = {X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis}
+-- plaster chunks: small irregular flakes, chalky white inside
+local function chunks(cf, color, n, push)
+	for i = 1, n do
+		local s = 0.04 + math.random() * 0.12
+		local b = flyPart(Vector3.new(s * (0.8 + math.random()), s * (0.5 + math.random() * 0.6), 0.02 + math.random() * 0.06),
+			cf * CFrame.new((math.random()-0.5)*0.3, (math.random()-0.5)*0.3, 0) * CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28),
+			color:Lerp(Color3.fromRGB(238,234,224), math.random() * 0.6), Enum.Material.Plaster, push, 14, 7, 3)
+		landLater(b, 1.2)
+	end
+end
 
-local function makeSeg(data, col, a, b)
-	local len = b - a
+-- ===== soft panels =====
+-- Walls (SoftPanel) are built like the reference: two plaster skins with a hollow between them,
+-- horizontal wooden lath strips behind each skin, and vertical studs in the hollow.
+--   t (thickness axis):  skin | lath | hollow + studs | lath | skin
+-- Every layer is a set of strips ("columns") split into segments; damage cuts segments out of the strips.
+-- Skin strips are 0.1 wide, so bullet holes come out small and round-ish.
+-- Floors (SoftFloor) stay single-layer wooden planks.
+-- Panels are only built on their first hit; until then the panel itself shows as plaster.
+local AX = {X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis}
+D.WALL = {
+	Plaster = Color3.fromRGB(204,196,176), PlasterInside = Color3.fromRGB(176,168,150),
+	Lath = Color3.fromRGB(150,82,58), Stud = Color3.fromRGB(186,150,104),
+	SkinCol = 0.1,           -- skin strip width (hole resolution)
+	LathH = 0.28, LathGap = 0.09, -- lath strip height and gap between strips
+	StudW = 0.28, StudPitch = 1.6,
+	BulletSkinHole = 0.07,   -- radius of the hole each bullet leaves in each skin
+	MaxMarks = 1500,         -- chip / crack decals kept per panel (oldest go first)
+}
+
+local function layerSpecs(data)
+	local W = D.WALL
+	local T = data.thick
+	if data.floor then
+		return {{kind = "plank", run = "v", t0 = -T/2, t1 = T/2, w = PLANK, mat = data.mat, color = data.baseColor, vary = true}}
+	end
+	-- proportions for the 0.6 stud wall: skin 0.1, lath 0.06, hollow 0.28 (scaled for other thicknesses)
+	local k = T / 0.6
+	local skin, lath = 0.1 * k, 0.06 * k
+	local h = T/2
+	return {
+		{kind = "skin", side = 1, run = "v", t0 = h - skin, t1 = h, w = W.SkinCol, mat = Enum.Material.Plaster, color = data.baseColor},
+		{kind = "lath", side = 1, run = "u", t0 = h - skin - lath, t1 = h - skin, w = W.LathH, gap = W.LathGap, mat = Enum.Material.Wood, color = W.Lath, vary = true},
+		{kind = "stud", run = "v", t0 = -h + skin + lath, t1 = h - skin - lath, w = W.StudW, pitch = W.StudPitch, mat = Enum.Material.Wood, color = W.Stud},
+		{kind = "lath", side = -1, run = "u", t0 = -h + skin, t1 = -h + skin + lath, w = W.LathH, gap = W.LathGap, mat = Enum.Material.Wood, color = W.Lath, vary = true},
+		{kind = "skin", side = -1, run = "v", t0 = -h, t1 = -h + skin, w = W.SkinCol, mat = Enum.Material.Plaster, color = data.baseColor},
+	}
+end
+
+-- run axis (segments go along it) / cross axis of a layer, in panel-local space
+local function axes(data, L)
+	if L.run == "v" then return data.vA, data.uA, data.SV, data.SU end
+	return data.uA, data.vA, data.SU, data.SV
+end
+
+local function makeSeg(data, L, col, a, b)
+	local runA, crossA = axes(data, L)
 	local s = Instance.new("Part")
-	s.Name = "Plank"; s.Anchored = true
-	-- part X runs along the plank so the wood grain follows its length
-	s.Size = Vector3.new(len, col.w - 0.002, data.thick)
-	s.CFrame = data.cf * CFrame.fromMatrix(data.uA * col.u + data.vA * (a + b) / 2, data.vA, data.uA)
-	s.Color = col.color; s.Material = data.mat
+	s.Name = L.kind == "plank" and "Plank" or ("Wall" .. L.kind)
+	s.Anchored = true
+	-- part X runs along the strip so the wood grain follows its length
+	s.Size = Vector3.new(b - a, col.w, L.t1 - L.t0)
+	s.CFrame = data.cf * CFrame.fromMatrix(crossA * col.c + runA * (a + b) / 2 + data.tA * ((L.t0 + L.t1) / 2), runA, crossA)
+	s.Color = col.color; s.Material = L.mat
 	s.TopSurface = Enum.SurfaceType.Smooth; s.BottomSurface = Enum.SurfaceType.Smooth
+	if L.kind ~= "skin" then s.CastShadow = true end
 	s:SetAttribute("Plank", true)
 	s.Parent = data.folder
-	plankOf[s] = {data = data, col = col}
+	plankOf[s] = {data = data, layer = L, col = col}
 	return {a = a, b = b, part = s}
 end
 
--- Swap a soft panel for planks. The panel itself is hidden but kept (it carries the reinforce prompt).
+-- Register a soft panel: it keeps its own part (and reinforce prompt) and looks like plaster until hit.
 function D.Prepare(part)
 	if panels[part] then return panels[part] end
-	if part:GetAttribute("SoftPanel") then part.Material = Enum.Material.Wood; part.Color = WOOD end
+	local floor = part:GetAttribute("SoftFloor") and not part:GetAttribute("SoftPanel")
+	if part:GetAttribute("SoftPanel") then
+		part.Material = Enum.Material.Plaster
+		part.Color = part:GetAttribute("PlasterColor") or D.WALL.Plaster
+	elseif floor then
+		part.Material = Enum.Material.Wood; part.Color = WOOD
+	end
 	local s = part.Size
 	local dims = {X = s.X, Y = s.Y, Z = s.Z}
 	local thin = "X"
 	for _, k in ipairs({"Y","Z"}) do if dims[k] < dims[thin] then thin = k end end
 	local others = {}
 	for _, k in ipairs({"X","Y","Z"}) do if k ~= thin then table.insert(others, k) end end
-	-- planks run along the most vertical axis (walls), or the longer one (floors)
+	-- v = the most vertical axis (walls), or the longer one (floors)
 	local cf = part.CFrame
 	local function up(k) return math.abs(cf:VectorToWorldSpace(AX[k]).Y) end
 	local vk, uk = others[1], others[2]
 	if up(others[2]) > up(others[1]) + 0.1 or (math.abs(up(others[1]) - up(others[2])) <= 0.1 and dims[others[2]] > dims[others[1]]) then
 		vk, uk = others[2], others[1]
 	end
-	local folder = Instance.new("Folder"); folder.Name = part.Name .. "_Planks"
-	local data = {panel = part, folder = folder, cf = cf, uA = AX[uk], vA = AX[vk], tA = AX[thin],
-		SU = dims[uk], SV = dims[vk], thick = dims[thin], mat = part.Material, cols = {}, removed = 0}
-	local n = math.max(1, math.round(data.SU / PLANK))
-	local w = data.SU / n
-	local h, sat, v = part.Color:ToHSV()
-	local rng = Random.new(math.floor(cf.Position.X * 7 + cf.Position.Z * 13))
-	for i = 1, n do
-		local col = {u = -data.SU/2 + w * (i - 0.5), w = w,
-			color = Color3.fromHSV(h, math.clamp(sat * rng:NextNumber(0.95, 1.05), 0, 1), math.clamp(v * rng:NextNumber(0.95, 1.03), 0, 1))}
-		col.segs = {makeSeg(data, col, -data.SV/2, data.SV/2)}
-		data.cols[i] = col
-	end
-	data.total = data.SU * data.SV
-	folder.Parent = part.Parent
-	part:SetAttribute("OrigTransparency", part.Transparency)
-	part.Transparency = 1; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false
-	part:SetAttribute("Fractured", true); part:SetAttribute("Integrity", 1)
+	local data = {panel = part, cf = cf, uA = AX[uk], vA = AX[vk], tA = AX[thin], floor = floor,
+		SU = dims[uk], SV = dims[vk], thick = dims[thin], mat = part.Material, baseColor = part.Color,
+		removed = 0, marks = {}, built = false}
+	data.total = data.SU * data.SV * (floor and 1 or 2)
+	part:SetAttribute("Integrity", 1)
 	panels[part] = data
-	part.AncestryChanged:Connect(function() if not part.Parent then folder:Destroy(); panels[part] = nil end end)
+	part.AncestryChanged:Connect(function()
+		if not part.Parent then if data.folder then data.folder:Destroy() end; panels[part] = nil end
+	end)
 	return data
 end
 D.fracture = D.Prepare -- old name
 
--- cut [r0, r1] (along the plank) out of one plank column
-local function cut(data, col, r0, r1, push)
+-- Swap the panel for its layers (first hit).
+local function build(data)
+	if data.built then return data end
+	local part = data.panel
+	data.built = true
+	data.folder = Instance.new("Folder"); data.folder.Name = part.Name .. "_Planks"
+	data.decor = Instance.new("Folder"); data.decor.Name = "Marks"; data.decor.Parent = data.folder
+	data.layers = layerSpecs(data)
+	local h, sat, v = data.baseColor:ToHSV()
+	local rng = Random.new(math.floor(data.cf.Position.X * 7 + data.cf.Position.Z * 13))
+	for _, L in ipairs(data.layers) do
+		local _, _, runLen, crossLen = axes(data, L)
+		L.cols = {}
+		local function addCol(c, w, color)
+			local col = {c = c, w = w, color = color}
+			col.segs = {makeSeg(data, L, col, -runLen/2, runLen/2)}
+			table.insert(L.cols, col)
+		end
+		local function tint(base)
+			if not L.vary then return base end
+			local bh, bs, bv = base:ToHSV()
+			return Color3.fromHSV(bh, math.clamp(bs * rng:NextNumber(0.92, 1.08), 0, 1), math.clamp(bv * rng:NextNumber(0.9, 1.05), 0, 1))
+		end
+		if L.pitch then -- studs: one every pitch, plus one at each end
+			local n = math.max(1, math.floor(crossLen / L.pitch))
+			for i = 0, n do
+				local c = math.clamp(-crossLen/2 + i * crossLen / n, -crossLen/2 + L.w/2, crossLen/2 - L.w/2)
+				addCol(c, L.w, tint(L.color))
+			end
+		elseif L.gap then -- lath: strips with gaps between them
+			local pitch = L.w + L.gap
+			local n = math.max(1, math.floor((crossLen + L.gap) / pitch))
+			local start = -(n * pitch - L.gap) / 2
+			for i = 1, n do addCol(start + (i - 1) * pitch + L.w / 2, L.w, tint(L.color)) end
+		else -- solid: skins / floor planks fill the panel
+			local n = math.max(1, math.round(crossLen / L.w))
+			local w = crossLen / n
+			for i = 1, n do
+				local color = L.kind == "plank"
+					and Color3.fromHSV(h, math.clamp(sat * rng:NextNumber(0.95, 1.05), 0, 1), math.clamp(v * rng:NextNumber(0.95, 1.03), 0, 1))
+					or L.color
+				addCol(-crossLen/2 + w * (i - 0.5), w, color)
+			end
+		end
+	end
+	data.folder.Parent = part.Parent
+	builtFolders[data.folder] = true
+	local list = {}
+	for f in pairs(builtFolders) do if f.Parent then table.insert(list, f) else builtFolders[f] = nil end end
+	floorParams.FilterDescendantsInstances = list
+	part:SetAttribute("OrigTransparency", part.Transparency)
+	part.Transparency = 1; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false
+	part:SetAttribute("Fractured", true)
+	return data
+end
+function D.Build(part) local d = D.Prepare(part); return build(d) end
+
+local function setIntegrity(data)
+	data.panel:SetAttribute("Integrity", math.clamp(1 - data.removed / data.total, 0, 1))
+end
+
+local function debrisFor(data, L, cf, color, n, push)
+	if L.kind == "skin" then chunks(cf, color, n, push) else splinters(cf, color, n, push) end
+end
+
+-- cut [r0, r1] (along the strip) out of one strip
+local function cut(data, L, col, r0, r1, push, nDebris)
 	local keep = {}
+	local runA, crossA = axes(data, L)
 	for _, seg in ipairs(col.segs) do
 		if seg.b <= r0 or seg.a >= r1 or not seg.part.Parent then
 			if seg.part.Parent then table.insert(keep, seg) end
 		else
 			local lo, hi = math.max(seg.a, r0), math.min(seg.b, r1)
-			data.removed += (hi - lo) * col.w
-			splinters(data.cf * CFrame.new(data.uA * col.u + data.vA * (lo + hi) / 2), col.color, math.clamp(math.ceil((hi - lo) * 3), 1, 4), push)
+			if L.kind == "skin" or L.kind == "plank" then data.removed += (hi - lo) * col.w end
+			local n = nDebris or math.clamp(math.ceil((hi - lo) * 3), 1, 4)
+			if n > 0 then
+				debrisFor(data, L, data.cf * CFrame.new(crossA * col.c + runA * (lo + hi) / 2 + data.tA * ((L.t0 + L.t1) / 2)), col.color, n, push)
+			end
 			seg.part:Destroy()
-			if r0 - seg.a > 0.06 then table.insert(keep, makeSeg(data, col, seg.a, r0)) end
-			if seg.b - r1 > 0.06 then table.insert(keep, makeSeg(data, col, r1, seg.b)) end
+			if r0 - seg.a > 0.03 then table.insert(keep, makeSeg(data, L, col, seg.a, r0)) end
+			if seg.b - r1 > 0.03 then table.insert(keep, makeSeg(data, L, col, r1, seg.b)) end
 		end
 	end
 	col.segs = keep
 end
 
-local function segAt(col, v)
-	for _, seg in ipairs(col.segs) do if v >= seg.a and v <= seg.b and seg.part.Parent then return seg end end
+local function segAt(col, x)
+	for _, seg in ipairs(col.segs) do if x >= seg.a and x <= seg.b and seg.part.Parent then return seg end end
 end
 
--- torn flap of wood left hanging on the hole's edge, bent away from the shot
-local function flap(data, col, v, side, push)
-	local seg = segAt(col, v); if not seg then return end
+-- torn end of a wooden strip left on the hole's edge, bent away from the shot
+local function flap(data, L, col, x, side, push)
+	local seg = segAt(col, x); if not seg then return end
+	local runA, crossA = axes(data, L)
 	local dirT = ((push or Vector3.zero):Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
-	local len = 0.2 + math.random() * 0.3
+	local len = 0.15 + math.random() * 0.35
 	local f = Instance.new("Part")
 	f.Name = "Flap"; f.Anchored = true; f.CanCollide = false; f.CanQuery = false; f.CanTouch = false; f.CastShadow = false
-	f.Size = data.uA * (col.w * (0.6 + math.random() * 0.5)) + data.vA * len + data.tA * 0.05
-	local axisU = data.uA
-	local bend = math.rad(25 + math.random() * 40) * dirT * side
-	f.CFrame = data.cf * CFrame.new(data.uA * col.u + data.vA * v + data.tA * (data.thick / 2 * dirT))
-		* CFrame.fromAxisAngle(axisU, -bend) * CFrame.new(data.vA * (-side * len / 2))
-	f.Color = col.color:Lerp(Color3.fromRGB(235,220,190), 0.45); f.Material = Enum.Material.Wood
+	f.Size = Vector3.new(len, col.w * (0.5 + math.random() * 0.5), math.max(0.03, (L.t1 - L.t0) * 0.6))
+	local bend = math.rad(25 + math.random() * 45) * dirT * side
+	local tMid = (L.t0 + L.t1) / 2
+	f.CFrame = data.cf * CFrame.new(crossA * col.c + runA * x + data.tA * tMid)
+		* CFrame.fromAxisAngle(crossA, -bend) * CFrame.fromMatrix(runA * (side * len / 2), runA, crossA)
+	f.Color = col.color:Lerp(Color3.fromRGB(235,215,180), 0.35); f.Material = Enum.Material.Wood
 	f.Parent = seg.part
 end
 
--- punch a ragged hole of radius r around world position pos
-local function hole(data, pos, r, push)
-	local lp = data.cf:PointToObjectSpace(pos)
-	local dt = math.abs(lp:Dot(data.tA))
-	if dt >= r then return end
-	r = math.sqrt(r * r - dt * dt)
-	local cu, cv = lp:Dot(data.uA), lp:Dot(data.vA)
-	for _, col in ipairs(data.cols) do
-		local du = math.max(0, math.abs(col.u - cu) - col.w / 2)
-		if du < r then
-			local half = math.sqrt(r * r - du * du) * (0.7 + math.random() * 0.6)
-			local r0, r1 = cv - half, cv + half
-			cut(data, col, r0, r1, push)
-			if math.random() < 0.45 then flap(data, col, r1 + 0.02, 1, push) end
-			if math.random() < 0.45 then flap(data, col, r0 - 0.02, -1, push) end
-		end
+local function dropMarks(data, u, v, r)
+	for i = #data.marks, 1, -1 do
+		local m = data.marks[i]
+		if (m.u - u)^2 + (m.v - v)^2 <= r * r then m.part:Destroy(); table.remove(data.marks, i) end
 	end
-	data.panel:SetAttribute("Integrity", math.clamp(1 - data.removed / data.total, 0, 1))
 end
 
--- Bullets on soft walls: a dark bullet mark each hit; enough hits close together wear a small hole.
-local function softBullet(data, seg, pos, push)
-	local S = D.SOFT
+-- kinds: set of layer kinds to cut (default skins + lath + planks). sphere: hole radius shrinks away from pos
+-- in the thickness direction (blasts); otherwise the hole goes straight through (melee / bullets).
+local CUT_SOFT = {skin = true, lath = true, plank = true}
+local function hole(data, pos, r, push, kinds, sphere)
+	build(data)
+	kinds = kinds or CUT_SOFT
+	local lp = data.cf:PointToObjectSpace(pos)
+	local cu, cv, ct = lp:Dot(data.uA), lp:Dot(data.vA), lp:Dot(data.tA)
+	for _, L in ipairs(data.layers) do
+		if kinds[L.kind] then
+			local rr = r
+			if sphere then
+				local dt = math.abs(ct - (L.t0 + L.t1) / 2)
+				rr = dt < r and math.sqrt(r * r - dt * dt) or 0
+			end
+			-- exit side spalls a bit wider than the entry side
+			if L.side and push then
+				local dirT = push:Dot(data.cf:VectorToWorldSpace(data.tA))
+				if dirT * L.side > 0 then rr *= 1.15 end
+			end
+			if rr > 0 then
+				local x0, c0 = cv, cu
+				if L.run == "u" then x0, c0 = cu, cv end
+				for _, col in ipairs(L.cols) do
+					local dc = math.max(0, math.abs(col.c - c0) - col.w / 2)
+					if dc < rr then
+						local half = math.sqrt(rr * rr - dc * dc) * (0.7 + math.random() * 0.6)
+						local r0, r1 = x0 - half, x0 + half
+						cut(data, L, col, r0, r1, push)
+						if L.kind ~= "skin" then
+							if math.random() < 0.5 then flap(data, L, col, r1 + 0.02, 1, push) end
+							if math.random() < 0.5 then flap(data, L, col, r0 - 0.02, -1, push) end
+						end
+					end
+				end
+			end
+		end
+	end
+	dropMarks(data, cu, cv, r + 0.08)
+	setIntegrity(data)
+end
+
+-- chipped plaster ring + hairline cracks around a bullet hole on one face (side = +1 / -1 along tA)
+local function holeDecor(data, u, v, r, side, big)
+	local W = D.WALL
+	local T = data.thick / 2 + 0.004
+	local function put(size, du, dv, ang, color)
+		local p = Instance.new("Part")
+		p.Name = "Chip"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+		p.Size = size; p.Color = color; p.Material = Enum.Material.Plaster
+		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
+		local at = data.uA * (u + du) + data.vA * (v + dv) + data.tA * (side * T)
+		local roll = math.cos(ang) * data.uA + math.sin(ang) * data.vA
+		p.CFrame = data.cf * CFrame.fromMatrix(at, roll, data.tA:Cross(roll))
+		p.Parent = data.decor
+		table.insert(data.marks, {part = p, u = u + du, v = v + dv})
+	end
+	-- chipped ring: flakes of bare, chalkier plaster just outside the hole edge, plus a dark scorch rim
+	local n = big and 7 or 5
+	for i = 1, n do
+		local a = (i / n) * math.pi * 2 + math.random() * 0.6
+		local d = r + 0.02 + math.random() * (big and 0.12 or 0.06)
+		local s = (big and 0.07 or 0.045) + math.random() * 0.05
+		put(Vector3.new(s * (1 + math.random()), s, 0.012), math.cos(a) * d, math.sin(a) * d, a + math.random(),
+			W.Plaster:Lerp(Color3.fromRGB(240,236,228), 0.4 + math.random() * 0.4))
+	end
+	for i = 1, 3 do
+		local a = i * math.pi * 2 / 3 + math.random()
+		put(Vector3.new(0.05, 0.025, 0.013), math.cos(a) * (r + 0.005), math.sin(a) * (r + 0.005), a + math.pi/2, Color3.fromRGB(60,52,44))
+	end
+	-- hairline cracks running out from the hole
+	for i = 1, math.random(2, big and 4 or 3) do
+		local a = math.random() * math.pi * 2
+		local len = 0.12 + math.random() * (big and 0.45 or 0.3)
+		local d = r + len / 2
+		put(Vector3.new(len, 0.012, 0.011), math.cos(a) * d, math.sin(a) * d, a, Color3.fromRGB(110,100,86))
+	end
+	while #data.marks > W.MaxMarks do
+		local m = table.remove(data.marks, 1); m.part:Destroy()
+	end
+end
+
+-- Bullets on soft walls: each one leaves a small hole in the plaster on both sides (entry + wider exit)
+-- with a chipped ring and cracks; the lath behind only goes once enough hits wear one spot (D.SOFT).
+local function softBullet(data, pos, push)
+	local S, W = D.SOFT, D.WALL
+	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
 	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
 	local tW = data.cf:VectorToWorldSpace(data.tA)
-	local face = ((push or Vector3.zero):Dot(tW) >= 0) and -1 or 1 -- the side the shot came from
+	local dirT = ((push or Vector3.zero):Dot(tW) >= 0) and 1 or -1 -- direction the bullet travels along tA
 	local fx = sfx(pos, D.SOFT_HIT_OPTIONS[D.SoftHit] or D.SOFT_HIT_OPTIONS[0])
-	dust(fx, data.cols[1] and data.cols[1].color or D.WOOD, 3, 0.25, 4)
-	splinters(CFrame.new(pos), data.cols[1] and data.cols[1].color or D.WOOD, 1, -push)
-	if seg and seg.Parent then
+	local color = data.floor and data.baseColor or W.Plaster
+	dust(fx, color, 5, 0.3, 4)
+	local exitPos = data.cf:PointToWorldSpace(data.uA * u + data.vA * v + data.tA * (dirT * data.thick / 2))
+	dust(sfx(exitPos), color, 4, 0.3, 5)
+	if data.floor then
+		splinters(CFrame.new(pos), color, 2, -push)
+		splinters(CFrame.new(exitPos), color, 2, push)
 		local mk = Instance.new("Part")
 		mk.Name = "BulletMark"; mk.Anchored = true; mk.CanCollide = false; mk.CanQuery = false; mk.CanTouch = false; mk.CastShadow = false
 		mk.Size = Vector3.new(0.09, 0.09, 0.02); mk.Color = Color3.fromRGB(35,26,18); mk.Material = Enum.Material.SmoothPlastic
-		local onFace = data.uA * u + data.vA * v + data.tA * face * (data.thick / 2 + 0.01)
-		mk.CFrame = CFrame.lookAt(data.cf:PointToWorldSpace(onFace), data.cf:PointToWorldSpace(onFace + data.tA * face))
-		mk.Parent = seg
+		local onFace = data.uA * u + data.vA * v + data.tA * -dirT * (data.thick / 2 + 0.01)
+		mk.CFrame = CFrame.lookAt(data.cf:PointToWorldSpace(onFace), data.cf:PointToWorldSpace(onFace - data.tA * dirT))
+		mk.Parent = data.decor
+		table.insert(data.marks, {part = mk, u = u, v = v})
+	else
+		local r = W.BulletSkinHole * (0.85 + math.random() * 0.3)
+		for _, L in ipairs(data.layers) do
+			if L.kind == "skin" then
+				local rr = (L.side == dirT) and r * 1.3 or r -- exit side spalls wider
+				for _, col in ipairs(L.cols) do
+					local dc = math.max(0, math.abs(col.c - u) - col.w / 2)
+					if dc < rr then
+						local half = math.sqrt(rr * rr - dc * dc) * (0.75 + math.random() * 0.5)
+						cut(data, L, col, v - half, v + half, L.side == dirT and push or -push, 1)
+					end
+				end
+			end
+		end
+		dropMarks(data, u, v, r * 1.3)
+		holeDecor(data, u, v, r, -dirT, false)
+		holeDecor(data, u, v, r * 1.3, dirT, true)
+		-- a couple of lath splinters out of the exit hole
+		splinters(CFrame.new(exitPos), W.Lath, 2, push)
+		setIntegrity(data)
 	end
 	data.wear = data.wear or {}
 	local best
@@ -269,13 +532,13 @@ local function softBullet(data, seg, pos, push)
 	end
 end
 
--- Reinforcing a damaged panel patches it: planks go, the original panel comes back solid.
+-- Reinforcing a damaged panel patches it: the layers go, the original panel comes back solid.
 function D.Repair(part)
 	local data = panels[part]
 	if not data then return end
 	panels[part] = nil
-	data.folder:Destroy()
-	part.Transparency = part:GetAttribute("OrigTransparency") or 0
+	if data.folder then data.folder:Destroy() end
+	if data.built then part.Transparency = part:GetAttribute("OrigTransparency") or 0 end
 	part.CanCollide = true; part.CanQuery = true; part.CanTouch = true
 	part:SetAttribute("Fractured", nil); part:SetAttribute("Integrity", nil)
 end
@@ -316,24 +579,25 @@ function D.Damage(part, pos, kind, dir)
 		else D.spark(pos) end
 		return false
 	end
+	local data
 	local info = plankOf[part]
-	if not info and isSoft(part) then
-		D.Prepare(part)
-		local seg
-		for _, c in ipairs(panels[part].folder:GetChildren()) do
-			if c:IsA("BasePart") and (not seg or (c.Position - pos).Magnitude < (seg.Position - pos).Magnitude) then seg = c end
-		end
-		info = seg and plankOf[seg]
-		part = seg
-	end
-	if info then
-		local data = info.data
+	if info then data = info.data
+	elseif isSoft(part) then data = build(D.Prepare(part)) end
+	if data then
 		if isProtected(data.panel) then D.spark(pos); return false end
 		if kind == "melee" then
-			dust(sfx(pos, "WallPunch"), D.WOOD, 10, 0.5, 6)
+			local fx = sfx(pos, "WallPunch")
+			dust(fx, data.floor and D.WOOD or D.WALL.Plaster, 18, 0.5, 6)
 			hole(data, pos, MELEE_HOLE, push)
+			if not data.floor then
+				local lp = data.cf:PointToObjectSpace(pos)
+				local dirT = (push:Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
+				holeDecor(data, lp:Dot(data.uA), lp:Dot(data.vA), MELEE_HOLE * 1.05, -dirT, true)
+				holeDecor(data, lp:Dot(data.uA), lp:Dot(data.vA), MELEE_HOLE * 1.2, dirT, true)
+				chunks(CFrame.new(pos), D.WALL.Plaster, 8, push)
+			end
 		else
-			softBullet(data, part, pos, push)
+			softBullet(data, pos, push)
 		end
 		return true
 	end
@@ -355,7 +619,13 @@ function D.Blast(pos, radius, opts)
 		end
 	end
 	for data in pairs(hit) do
-		if not isProtected(data.panel) then hole(data, pos, radius, (data.cf.Position - pos).Unit) end
+		if not isProtected(data.panel) then
+			local push = (data.cf.Position - pos).Unit
+			-- skins + lath go in the full radius; the studs only close to the charge
+			hole(data, pos, radius, push, CUT_SOFT, true)
+			hole(data, pos, radius * 0.55, push, {stud = true}, true)
+			if not data.floor then dust(sfx(pos), D.WALL.Plaster, 30, 1, 10); chunks(CFrame.new(pos), D.WALL.Plaster, 14, push) end
+		end
 	end
 	-- people
 	local seen = {}

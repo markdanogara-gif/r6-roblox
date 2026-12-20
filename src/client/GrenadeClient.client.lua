@@ -277,6 +277,14 @@ local hearing = Instance.new("SoundGroup"); hearing.Name = "Hearing"; hearing.Vo
 local muffle = Instance.new("EqualizerSoundEffect"); muffle.LowGain, muffle.MidGain, muffle.HighGain = 0, 0, 0
 muffle.Parent = hearing
 -- (the explosions themselves stay out of it, so a flashbang's own bang isn't muffled by its deafening)
+-- preload the explosion clips so the first one doesn't start late while it downloads
+task.spawn(function()
+	local list = {}
+	for _, id in ipairs({G.FRAG_SOUND, G.FLASH_SOUND}) do
+		if id ~= 0 then local snd = Instance.new("Sound"); snd.SoundId = "rbxassetid://" .. id; table.insert(list, snd) end
+	end
+	pcall(function() game:GetService("ContentProvider"):PreloadAsync(list) end)
+end)
 local LOUD = {["rbxassetid://" .. G.FLASH_SOUND] = true, ["rbxassetid://" .. G.FRAG_SOUND] = true}
 local function adopt(d) if d:IsA("Sound") and not d.SoundGroup and not LOUD[d.SoundId] then d.SoundGroup = hearing end end
 for _, root in ipairs({workspace, SoundService, plr:WaitForChild("PlayerGui")}) do

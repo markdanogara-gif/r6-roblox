@@ -23,14 +23,18 @@ local function playCue(parent, c)
 	local s = Instance.new("Sound")
 	s.SoundId = "rbxassetid://" .. c.id
 	s.Volume = c.vol; s.PlaybackSpeed = c.pitch; s.TimePosition = c.start
-	s.RollOffMinDistance = 8; s.RollOffMaxDistance = 90
+	s.RollOffMinDistance = c.rollMin or 8; s.RollOffMaxDistance = c.rollMax or 90
 	s.Parent = parent
 	s:Play()
 	s.Ended:Connect(function() s:Destroy() end)
 end
-local function playId(parent, id, vol)
-	if id and id ~= 0 then playCue(parent, {id = id, vol = vol, pitch = 1, start = 0}) end
+local function playId(parent, id, vol, rollMin, rollMax)
+	if id and id ~= 0 then playCue(parent, {id = id, vol = vol, pitch = 1, start = 0, rollMin = rollMin, rollMax = rollMax}) end
 end
+-- Grenade/flashbang explosions: full volume out to ~6 m, audible across the map (the default 8-90 stud
+-- falloff made them thin at range), and the anchor lives long enough for the whole clip (it used to be
+-- destroyed after 5 s, cutting the 6 s tails off).
+local BLAST_ROLL_MIN, BLAST_ROLL_MAX, BLAST_LIFE = 20, 400, 12
 local D = require(script.Parent.Destruction)
 local remotes = RS:WaitForChild("MechRemotes")
 
@@ -444,8 +448,8 @@ local function explode(pos, thrower)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
-	game:GetService("Debris"):AddItem(a, 5)
-	playId(a, Grenade.FRAG_SOUND, Grenade.FRAG_VOLUME)
+	game:GetService("Debris"):AddItem(a, BLAST_LIFE)
+	playId(a, Grenade.FRAG_SOUND, Grenade.FRAG_VOLUME, BLAST_ROLL_MIN, BLAST_ROLL_MAX)
 	-- damage: full within FRAG_FULL m, quadratic falloff to 0 at FRAG_MAX m, unless solid cover is in the way
 	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
 	local chars = {}
@@ -480,8 +484,8 @@ local function flash(pos)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
-	game:GetService("Debris"):AddItem(a, 5)
-	playId(a, Grenade.FLASH_SOUND, Grenade.FLASH_VOLUME)
+	game:GetService("Debris"):AddItem(a, BLAST_LIFE)
+	playId(a, Grenade.FLASH_SOUND, Grenade.FLASH_VOLUME, BLAST_ROLL_MIN, BLAST_ROLL_MAX)
 	flashRemote:FireAllClients(pos)
 end
 local function handPos(char)
@@ -548,11 +552,15 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 			lastClank = t
 		end
 		local c = clank
-		if not c or c.id == 0 then return end
+		if not c then return end
+		local pool = {}
+		for _, v in ipairs(c.ids or {}) do if v ~= 0 then table.insert(pool, v) end end
+		local id = #pool > 0 and pool[math.random(#pool)] or c.id
+		if id == 0 then return end
 		local k = rolling and math.clamp(speed / 12, 0.12, 0.3) or math.clamp(speed / 30, 0.25, 1)
 		local body = m.PrimaryPart
 		if not body then return end
-		playCue(body, {id = c.id, vol = c.vol * k, pitch = c.pitch * (0.94 + math.random() * 0.12) * (rolling and 1.12 or 1), start = 0})
+		playCue(body, {id = id, vol = c.vol * k, pitch = c.pitch, start = 0}) -- played exactly as the file sounds
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude

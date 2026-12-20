@@ -552,11 +552,15 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 			lastClank = t
 		end
 		local c = clank
-		if not c or c.id == 0 then return end
+		if not c then return end
+		local pool = {}
+		for _, v in ipairs(c.ids or {}) do if v ~= 0 then table.insert(pool, v) end end
+		local id = #pool > 0 and pool[math.random(#pool)] or c.id
+		if id == 0 then return end
 		local k = rolling and math.clamp(speed / 12, 0.12, 0.3) or math.clamp(speed / 30, 0.25, 1)
 		local body = m.PrimaryPart
 		if not body then return end
-		playCue(body, {id = c.id, vol = c.vol * k, pitch = c.pitch, start = 0}) -- played exactly as the file sounds
+		playCue(body, {id = id, vol = c.vol * k, pitch = c.pitch, start = 0}) -- played exactly as the file sounds
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude

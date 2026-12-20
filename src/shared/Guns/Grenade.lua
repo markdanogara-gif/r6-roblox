@@ -155,7 +155,10 @@ G.FLASH_SOUND, G.FLASH_VOLUME = 101724816726500, 1.0         -- flashbang bang: 
 G.TINNITUS_SOUND, G.TINNITUS_VOLUME = 0, 0.5   -- ringing heard by a player deafened by a flashbang (played locally)
 G.CLANK = {                                     -- bounce / roll clanks, one per device
 	Frag = {id = 101306755702376, vol = 0.8, pitch = 1},   -- audio/grenade-clank.ogg
-	Flash = {id = 127112454278361, vol = 0.8, pitch = 1},  -- audio/flashbang-clank.ogg
+	Flash = {id = 127112454278361, vol = 0.8, pitch = 1,  -- audio/flashbang-clank.ogg until ids below are set
+		-- Mark's pick (Dec 20): the 4 pieces of his Flashbang.wav in audio/clanks/flash-*.ogg; one is chosen at
+		-- random per bounce. Put their uploaded ids here (A, B, C, D); any non-zero ones replace id above.
+		ids = {0, 0, 0, 0}},
 }
 
 -- ===== FRAG DAMAGE (Mark, Dec 20). Siege scale: 1 m = 3.25 studs. =====

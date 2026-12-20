@@ -85,8 +85,19 @@ S.CUES = {
 	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true},
 }
 
--- Uploaded ids, in the same order as each cue's files. Filled in once Mark has imported audio/cues.
+-- Uploaded ids (Mark imported audio/cues Dec 20; each checked by name with GetProductInfo). Variants may be a subset of files.
 S.IDS = {
+	FragEquip = {104905198314698}, FragThrow = {117040995559862}, FragImpact = {81580232018657},
+	FragBounce = {101739777625190, 120445031638248, 92556603893040}, FragRoll = {120314069757192},
+	FragExplode = {125152248226078},
+	FlashEquip = {100746223856628}, FlashThrow = {92790130135371}, FlashImpact = {116680105100332},
+	FlashBounce = {114635677930807, 92157395557550}, FlashRoll = {92157395557550}, FlashBang = {72861469229007},
+	BreachEquip = {100640732604676}, BreachUnfold = {78221844873695}, BreachPress = {81604939900257},
+	BreachStick = {84721635015280}, BreachClick = {94132381437254}, BreachBlast = {128580210727523},
+	WallPunch = {88367694561647, 72015519820107, 112764747709601, 85566733678451},
+	WallBullet = {119892884465101, 129983745203417, 127323666889982, 76519719897843, 131286461665915,
+		135232841942131, 133029742630054},
+	-- flash-bounce-2 and the claymore / smoke / hard breach / drone files: not found in Mark's uploads yet
 }
 
 local function idsOf(name)

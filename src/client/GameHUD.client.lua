@@ -551,7 +551,7 @@ local function addWorldMarker(part)
 	local t = text(bb, part:GetAttribute("Label") or "?", 15, Color3.fromRGB(176, 186, 52), FM, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 24))
 	local chev = canvas(bb, UDim2.fromOffset(17, 40), 16, 8)
 	rect(chev, 1, 0, 9, 2, Color3.fromRGB(150, 150, 150), 30); rect(chev, 6, 0, 9, 2, Color3.fromRGB(150, 150, 150), -30)
-	bb.Parent = gui
+	bb.ResetOnSpawn = false; bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
 	worldMarkers[part] = bb
 	compMarkers[part] = diamond(comp, 15, part:GetAttribute("Label") or "?")
 end
@@ -845,7 +845,7 @@ PPS.PromptShown:Connect(function(pr)
 	if pr.Style ~= Enum.ProximityPromptStyle.Custom or promptUI[pr] then return end
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "PromptMark"; bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.ResetOnSpawn = false
-	bb.Size = UDim2.fromOffset(150, 30); bb.Adornee = pr.Parent; bb.Parent = gui
+	bb.Size = UDim2.fromOffset(150, 30); bb.Adornee = pr.Parent; bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
 	local key = box(bb, UDim2.fromOffset(0, 2), UDim2.fromOffset(26, 26), WHITE, 0.05); corner(key, UDim.new(0, 5))
 	local kt = text(key, Binds.label("Interact"), 15, DARK, FB, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1))
 	local fill = box(key, UDim2.fromOffset(0, 24), UDim2.fromOffset(0, 2), GOLD, 0) -- hold progress along the key's base
@@ -877,7 +877,7 @@ task.spawn(function()
 		a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2); a.Position = pos; a.Parent = workspace.CurrentCamera
 		local bb = Instance.new("BillboardGui")
 		bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.Size = UDim2.fromOffset(34, 46); bb.Adornee = a
-		bb.SizeOffset = Vector2.new(0, 0.5); bb.Parent = gui
+		bb.SizeOffset = Vector2.new(0, 0.5); bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
 		local d = box(bb, UDim2.fromOffset(17, 15), UDim2.fromOffset(22, 22), OBJ, 0)
 		d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45; stroke(d, Color3.fromRGB(30, 30, 0), 1.5, 0.2)
 		local t = text(bb, tostring(slot or 1), 17, DARK, FX, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 22)); t.ZIndex = 3

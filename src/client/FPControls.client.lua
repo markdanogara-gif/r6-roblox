@@ -310,51 +310,74 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 -- ===== VAULT =====
--- Space vaults over a low obstacle / half wall right in front of you (or climbs onto a deep one).
+-- Space vaults over anything in front of you whose top is MIN_H..MAX_H above your feet: low cover, half walls,
+-- window sills (through the window), or climbs onto a deep ledge. It only needs CLEAR_MIN studs of space above
+-- the top, so low openings like windows work: the body goes through low and the path dips to fit.
+-- Window glass in the way is smashed (server checks + breaks it via MechRemotes.VaultBreak). Barricades block.
 -- Jumping stays disabled; Space does nothing when there's nothing to vault.
 local CAS = game:GetService("ContextActionService")
 local MIN_H, MAX_H = 0.8, 4.2     -- obstacle top above your feet
 local REACH = 2.6                 -- how close the obstacle has to be
-local BODY_H = 5.2                -- headroom needed above the obstacle
+local CLEAR_MIN = 2.8             -- free space needed above the top (a window opening is 3.2)
 local vaulting = false
 
-local function rayParams(char)
+local function rayParams(char, extra)
 	local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude
-	p.FilterDescendantsInstances = {char, cam}; return p
+	local list = {char, cam}
+	for _, e in ipairs(extra or {}) do table.insert(list, e) end
+	p.FilterDescendantsInstances = list; return p
 end
 
 local function findVault(char, root)
-	local params = rayParams(char)
 	local fwd = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 	if fwd.Magnitude < 0.1 then return end
 	fwd = fwd.Unit
+	-- glass nearby is ignored by every test (it gets smashed on the way through)
+	local glass = {}
+	for _, g in ipairs(workspace:GetPartBoundsInRadius(root.Position, REACH + 6)) do
+		if g:GetAttribute("Glass") then table.insert(glass, g) end
+	end
+	local params = rayParams(char, glass)
 	local down = workspace:Raycast(root.Position, Vector3.new(0, -8, 0), params)
 	if not down then return end
 	local feetY = down.Position.Y
 	local rootOff = root.Position.Y - feetY
-	-- front face at knee height
-	local knee = Vector3.new(root.Position.X, feetY + 0.6, root.Position.Z)
-	local front = workspace:Raycast(knee, fwd * (REACH + 1), params)
-	if not front or front.Instance.CanCollide == false then return end
-	if math.abs(front.Normal.Y) > 0.5 then return end
-	local hitDist = (Vector3.new(front.Position.X, 0, front.Position.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude
+	-- front face: knee height, then waist height (low lips / overhangs)
+	local front
+	for _, hgt in ipairs({0.6, 1.2, 0.35}) do
+		local r = workspace:Raycast(Vector3.new(root.Position.X, feetY + hgt, root.Position.Z), fwd * (REACH + 1), params)
+		if r and r.Instance.CanCollide and math.abs(r.Normal.Y) <= 0.5 then front = r; break end
+	end
+	if not front then return end
+	local flatRoot = Vector3.new(root.Position.X, 0, root.Position.Z)
+	local hitDist = (Vector3.new(front.Position.X, 0, front.Position.Z) - flatRoot).Magnitude
 	if hitDist > REACH + 1 then return end
-	-- top of the obstacle
-	local probe = front.Position + fwd * 0.3 + Vector3.new(0, MAX_H + 2, 0)
-	local top = workspace:Raycast(probe, Vector3.new(0, -(MAX_H + 2), 0), params)
+	-- too tall: something solid right at the face just above the max height
+	local over = workspace:Raycast(Vector3.new(root.Position.X, feetY + MAX_H + 0.25, root.Position.Z), fwd * (hitDist + 0.5), params)
+	if over then return end
+	-- top of the obstacle, from just above the max height
+	local probe = front.Position + fwd * 0.3
+	local top = workspace:Raycast(Vector3.new(probe.X, feetY + MAX_H + 0.2, probe.Z), Vector3.new(0, -(MAX_H + 0.2), 0), params)
 	if not top then return end
 	local h = top.Position.Y - feetY
 	if h < MIN_H or h > MAX_H then return end
-	-- depth: from beyond, cast back toward the player at knee height
-	local farStart = front.Position + fwd * 6 + Vector3.new(0, 0, 0)
-	local back = workspace:Raycast(farStart, -fwd * 6, params)
-	local depth = back and (back.Position - front.Position):Dot(fwd) or 6
 	local topY = top.Position.Y
-	local peakY = topY + 0.35 + rootOff
-	-- headroom over the obstacle
-	local clearStart = Vector3.new(root.Position.X, topY + 0.2, root.Position.Z)
-	local head = workspace:Blockcast(CFrame.new(clearStart + Vector3.new(0, BODY_H/2, 0)), Vector3.new(1.6, BODY_H - 0.2, 1.2), fwd * (hitDist + math.min(depth, 3) + 1.2), params)
-	if head then return end
+	-- space above the top (windows: up to the head of the opening)
+	local up = workspace:Raycast(top.Position + Vector3.new(0, 0.05, 0), Vector3.new(0, 8, 0), params)
+	local clear = up and (up.Position.Y - topY) or 8
+	if clear < CLEAR_MIN then return end
+	-- depth: step along the top until it drops away
+	local depth = 4
+	for d = 0.3, 4, 0.25 do
+		local q = front.Position + fwd * d
+		local r = workspace:Raycast(Vector3.new(q.X, topY + 0.3, q.Z), Vector3.new(0, -0.6, 0), params)
+		if not r then depth = d - 0.15; break end
+	end
+	-- body path: a crouched-size box carried over the top must fit
+	local boxH = math.min(clear - 0.25, 3.2)
+	local boxCF = CFrame.new(Vector3.new(root.Position.X, topY + 0.15 + boxH / 2, root.Position.Z))
+	local path = workspace:Blockcast(boxCF, Vector3.new(1.4, boxH, 1.0), fwd * (hitDist + math.min(depth, 3) + 1.3), params)
+	if path then return end
 	local landXZ, landY
 	if depth > 3 then
 		-- deep: climb onto it
@@ -366,13 +389,24 @@ local function findVault(char, root)
 		if not g then return end
 		landY = g.Position.Y
 		if landY < feetY - 6 then return end
+		-- room to stand where you land
+		if workspace:Raycast(Vector3.new(landXZ.X, landY + 0.2, landXZ.Z), Vector3.new(0, 4.8, 0), params) then return end
 	end
+	-- the root rides as high as the gap allows: normal height over low cover, dipped for a window
+	local peakY = topY + math.clamp(clear - 2.2, 0.8, rootOff + 0.35)
 	local function at(xz, y) return Vector3.new(xz.X, y, xz.Z) end
 	local A = root.Position
-	local B = at(front.Position - fwd * 0.4, peakY)
-	local C = at(front.Position + fwd * math.min(depth, 1.4) + fwd * 0.2, peakY + 0.15)
+	local B = at(front.Position - fwd * 0.4, math.max(peakY, A.Y))
+	local C = at(front.Position + fwd * math.min(depth, 1.4) + fwd * 0.2, peakY + 0.1)
 	local Dp = at(landXZ, landY + rootOff)
-	return {A, B, C, Dp}, fwd
+	-- glass actually in the way of the body
+	local smash = {}
+	for _, g in ipairs(glass) do
+		local l = g.CFrame:PointToObjectSpace(at(front.Position + fwd * 0.3, peakY))
+		local hs = g.Size / 2 + Vector3.new(1, 1, 1)
+		if math.abs(l.X) <= hs.X and math.abs(l.Y) <= hs.Y and math.abs(l.Z) <= hs.Z then table.insert(smash, g) end
+	end
+	return {A, B, C, Dp}, fwd, smash, clear
 end
 
 local function doVault()
@@ -381,25 +415,37 @@ local function doVault()
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not root or not hum or hum.Health <= 0 then return end
-	local pts, fwd = findVault(char, root)
+	local pts, fwd, smash, clear = findVault(char, root)
 	if not pts then return end
 	vaulting = true
+	plr:SetAttribute("Vaulting", true)
+	for _, g in ipairs(smash) do remotes:WaitForChild("VaultBreak"):FireServer(g, fwd) end
 	local rot = CFrame.lookAt(Vector3.zero, fwd)
 	hum:ChangeState(Enum.HumanoidStateType.Physics)
-	local segs = {{pts[1], pts[2], 0.2}, {pts[2], pts[3], 0.18}, {pts[3], pts[4], 0.17}}
+	-- the body doesn't collide with the map while it follows the path (collision group "Vaulting", made by
+	-- MechanicsServer), so window frames / sills can't shove it about
+	local groups = {}
+	for _, p in ipairs(char:GetDescendants()) do
+		if p:IsA("BasePart") then groups[p] = p.CollisionGroup; p.CollisionGroup = "Vaulting" end
+	end
+	local low = clear < 4.5 -- through a window: a touch slower and lower
+	local segs = {{pts[1], pts[2], low and 0.22 or 0.2}, {pts[2], pts[3], low and 0.22 or 0.18}, {pts[3], pts[4], low and 0.2 or 0.17}}
 	for _, sg in ipairs(segs) do
 		local t0 = os.clock()
 		while true do
 			local a = math.clamp((os.clock() - t0) / sg[3], 0, 1)
 			local e = a * a * (3 - 2 * a)
+			if not root.Parent then break end
 			root.CFrame = CFrame.new(sg[1]:Lerp(sg[2], e)) * rot
 			root.AssemblyLinearVelocity = Vector3.zero
 			if a >= 1 then break end
 			RunService.RenderStepped:Wait()
 		end
 	end
+	for p, g in pairs(groups) do if p.Parent then p.CollisionGroup = g end end
 	root.AssemblyLinearVelocity = fwd * 4
 	hum:ChangeState(Enum.HumanoidStateType.Running)
+	plr:SetAttribute("Vaulting", nil)
 	vaulting = false
 end
 

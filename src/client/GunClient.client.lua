@@ -31,6 +31,16 @@ local inspectT = nil -- I: weapon inspect start time
 -- declared up here because vmRoot / unequip use them (declaring them further down made them nil globals
 -- there, which errored every frame and broke ADS and firing)
 local sprintK = 0
+local walkK = 0  -- smoothed "how much we're walking" (0..1), so the walk sway fades in and out instead of freezing
+-- Pose tuning (studs / radians, in camera space). Idle = from the idle reference: gun low right, muzzle angled
+-- a little in toward the crosshair, slight roll. Sprint = from the loadout reference: gun swung across the chest,
+-- muzzle up and to the left, rolled over, pulled in close to the body.
+local POSE = {
+	IdleYaw = 0.06, IdleRoll = -0.05, IdlePitch = 0.0,
+	WalkDip = 0.025, WalkIn = 0.03, WalkSwayX = 0.014, WalkSwayY = 0.011,
+	SprintPos = Vector3.new(-0.32, 0.02, 0.38), SprintRot = Vector3.new(0.32, 1.0, 0.62), -- pitch, yaw, roll
+	SprintBob = 0.02,
+}
 local lastSprintT = 0 -- when we were last sprinting (ADS is slower right after a sprint)
 local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
 local stowed, stowing = nil, false     -- gun put away while reinforcing
@@ -157,18 +167,24 @@ local function vmRoot()
 		local t = ease(k / 0.18) * (1 - ease((k - 0.82) / 0.18))
 		off = off * CFrame.new(-0.15 * t, -0.15 * t, 0.1 * t) * CFrame.Angles(math.rad(12) * t, 0, math.rad(28) * t)
 	end
-	-- movement: walking = slow, subtle sway; sprinting = gun dips a little with a gentle up-down bob.
-	-- Fades out completely while aiming. GunBob (Settings -> Dev tuning) scales it, 1 = default.
+	-- idle pose: muzzle angled slightly in toward the crosshair, slight roll (gone when aiming)
+	local hipK = 1 - ease(adsK)
+	off = off * CFrame.Angles(POSE.IdlePitch * hipK, POSE.IdleYaw * hipK, POSE.IdleRoll * hipK)
+	-- movement: walking = the gun dips a touch and sways slowly; sprinting = tucked across the chest.
+	-- Everything blends by smoothed weights (walkK / sprintK), so there are no snaps between states.
+	-- Fades out completely while aiming. GunBob (Settings -> Dev tuning) scales the sway, 1 = default.
 	local a = (1 - adsK) ^ 2
 	local amt = (plr:GetAttribute("GunBob") or 1) * a
-	local w = 1 - sprintK
-	off = off * CFrame.new(math.sin(bobT) * 0.012 * amt * w, -math.abs(math.cos(bobT)) * 0.01 * amt * w, 0)
-	if sprintK > 0.001 then
-		local sk = sprintK * a
-		local bk = sprintK * amt
-		-- tucked well out of the way: down, in toward the chest, muzzle swung left and tipped down
-		off = off * CFrame.new(0.1 * sk, -0.22 * sk + math.sin(bobT * 2) * 0.018 * bk, 0.12 * sk)
-			* CFrame.Angles(-0.32 * sk, 0.55 * sk, 0.28 * sk + math.sin(bobT) * 0.012 * bk)
+	local sk = ease(sprintK)
+	local wk = walkK * (1 - sk)
+	off = off * CFrame.new(math.sin(bobT) * POSE.WalkSwayX * amt * wk,
+		-math.abs(math.cos(bobT)) * POSE.WalkSwayY * amt * wk - POSE.WalkDip * wk * a, POSE.WalkIn * wk * a)
+	if sk > 0.001 then
+		local tk = sk * a
+		local bk = sk * amt
+		local P, Rr = POSE.SprintPos, POSE.SprintRot
+		off = off * CFrame.new(P.X * tk, P.Y * tk + math.sin(bobT * 2) * POSE.SprintBob * bk, P.Z * tk)
+			* CFrame.Angles(Rr.X * tk, Rr.Y * tk, Rr.Z * tk + math.sin(bobT) * 0.015 * bk)
 	end
 	a = 1 - 0.85 * adsK -- mouse sway below keeps its old strength
 	off = off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a)
@@ -510,7 +526,8 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	local sprinting = _G.MechSprinting and _G.MechSprinting() and mv > 0.3
 	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * 5)
 	if sprinting then lastSprintT = os.clock() end
-	bobT += dt * (5 + 1 * sprintK) * mv
+	walkK += (math.clamp(mv, 0, 1) - walkK) * math.min(1, dt * 6)
+	bobT += dt * (5 + 1 * sprintK) * math.max(mv, walkK)
 	kick += (0 - kick) * math.min(1, dt * 18)
 	poseViewmodel(vmRoot())
 end)

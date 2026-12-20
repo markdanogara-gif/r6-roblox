@@ -157,10 +157,10 @@ G.CLANK = {                                     -- bounce / roll clanks, one per
 	Frag = {id = 101306755702376, vol = 0.8, pitch = 1,   -- fallback only (old placeholder)
 		-- Mark's grenade clank pieces (Dec 20), uploaded from grenade-A..D; one picked at random per bounce
 		ids = {89595577604501, 79694721113899, 110876586433346, 116272601848944}},
-	Flash = {id = 127112454278361, vol = 0.8, pitch = 1,  -- audio/flashbang-clank.ogg until ids below are set
+	Flash = {id = 127112454278361, vol = 0.8, pitch = 1,  -- fallback only (old placeholder)
 		-- Mark's pick (Dec 20): the 4 pieces of his Flashbang.wav in audio/clanks/flash-*.ogg; one is chosen at
 		-- random per bounce. Put their uploaded ids here (A, B, C, D); any non-zero ones replace id above.
-		ids = {0, 0, 0, 0}},
+		ids = {99393708740208, 105809363459732, 129488658215834, 97193808763730}},  -- A, B, C, D (uploaded Dec 20)
 }
 
 -- ===== FRAG DAMAGE (Mark, Dec 20). Siege scale: 1 m = 3.25 studs. =====

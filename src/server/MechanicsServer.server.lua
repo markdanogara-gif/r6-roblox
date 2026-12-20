@@ -28,14 +28,8 @@ local function playCue(parent, c)
 	s:Play()
 	s.Ended:Connect(function() s:Destroy() end)
 end
-local function playId(parent, id, vol, rollMin, rollMax)
-	if id and id ~= 0 then playCue(parent, {id = id, vol = vol, pitch = 1, start = 0, rollMin = rollMin, rollMax = rollMax}) end
-end
--- Grenade/flashbang explosions: full volume out to ~6 m, audible across the map (the default 8-90 stud
--- falloff made them thin at range), and the anchor lives long enough for the whole clip (it used to be
--- destroyed after 5 s, cutting the 6 s tails off).
-local BLAST_ROLL_MIN, BLAST_ROLL_MAX, BLAST_LIFE = 20, 400, 12
 local D = require(script.Parent.Destruction)
+local Sfx = require(RS:WaitForChild("Sfx")) -- event-driven sound cues (preloaded on every client)
 local remotes = RS:WaitForChild("MechRemotes")
 
 local RANGE = 600
@@ -341,11 +335,7 @@ remotes.Detonate.OnServerEvent:Connect(function(plr)
 	local center = c:GetAttribute("Center") or c:GetPivot().Position
 	local pos = center - n * 0.6
 	c:Destroy()
-	local a = Instance.new("Part")
-	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2)
-	a.Position = center + n * 0.5; a.Parent = workspace
-	game:GetService("Debris"):AddItem(a, 6)
-	playId(a, BC.DETONATE_SOUND, BC.DETONATE_VOLUME)
+	Sfx.Play("BreachBlast", center + n * 0.5) -- the detonator click was already played by the owner's key press
 	D.Blast(pos, 3.6)
 end)
 
@@ -430,7 +420,7 @@ for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Con
 -- 3 m, quadratic falloff to 0 at 6 m, armour classes), blocked by solid cover; also blasts soft walls/glass.
 -- Flashbang (Flash bind, middle mouse): goes off 2 s after first touching a surface, or 3 s after the throw
 -- (Grenade.IMPACT_FUSE / AIR_FUSE). Blind/deafen effects are worked out by each client (GrenadeClient).
--- Each one clanks as it bounces/rolls (Grenade.CLANK) and is tagged "LiveProjectile" while in flight so
+-- Each one makes its Impact/Bounce/Roll sounds (Sfx cues) and is tagged "LiveProjectile" while in flight so
 -- clients can draw the nearby-grenade warning arrows. Both unlimited on the test map.
 -- Flight is the shared Grenade.Step simulation (ReplicatedStorage.Guns.Grenade), same as the arc preview.
 local Grenade = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
@@ -445,11 +435,7 @@ if not flashRemote then flashRemote = Instance.new("RemoteEvent"); flashRemote.N
 local cooking = {}   -- plr -> {t0, kind}
 local lastThrow = {}
 local function explode(pos, thrower)
-	local a = Instance.new("Part")
-	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
-	a.Position = pos; a.Parent = workspace
-	game:GetService("Debris"):AddItem(a, BLAST_LIFE)
-	playId(a, Grenade.FRAG_SOUND, Grenade.FRAG_VOLUME, BLAST_ROLL_MIN, BLAST_ROLL_MAX)
+	Sfx.Play("FragExplode", pos)
 	-- damage: full within FRAG_FULL m, quadratic falloff to 0 at FRAG_MAX m, unless solid cover is in the way
 	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
 	local chars = {}
@@ -481,11 +467,7 @@ local function explode(pos, thrower)
 	D.Blast(pos, GRENADE_RADIUS, {noHatch = true})
 end
 local function flash(pos)
-	local a = Instance.new("Part")
-	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
-	a.Position = pos; a.Parent = workspace
-	game:GetService("Debris"):AddItem(a, BLAST_LIFE)
-	playId(a, Grenade.FLASH_SOUND, Grenade.FLASH_VOLUME, BLAST_ROLL_MIN, BLAST_ROLL_MAX)
+	Sfx.Play("FlashBang", pos)
 	flashRemote:FireAllClients(pos)
 end
 local function handPos(char)
@@ -540,9 +522,10 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	m:SetAttribute("Projectile", kind)
 	game:GetService("CollectionService"):AddTag(m, "LiveProjectile")
 	m.Parent = workspace
-	local clank = Grenade.CLANK[kind]
+	-- Surface sounds, each played at the exact sim step it happens (Sfx cues, preloaded on clients):
+	-- first touch = <kind>Impact, every later bounce = <kind>Bounce, sliding/rolling = <kind>Roll.
 	local lastClank, lastRoll = 0, 0
-	local function playClank(speed, rolling)
+	local function playClank(at, speed, rolling, first)
 		local t = os.clock()
 		if rolling then
 			if t - lastRoll < 0.16 - math.min(0.08, speed * 0.01) or t - lastClank < 0.1 then return end
@@ -551,16 +534,8 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 			if t - lastClank < 0.06 then return end
 			lastClank = t
 		end
-		local c = clank
-		if not c then return end
-		local pool = {}
-		for _, v in ipairs(c.ids or {}) do if v ~= 0 then table.insert(pool, v) end end
-		local id = #pool > 0 and pool[math.random(#pool)] or c.id
-		if id == 0 then return end
 		local k = rolling and math.clamp(speed / 12, 0.12, 0.3) or math.clamp(speed / 30, 0.25, 1)
-		local body = m.PrimaryPart
-		if not body then return end
-		playCue(body, {id = id, vol = c.vol * k, pitch = c.pitch, start = 0}) -- played exactly as the file sounds
+		Sfx.Play(kind .. (rolling and "Roll" or first and "Impact" or "Bounce"), at, k * 0.8)
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -587,11 +562,11 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 			local contact, bounced
 			local before = vel.Magnitude
 			pos, vel, bounced, contact = Grenade.Step(pos, vel, params)
-			if bounced then playClank(before, false)
-			elseif contact and vel.Magnitude > 1.5 then playClank(vel.Magnitude, true) end
-			if contact and not touched then
+			local first = contact and not touched
+			if bounced or first then playClank(pos, before, false, first) -- a soft first landing still makes a sound
+			elseif contact and vel.Magnitude > 1.5 then playClank(pos, vel.Magnitude, true) end
+			if first then
 				touched = true
-				if not bounced then playClank(before, false) end -- a soft landing still makes a sound
 				if not cookTimer then task.delay(Grenade.IMPACT_FUSE, boom) end -- 2 s after first touching a surface
 			end
 		end

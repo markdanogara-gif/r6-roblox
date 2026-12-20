@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local Binds = require(RS:WaitForChild("Binds"))
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
+local Sfx = require(RS:WaitForChild("Sfx"))
 local remotes = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -21,7 +22,6 @@ local UNFOLD_A, UNFOLD_B = 0.1, 0.78
 
 local equipped, holdT, vm, vmList, gloves = false, nil, nil, nil, nil
 local shownK = 0
-local placeSound, cuesPlayed = nil, 0
 local function show()
 	if not equipped then plr:SetAttribute("AmmoText", ""); return end
 	plr:SetAttribute("AmmoText", plr:GetAttribute("ChargePlanted") and ("CHARGE SET: " .. Binds.label("Breach") .. " to blow")
@@ -49,29 +49,16 @@ local function buildVM()
 	return m, list, g
 end
 
--- placement sound: Mark's clip when its id is set, else placeholder cues timed to the animation
-local function stopPlaceSound()
-	if placeSound then placeSound:Destroy(); placeSound = nil end
-	cuesPlayed = math.huge
+-- placement sounds (Sfx cues): Unfold when the hold reaches the unfold stage, Press when it's pushed onto
+-- the wall, Stick when it's set. Letting go early stops the ones from this hold.
+local holdSounds, stage = {}, 0
+local function cue(name)
+	local s = Sfx.Play(name, plr.Character and plr.Character:FindFirstChild("Head"))
+	if s then table.insert(holdSounds, s) end
 end
-local function startPlaceSound()
-	stopPlaceSound()
-	cuesPlayed = 0
-	if BC.PLACE_SOUND ~= 0 then
-		placeSound = Instance.new("Sound"); placeSound.SoundId = "rbxassetid://" .. BC.PLACE_SOUND
-		placeSound.Volume = BC.PLACE_VOLUME; placeSound.Parent = cam; placeSound:Play()
-		local snd = placeSound; snd.Ended:Connect(function() snd:Destroy() end)
-		cuesPlayed = math.huge
-	end
-end
-local function playDueCues(held)
-	while cuesPlayed < #BC.PLACE_FALLBACK and BC.PLACE_FALLBACK[cuesPlayed + 1].t <= held do
-		cuesPlayed += 1
-		local c = BC.PLACE_FALLBACK[cuesPlayed]
-		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://" .. c.id; s.Volume = c.vol
-		s.PlaybackSpeed = c.pitch; s.TimePosition = c.start; s.Parent = cam; s:Play()
-		s.Ended:Connect(function() s:Destroy() end)
-	end
+local function stopHoldSounds()
+	for _, s in ipairs(holdSounds) do if s.Parent then s:Stop() end end
+	holdSounds = {}
 end
 
 local function surfaceAhead()
@@ -79,7 +66,7 @@ local function surfaceAhead()
 	return workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * REACH, rp)
 end
 local function cancelHold()
-	if holdT then holdT = nil; stopPlaceSound() end
+	if holdT then holdT = nil; stopHoldSounds() end
 end
 local function setPrompts(on)
 	for _, d in ipairs(workspace:GetDescendants()) do
@@ -88,6 +75,7 @@ local function setPrompts(on)
 end
 tool.Equipped:Connect(function()
 	equipped = true; show()
+	Sfx.Play("BreachEquip", plr.Character and plr.Character:FindFirstChild("Head"))
 	vm, vmList, gloves = buildVM()
 	shownK = 0
 	for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("ProximityPrompt") then d:SetAttribute("WasEnabled", d.Enabled) end end
@@ -101,7 +89,7 @@ end)
 UIS.InputBegan:Connect(function(i, gp)
 	if gp or not equipped then return end
 	if Binds.is(i, "Interact") and not plr:GetAttribute("ChargePlanted") and not holdT and surfaceAhead() then
-		holdT = os.clock(); startPlaceSound()
+		holdT = os.clock(); stage = 0; holdSounds = {}
 	end
 end)
 UIS.InputEnded:Connect(function(i) if Binds.is(i, "Interact") then cancelHold() end end)
@@ -118,7 +106,8 @@ RunService.RenderStepped:Connect(function(dt)
 		if not hit then cancelHold() -- looked away from the wall: cancel
 		else
 			k = math.clamp(held / PLACE_TIME, 0, 1)
-			playDueCues(held)
+			if stage < 1 and k >= UNFOLD_A then stage = 1; cue("BreachUnfold") end
+			if stage < 2 and k >= UNFOLD_B then stage = 2; cue("BreachPress") end
 		end
 	end
 	-- shown values follow the hold, easing back quickly when you let go
@@ -153,8 +142,9 @@ RunService.RenderStepped:Connect(function(dt)
 		g.sleeve.CFrame = CFrame.lookAt((shoulder + wrist) / 2, wrist)
 	end
 	if holdT and k >= 1 then
-		holdT = nil; placeSound = nil -- let the clip finish
+		holdT = nil; holdSounds = {} -- placed: let this hold's sounds finish
 		remotes.Plant:FireServer(cam.CFrame.Position, cam.CFrame.LookVector)
+		cue("BreachStick")
 		shownK = 0
 	end
 end)

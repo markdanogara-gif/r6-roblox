@@ -1,0 +1,284 @@
+{
+ "frag-equip": {
+  "src": "Grenade.wav",
+  "start": 0.44,
+  "len": 0.66,
+  "peak_db": -13.100000381469727
+ },
+ "frag-throw": {
+  "src": "Grenade.wav",
+  "start": 1.1,
+  "len": 0.45,
+  "peak_db": -1.600000023841858
+ },
+ "frag-impact": {
+  "src": "Grenade.wav",
+  "start": 1.62,
+  "len": 0.24,
+  "peak_db": -9.100000381469727
+ },
+ "frag-bounce-1": {
+  "src": "Grenade.wav",
+  "start": 1.86,
+  "len": 0.17,
+  "peak_db": -17.600000381469727
+ },
+ "frag-bounce-2": {
+  "src": "Grenade.wav",
+  "start": 2.03,
+  "len": 0.19,
+  "peak_db": -14.300000190734863
+ },
+ "frag-bounce-3": {
+  "src": "Grenade.wav",
+  "start": 2.22,
+  "len": 0.28,
+  "peak_db": -12.5
+ },
+ "frag-roll": {
+  "src": "Grenade.wav",
+  "start": 2.5,
+  "len": 0.62,
+  "peak_db": -14.800000190734863
+ },
+ "frag-explode": {
+  "src": "Grenade.wav",
+  "start": 3.194,
+  "len": 6.256,
+  "peak_db": -1.0
+ },
+ "flash-equip": {
+  "src": "Flashbang.wav",
+  "start": 0.1,
+  "len": 0.6,
+  "peak_db": -17.0
+ },
+ "flash-throw": {
+  "src": "Flashbang.wav",
+  "start": 0.7,
+  "len": 0.22,
+  "peak_db": -15.199999809265137
+ },
+ "flash-impact": {
+  "src": "Flashbang.wav",
+  "start": 0.92,
+  "len": 0.3,
+  "peak_db": -8.399999618530273
+ },
+ "flash-bounce-1": {
+  "src": "Flashbang.wav",
+  "start": 1.24,
+  "len": 0.2,
+  "peak_db": -8.800000190734863
+ },
+ "flash-bounce-2": {
+  "src": "Flashbang.wav",
+  "start": 1.44,
+  "len": 0.16,
+  "peak_db": -14.0
+ },
+ "flash-bounce-3": {
+  "src": "Flashbang.wav",
+  "start": 1.6,
+  "len": 0.2,
+  "peak_db": -16.600000381469727
+ },
+ "flash-bang": {
+  "src": "Flashbang.wav",
+  "start": 1.95,
+  "len": 6.35,
+  "peak_db": -1.0
+ },
+ "smoke-equip": {
+  "src": "Smoke grenade.wav",
+  "start": 0.215,
+  "len": 0.665,
+  "peak_db": -14.100000381469727
+ },
+ "smoke-throw": {
+  "src": "Smoke grenade.wav",
+  "start": 0.88,
+  "len": 1.02,
+  "peak_db": -13.600000381469727
+ },
+ "smoke-deploy": {
+  "src": "Smoke grenade.wav",
+  "start": 3.47,
+  "len": 2.63,
+  "peak_db": -1.0
+ },
+ "breach-equip": {
+  "src": "Breach charge.wav",
+  "start": 0.3,
+  "len": 0.5,
+  "peak_db": -15.699999809265137
+ },
+ "breach-unfold": {
+  "src": "Breach charge.wav",
+  "start": 1.94,
+  "len": 0.48,
+  "peak_db": -7.900000095367432
+ },
+ "breach-press": {
+  "src": "Breach charge.wav",
+  "start": 2.42,
+  "len": 0.58,
+  "peak_db": -11.5
+ },
+ "breach-stick": {
+  "src": "Breach charge.wav",
+  "start": 3.224,
+  "len": 0.476,
+  "peak_db": -13.600000381469727
+ },
+ "breach-click": {
+  "src": "Breach charge.wav",
+  "start": 4.95,
+  "len": 0.57,
+  "peak_db": -16.0
+ },
+ "breach-blast": {
+  "src": "Breach charge.wav",
+  "start": 5.578,
+  "len": 3.522,
+  "peak_db": -1.0
+ },
+ "hardbreach-equip": {
+  "src": "Hard breach charge.wav",
+  "start": 0.197,
+  "len": 0.523,
+  "peak_db": -15.800000190734863
+ },
+ "hardbreach-handle": {
+  "src": "Hard breach charge.wav",
+  "start": 0.767,
+  "len": 0.313,
+  "peak_db": -11.899999618530273
+ },
+ "hardbreach-place": {
+  "src": "Hard breach charge.wav",
+  "start": 1.101,
+  "len": 1.049,
+  "peak_db": -6.5
+ },
+ "hardbreach-arm": {
+  "src": "Hard breach charge.wav",
+  "start": 2.15,
+  "len": 0.85,
+  "peak_db": -7.400000095367432
+ },
+ "hardbreach-burn": {
+  "src": "Hard breach charge.wav",
+  "start": 3.2,
+  "len": 3.38,
+  "peak_db": -4.300000190734863
+ },
+ "hardbreach-blast": {
+  "src": "Hard breach charge.wav",
+  "start": 6.6,
+  "len": 2.648,
+  "peak_db": -1.0
+ },
+ "claymore-equip": {
+  "src": "Claymore.wav",
+  "start": 0.035,
+  "len": 1.015,
+  "peak_db": -9.5
+ },
+ "claymore-place": {
+  "src": "Claymore.wav",
+  "start": 2.512,
+  "len": 0.988,
+  "peak_db": -1.0
+ },
+ "claymore-settle": {
+  "src": "Claymore.wav",
+  "start": 3.694,
+  "len": 0.506,
+  "peak_db": -8.699999809265137
+ },
+ "claymore-arm": {
+  "src": "Claymore.wav",
+  "start": 4.98,
+  "len": 0.34,
+  "peak_db": -7.5
+ },
+ "drone-ready": {
+  "src": "Drone deployment.wav",
+  "start": 0.356,
+  "len": 0.524,
+  "peak_db": -7.5
+ },
+ "drone-throw": {
+  "src": "Drone deployment.wav",
+  "start": 0.999,
+  "len": 0.717,
+  "peak_db": -1.0
+ },
+ "wall-punch-1": {
+  "src": "Punching soft wall.wav",
+  "start": 1.686,
+  "len": 0.814,
+  "peak_db": -3.4000000953674316
+ },
+ "wall-punch-2": {
+  "src": "Punching soft wall.wav",
+  "start": 3.161,
+  "len": 0.789,
+  "peak_db": -1.899999976158142
+ },
+ "wall-punch-3": {
+  "src": "Punching soft wall.wav",
+  "start": 4.422,
+  "len": 0.728,
+  "peak_db": -6.599999904632568
+ },
+ "wall-punch-4": {
+  "src": "Punching soft wall.wav",
+  "start": 5.741,
+  "len": 0.859,
+  "peak_db": -1.0
+ },
+ "wall-bullet-1": {
+  "src": "Bullets hitting wall.wav",
+  "start": 0.198,
+  "len": 0.492,
+  "peak_db": -1.0
+ },
+ "wall-bullet-2": {
+  "src": "Bullets hitting wall.wav",
+  "start": 1.12,
+  "len": 0.5,
+  "peak_db": -1.7000000476837158
+ },
+ "wall-bullet-3": {
+  "src": "Bullets hitting wall.wav",
+  "start": 1.68,
+  "len": 0.5,
+  "peak_db": -1.399999976158142
+ },
+ "wall-bullet-4": {
+  "src": "Bullets hitting wall.wav",
+  "start": 2.19,
+  "len": 0.5,
+  "peak_db": -1.399999976158142
+ },
+ "wall-bullet-5": {
+  "src": "Bullets hitting wall.wav",
+  "start": 2.84,
+  "len": 0.5,
+  "peak_db": -1.399999976158142
+ },
+ "wall-bullet-6": {
+  "src": "Bullets hitting wall.wav",
+  "start": 3.45,
+  "len": 0.5,
+  "peak_db": -2.700000047683716
+ },
+ "wall-bullet-7": {
+  "src": "Bullets hitting wall.wav",
+  "start": 4.411,
+  "len": 0.489,
+  "peak_db": -1.899999976158142
+ }
+}

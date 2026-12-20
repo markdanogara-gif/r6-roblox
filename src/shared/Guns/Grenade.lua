@@ -148,20 +148,11 @@ G.FRAG_COOK = true
 G.AIR_FUSE, G.IMPACT_FUSE = 3, 2
 G.FLASH_AIR, G.FLASH_IMPACT = G.AIR_FUSE, G.IMPACT_FUSE -- old names
 
--- ===== SOUNDS: Mark is providing new clips one at a time (Dec 20: the old ones were removed). =====
--- Upload each clip (Studio Asset Manager > Import) and put its audio id here; 0 = silent.
-G.FRAG_SOUND, G.FRAG_VOLUME = 119756697667565, 1.2           -- frag explosion: repo audio/frag-explosion.ogg (from Mark's Grenade.wav)
-G.FLASH_SOUND, G.FLASH_VOLUME = 101724816726500, 1.0         -- flashbang bang: repo audio/flashbang-bang.ogg (from Mark's Flashbang.wav)
-G.TINNITUS_SOUND, G.TINNITUS_VOLUME = 0, 0.5   -- ringing heard by a player deafened by a flashbang (played locally)
-G.CLANK = {                                     -- bounce / roll clanks, one per device
-	Frag = {id = 101306755702376, vol = 0.8, pitch = 1,   -- fallback only (old placeholder)
-		-- Mark's grenade clank pieces (Dec 20), uploaded from grenade-A..D; one picked at random per bounce
-		ids = {89595577604501, 79694721113899, 110876586433346, 116272601848944}},
-	Flash = {id = 127112454278361, vol = 0.8, pitch = 1,  -- fallback only (old placeholder)
-		-- Mark's pick (Dec 20): the 4 pieces of his Flashbang.wav in audio/clanks/flash-*.ogg; one is chosen at
-		-- random per bounce. Put their uploaded ids here (A, B, C, D); any non-zero ones replace id above.
-		ids = {99393708740208, 105809363459732, 129488658215834, 97193808763730}},  -- A, B, C, D (uploaded Dec 20)
-}
+-- ===== SOUNDS =====
+-- Grenade and flashbang sounds are Sfx cues (ReplicatedStorage.Sfx), one per stage, each played on its event:
+-- <Frag|Flash>Equip (key pressed), Throw (released), Impact (first touch), Bounce, Roll, then FragExplode /
+-- FlashBang. TINNITUS_SOUND: ringing for a deafened player (played locally by GrenadeClient), 0 = none yet.
+G.TINNITUS_SOUND, G.TINNITUS_VOLUME = 0, 0.5
 
 -- ===== FRAG DAMAGE (Mark, Dec 20). Siege scale: 1 m = 3.25 studs. =====
 -- Full damage within FRAG_FULL m, then falling off fast (quadratic) to 0 at FRAG_MAX m. Solid cover between

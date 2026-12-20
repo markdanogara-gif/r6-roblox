@@ -27,15 +27,16 @@ local SENS = {
 	{"SensY", "Vertical sensitivity", 0.1, 3, 1, 0.05},
 	{"AdsSens", "ADS sensitivity (x hip)", 0.1, 2, 1, 0.05},
 }
--- same order as D.SOFT_HIT_OPTIONS in Destruction (0 = current)
+-- same order as D.SOFT_HIT_OPTIONS in Destruction: {Sfx cue, button label}. 0 = Mark's recording.
 local SOFT_HIT = {
-	[0] = {131036980739699, 1.0, 0.5, "Current"},
-	{79898560742269, 1.0, 0.5, "1 Dry knock"},
-	{100725736694571, 1.0, 0.5, "2 Heavy wood"},
-	{93187250058836, 1.0, 0.45, "3 Sharp hit"},
-	{6962153997, 0.85, 0.4, "4 Crack+debris"},
-	{126645609816652, 1.7, 0.3, "5 Splinter"},
+	[0] = {"WallBullet", "Recorded"},
+	{"SoftHit1", "1 Dry knock"},
+	{"SoftHit2", "2 Heavy wood"},
+	{"SoftHit3", "3 Sharp hit"},
+	{"SoftHit4", "4 Crack+debris"},
+	{"SoftHit5", "5 Splinter"},
 }
+local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
 
 local DARK, PANEL, ACCENT, TEXT, DIM = Color3.fromRGB(16,18,22), Color3.fromRGB(28,31,37), Color3.fromRGB(232,176,52), Color3.fromRGB(235,232,225), Color3.fromRGB(150,150,150)
 local gui = Instance.new("ScreenGui"); gui.Name = "SettingsMenu"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
@@ -130,13 +131,12 @@ local function refreshPick()
 end
 for i = 0, #SOFT_HIT do
 	local o = SOFT_HIT[i]
-	local b = button(o[4], 20 + i * 87, ySound + 28, 82, 34, gamePage)
+	local b = button(o[2], 20 + i * 87, ySound + 28, 82, 34, gamePage)
 	b.TextScaled = true
 	btns[i] = b
 	b.MouseButton1Click:Connect(function()
 		picked = i; refreshPick()
-		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://" .. o[1]; s.PlaybackSpeed = o[2]; s.Volume = o[3] * 2; s.Parent = gui; s:Play()
-		s.Ended:Connect(function() s:Destroy() end)
+		Sfx.Play(o[1], nil, 2) -- preview (2D, louder than in game)
 		save:FireServer({SoftHit = i})
 	end)
 end

@@ -1,0 +1,205 @@
+-- Event-driven sound cues (ReplicatedStorage.Sfx), shared by every gadget, grenade and wall hit.
+--
+-- Each cue is ONE short sound cut from Mark's recordings (repo audio/cues/*.ogg, cut points in
+-- audio/cues/cues.json), played at the moment its gameplay event happens - never a whole recording, never
+-- a timed delay. Why (Dec 20 audio fix):
+--   * Before, the server created a brand-new Sound for every clank/explosion. Each client only started
+--     downloading that audio when the Sound reached it, so clanks came late (worst on the first throws).
+--     Now every client preloads every cue at join and plays a clone of a ready template instantly.
+--   * Two of the four "clank" pieces for each grenade were really the equip / pin-pull handling from the
+--     start of the recording, so bounces played handling sounds (out of order). Each stage now has its
+--     own cue: Equip, Throw, Impact (first touch), Bounce, Roll, and the detonation.
+--   * The breach charge played one 2 s clip from the start of the hold; it now plays Unfold, Press and
+--     Stick when the animation actually reaches those stages (and stops them if you let go).
+-- Every play is its own Sound, so overlapping cues and several gadgets never cut each other off.
+--
+-- API (same on server and client):
+--   Sfx.Play(name, where, vol)  where = Vector3 (fixed spot), BasePart/Attachment (follows it) or nil (2D).
+--     Server: plays for every client.  Client: plays locally at once (no network wait), and for cues
+--     marked client = true the server passes it on to the other players.
+--   Returns the Sound on the client (so a cancelled action can :Stop() it), nil on the server.
+--
+-- UPLOADS: ids = {} until Mark imports audio/cues (Studio Asset Manager > Import, all at once); then put
+-- each file's id in its cue's ids, in the file order listed. While ids is empty the cue uses fallback
+-- (the clips already uploaded that hold the same sound), or stays silent if there is none.
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+
+local S = {}
+
+-- roll = {min, max} distance in studs (full volume inside min). pv = random pitch variation (+/-).
+local NEAR, MID, FAR = {5, 60}, {8, 90}, {20, 400}
+S.CUES = {
+	-- ===== frag grenade (Grenade.wav) =====
+	FragEquip  = {files = {"frag-equip"}, vol = 1.0, roll = NEAR, client = true},   -- taken out, pin pulled (key pressed)
+	FragThrow  = {files = {"frag-throw"}, vol = 0.9, roll = NEAR, client = true},   -- leaves the hand (key released)
+	FragImpact = {files = {"frag-impact"}, vol = 1.0, roll = MID, fallback = {110876586433346}},          -- first touch of a surface
+	FragBounce = {files = {"frag-bounce-1", "frag-bounce-2", "frag-bounce-3"}, vol = 1.0, roll = MID, pv = 0.04,
+		fallback = {116272601848944}},                                                                    -- every later bounce
+	FragRoll   = {files = {"frag-roll"}, vol = 0.6, roll = MID, pv = 0.05, fallback = {116272601848944}}, -- rolling along the floor
+	FragExplode = {files = {"frag-explode"}, vol = 1.2, roll = FAR, loud = true, fallback = {119756697667565}},
+	-- ===== flashbang (Flashbang.wav) =====
+	FlashEquip  = {files = {"flash-equip"}, vol = 1.0, roll = NEAR, client = true},
+	FlashThrow  = {files = {"flash-throw"}, vol = 0.9, roll = NEAR, client = true},
+	FlashImpact = {files = {"flash-impact"}, vol = 1.0, roll = MID, fallback = {129488658215834}},
+	FlashBounce = {files = {"flash-bounce-1", "flash-bounce-2", "flash-bounce-3"}, vol = 1.0, roll = MID, pv = 0.04,
+		fallback = {97193808763730}},
+	FlashRoll   = {files = {"flash-bounce-2", "flash-bounce-3"}, vol = 0.45, roll = MID, pv = 0.06, fallback = {97193808763730}},
+	FlashBang   = {files = {"flash-bang"}, vol = 1.0, roll = FAR, loud = true, fallback = {101724816726500}},
+	-- ===== breach charge (Breach charge.wav) =====
+	BreachEquip  = {files = {"breach-equip"}, vol = 1.0, roll = NEAR, client = true},   -- tool taken out
+	BreachUnfold = {files = {"breach-unfold"}, vol = 1.0, roll = NEAR, client = true},  -- hold reaches the unfold stage
+	BreachPress  = {files = {"breach-press"}, vol = 1.0, roll = MID, client = true},    -- pushed onto the wall
+	BreachStick  = {files = {"breach-stick"}, vol = 1.0, roll = MID, client = true},    -- hold complete, charge set
+	BreachClick  = {files = {"breach-click"}, vol = 1.0, roll = NEAR, client = true},   -- detonator pressed
+	BreachBlast  = {files = {"breach-blast"}, vol = 1.4, roll = FAR, loud = true, fallback = {138917141510975}},
+	-- ===== walls (Punching soft wall.wav, Bullets hitting wall.wav) =====
+	WallPunch  = {files = {"wall-punch-1", "wall-punch-2", "wall-punch-3", "wall-punch-4"}, vol = 1.0, roll = MID, pv = 0.04,
+		fallback = {126645609816652}},
+	WallBullet = {files = {"wall-bullet-1", "wall-bullet-2", "wall-bullet-3", "wall-bullet-4", "wall-bullet-5",
+		"wall-bullet-6", "wall-bullet-7"}, vol = 0.7, roll = MID, pv = 0.05, fallback = {131036980739699}},
+	-- the old soft-wall bullet sounds, still selectable in the test map's Settings > Sound picker (1-5)
+	SoftHit1 = {fallback = {79898560742269}, vol = 0.5, pv = 0.08, roll = MID},
+	SoftHit2 = {fallback = {100725736694571}, vol = 0.5, pv = 0.08, roll = MID},
+	SoftHit3 = {fallback = {93187250058836}, vol = 0.45, pv = 0.08, roll = MID},
+	SoftHit4 = {fallback = {6962153997}, vol = 0.4, pitch = 0.85, pv = 0.08, roll = MID},
+	SoftHit5 = {fallback = {126645609816652}, vol = 0.3, pitch = 1.7, pv = 0.08, roll = MID},
+	BarricadeMelee  = {fallback = {126645609816652}, vol = 1.0, roll = MID, pv = 0.08},
+	BarricadeBullet = {fallback = {131036980739699}, vol = 0.6, roll = MID, pv = 0.08},
+	-- ===== not built yet: cues ready for when they are (Mark: use his clips for these items) =====
+	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true},
+	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.9, roll = NEAR, client = true},
+	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.0, roll = FAR},                    -- canister starts pouring smoke
+	HardBreachEquip  = {files = {"hardbreach-equip"}, vol = 1.0, roll = NEAR, client = true},
+	HardBreachHandle = {files = {"hardbreach-handle"}, vol = 1.0, roll = NEAR, client = true},
+	HardBreachPlace  = {files = {"hardbreach-place"}, vol = 1.0, roll = MID, client = true},
+	HardBreachArm    = {files = {"hardbreach-arm"}, vol = 1.0, roll = MID},
+	HardBreachBurn   = {files = {"hardbreach-burn"}, vol = 1.0, roll = FAR},
+	HardBreachBlast  = {files = {"hardbreach-blast"}, vol = 1.4, roll = FAR, loud = true},
+	ClaymoreEquip  = {files = {"claymore-equip"}, vol = 1.0, roll = NEAR, client = true},
+	ClaymorePlace  = {files = {"claymore-place"}, vol = 1.0, roll = MID, client = true},
+	ClaymoreSettle = {files = {"claymore-settle"}, vol = 1.0, roll = MID},
+	ClaymoreArm    = {files = {"claymore-arm"}, vol = 1.0, roll = MID},
+	DroneReady = {files = {"drone-ready"}, vol = 1.0, roll = NEAR, client = true},
+	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true},
+}
+
+-- Uploaded ids, in the same order as each cue's files. Filled in once Mark has imported audio/cues.
+S.IDS = {
+}
+
+local function idsOf(name)
+	local c = S.CUES[name]
+	if not c then return {} end
+	local up = S.IDS[name]
+	local list = {}
+	if up then for _, id in ipairs(up) do if id and id ~= 0 then table.insert(list, id) end end end
+	if #list == 0 and c.fallback then for _, id in ipairs(c.fallback) do table.insert(list, id) end end
+	return list
+end
+S.idsOf = idsOf
+
+local REMOTE = "SfxRemote"
+local isServer = RunService:IsServer()
+
+if isServer then
+	-- ===== server: broadcast cues; pass client cues on to the other players =====
+	local remote = RS:FindFirstChild(REMOTE)
+	if not remote then remote = Instance.new("RemoteEvent"); remote.Name = REMOTE; remote.Parent = RS end
+	local budget = {} -- plr -> {t, n}: at most 20 relayed cues per second each
+	remote.OnServerEvent:Connect(function(plr, name, where, vol)
+		local c = type(name) == "string" and S.CUES[name]
+		if not c or not c.client then return end
+		local char = plr.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not root then return end
+		if typeof(where) == "Vector3" then
+			if (where - root.Position).Magnitude > 30 then return end
+		elseif typeof(where) == "Instance" then
+			if not where:IsDescendantOf(char) then return end
+		else
+			where = nil
+		end
+		local b = budget[plr]
+		local now = os.clock()
+		if not b or now - b.t > 1 then b = {t = now, n = 0}; budget[plr] = b end
+		b.n += 1
+		if b.n > 20 then return end
+		vol = type(vol) == "number" and math.clamp(vol, 0, 2) or 1
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= plr then remote:FireClient(p, name, where or root, vol) end
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(p) budget[p] = nil end)
+
+	function S.Play(name, where, vol)
+		if not S.CUES[name] then warn("Sfx: no cue " .. tostring(name)); return nil end
+		remote:FireAllClients(name, where, vol or 1)
+		return nil
+	end
+	return S
+end
+
+-- ===== client: preload every cue once, then play clones of the ready templates =====
+local SoundService = game:GetService("SoundService")
+local remote = RS:WaitForChild(REMOTE)
+local templates = Instance.new("Folder"); templates.Name = "SfxTemplates"; templates.Parent = SoundService
+local byId = {}
+local function template(id, loud)
+	local key = "rbxassetid://" .. id
+	local t = byId[key]
+	if not t then
+		t = Instance.new("Sound"); t.SoundId = key; t.Name = tostring(id)
+		if loud then t:SetAttribute("NoMuffle", true) end -- flashbang deafening doesn't muffle the bangs themselves
+		t.Parent = templates
+		byId[key] = t
+	end
+	return t
+end
+local all = {}
+for name, c in pairs(S.CUES) do
+	for _, id in ipairs(idsOf(name)) do table.insert(all, template(id, c.loud)) end
+end
+task.spawn(function() pcall(function() game:GetService("ContentProvider"):PreloadAsync(all) end) end)
+
+local last = {} -- name -> index of the variant played last (so a variant isn't repeated twice in a row)
+local function play(name, where, vol)
+	local c = S.CUES[name]
+	if not c then return nil end
+	local ids = idsOf(name)
+	if #ids == 0 then return nil end
+	local i = math.random(#ids)
+	if #ids > 1 and i == last[name] then i = i % #ids + 1 end
+	last[name] = i
+	local s = template(ids[i], c.loud):Clone()
+	s.Volume = (c.vol or 1) * (vol or 1)
+	s.PlaybackSpeed = (c.pitch or 1) * (1 + (math.random() * 2 - 1) * (c.pv or 0))
+	local roll = c.roll or MID
+	s.RollOffMinDistance, s.RollOffMaxDistance = roll[1], roll[2]
+	local holder
+	if typeof(where) == "Vector3" then
+		holder = Instance.new("Attachment"); holder.Name = "Sfx_" .. name; holder.WorldPosition = where
+		holder.Parent = workspace.Terrain
+		s.Parent = holder
+	elseif typeof(where) == "Instance" and where.Parent then
+		s.Parent = where
+	else
+		s.Parent = SoundService
+	end
+	s:Play()
+	local function done() if holder then holder:Destroy() else s:Destroy() end end
+	s.Ended:Connect(done)
+	s.Stopped:Connect(done)
+	task.delay(math.max(s.TimeLength, 8) / s.PlaybackSpeed + 1, function() if s.Parent then done() end end)
+	return s
+end
+remote.OnClientEvent:Connect(play)
+
+function S.Play(name, where, vol)
+	local s = play(name, where, vol)
+	local c = S.CUES[name]
+	if c and c.client then remote:FireServer(name, where, vol or 1) end
+	return s
+end
+return S

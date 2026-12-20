@@ -173,6 +173,7 @@ if plr.Character then hookChar(plr.Character) end
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 params.RespectCanCollide = true
+params.CollisionGroup = G.GROUP
 local function simulate(timeLeft)
 	params.FilterDescendantsInstances = {plr.Character, cam}
 	local p, v = G.Launch(cam.CFrame.Position, cam.CFrame.LookVector)
@@ -240,25 +241,100 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
--- ===== flashbang effect: white-out if you can see it go off =====
+-- ===== flashbang effects (ranges in Grenade.lua, measured from the detonation) =====
+-- Worked out here at the moment it goes off, from where your camera is and which way it faces:
+--   within FLASH_CLOSE (3 m): fully blind, whatever the facing or cover;
+--   facing it (within FLASH_FACING_DEG of your view) with nothing solid in between: fully blind within
+--   FLASH_FULL (11 m), partial and weaker with distance out to FLASH_VIS_MAX (15 m); facing away: nothing;
+--   within FLASH_HEAR (8 m): hearing loss - every sound muffled and quieter, plus a ringing clip once
+--   Grenade.TINNITUS_SOUND is set - whatever the facing or cover.
+local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
+local M = G.METRE
 local flashGui = Instance.new("ScreenGui"); flashGui.Name = "FlashEffect"; flashGui.IgnoreGuiInset = true
 flashGui.DisplayOrder = 40; flashGui.ResetOnSpawn = false; flashGui.Parent = plr:WaitForChild("PlayerGui")
 local white = Instance.new("Frame"); white.Size = UDim2.fromScale(1, 1); white.BackgroundColor3 = Color3.new(1, 1, 1)
 white.BackgroundTransparency = 1; white.BorderSizePixel = 0; white.Parent = flashGui
+local blur = Instance.new("BlurEffect"); blur.Name = "FlashBlur"; blur.Size = 0; blur.Parent = Lighting
+local whiteTweens = {}
+local function cancelTweens() for _, t in ipairs(whiteTweens) do t:Cancel() end; whiteTweens = {} end
+local function blind(k)
+	-- k = 1 full blindness: solid white, then fades; k < 1 a weaker, shorter flash
+	cancelTweens()
+	local hold = k >= 1 and G.FLASH_BLIND_HOLD or 0.2 + 0.6 * k
+	local fade = k >= 1 and G.FLASH_BLIND_FADE or 0.8 + 2.2 * k
+	local start = 1 - math.min(1, k)
+	if start > white.BackgroundTransparency then start = white.BackgroundTransparency end -- don't lighten a stronger flash
+	white.BackgroundTransparency = start
+	blur.Size = math.max(blur.Size, 28 * k)
+	local a = TweenService:Create(white, TweenInfo.new(fade, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, hold), {BackgroundTransparency = 1})
+	local b = TweenService:Create(blur, TweenInfo.new(fade + 1, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, hold), {Size = 0})
+	a:Play(); b:Play(); whiteTweens = {a, b}
+end
+
+-- hearing: every sound is routed through one SoundGroup whose EQ/volume we can duck
+local hearing = Instance.new("SoundGroup"); hearing.Name = "Hearing"; hearing.Volume = 1; hearing.Parent = SoundService
+local muffle = Instance.new("EqualizerSoundEffect"); muffle.LowGain, muffle.MidGain, muffle.HighGain = 0, 0, 0
+muffle.Parent = hearing
+local function adopt(d) if d:IsA("Sound") and not d.SoundGroup then d.SoundGroup = hearing end end
+for _, root in ipairs({workspace, SoundService, plr:WaitForChild("PlayerGui")}) do
+	for _, d in ipairs(root:GetDescendants()) do adopt(d) end
+	root.DescendantAdded:Connect(adopt)
+end
+local tinnitus
+local function deafen(k)
+	local dur = G.FLASH_DEAF_TIME * (0.5 + 0.5 * k)
+	muffle.MidGain, muffle.HighGain = -18 * k, -40 * k
+	hearing.Volume = 1 - 0.7 * k
+	local ti = TweenInfo.new(dur * 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, dur * 0.3)
+	TweenService:Create(muffle, ti, {MidGain = 0, HighGain = 0}):Play()
+	TweenService:Create(hearing, ti, {Volume = 1}):Play()
+	if G.TINNITUS_SOUND ~= 0 then
+		if tinnitus then tinnitus:Destroy() end
+		tinnitus = Instance.new("Sound"); tinnitus.SoundId = "rbxassetid://" .. G.TINNITUS_SOUND
+		tinnitus.Volume = G.TINNITUS_VOLUME * k; tinnitus.Parent = SoundService -- not in the muffled group
+		tinnitus:Play()
+		TweenService:Create(tinnitus, TweenInfo.new(dur * 0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.In, 0, false, dur * 0.4), {Volume = 0}):Play()
+		local t = tinnitus; task.delay(dur + 0.1, function() t:Destroy() end)
+	end
+end
+
+local function lineClear(from, to)
+	-- solid things block the flash; invisible helper parts (barricade blockers etc.) don't
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.RespectCanCollide = true
+	local ignore = {plr.Character, cam}
+	for _ = 1, 8 do
+		rp.FilterDescendantsInstances = ignore
+		local hit = workspace:Raycast(from, to - from, rp)
+		if not hit then return true end
+		if hit.Instance.Transparency < 0.95 then return false end
+		table.insert(ignore, hit.Instance)
+	end
+	return false
+end
+
 remotes:WaitForChild("FlashBang").OnClientEvent:Connect(function(pos)
+	local hum = myHum()
+	if not hum or hum.Health <= 0 then return end
 	local from = cam.CFrame.Position
 	local to = pos - from
 	local d = to.Magnitude
-	if d > 60 then return end
-	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
-	rp.FilterDescendantsInstances = {plr.Character, cam}; rp.RespectCanCollide = true
-	local hit = workspace:Raycast(from, to * 0.98, rp)
-	if hit then return end -- behind cover
-	local facing = cam.CFrame.LookVector:Dot(to.Unit)
-	local k = math.clamp(1 - d / 60, 0, 1) * (facing > 0.4 and 1 or (facing > -0.2 and 0.5 or 0.2))
-	if k < 0.05 then return end
-	white.BackgroundTransparency = 1 - math.min(1, k * 1.6)
-	TweenService:Create(white, TweenInfo.new(0.8 + 3.5 * k, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {BackgroundTransparency = 1}):Play()
+	-- visual
+	local k = 0
+	if d <= G.FLASH_CLOSE * M then
+		k = 1
+	elseif d <= G.FLASH_VIS_MAX * M then
+		local facing = cam.CFrame.LookVector:Dot(to.Unit) >= math.cos(math.rad(G.FLASH_FACING_DEG))
+		if facing and lineClear(from, pos) then
+			if d <= G.FLASH_FULL * M then k = 1
+			else k = 0.85 * (1 - (d - G.FLASH_FULL * M) / ((G.FLASH_VIS_MAX - G.FLASH_FULL) * M)) + 0.15 end
+		end
+	end
+	if k > 0 then blind(k) end
+	-- hearing
+	if d <= G.FLASH_HEAR * M then
+		deafen(math.clamp(1.15 - d / (G.FLASH_HEAR * M), 0.35, 1))
+	end
 end)
 
 -- ===== nearby grenade / flashbang warning =====

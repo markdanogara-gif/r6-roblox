@@ -28,6 +28,7 @@ B.List = { -- action, label, default (shown in Settings in this order)
 	{"SlowWalk", "Slow walk (hold)", "LeftAlt"},
 	{"Vault", "Vault", "Space"},
 	{"Ping", "Ping", "Z"},
+	{"Drone", "Drone (shown on the HUD; drones not built yet)", "Five"},
 	{"Cursor", "Free cursor", "M"},
 	{"Settings", "Settings menu", "P"},
 }

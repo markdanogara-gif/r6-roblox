@@ -274,6 +274,29 @@ remotes.Fire.OnServerEvent:Connect(function(plr, origin, dir)
 	end
 end)
 
+-- while vaulting, the player's parts go in group "Vaulting" (set by FPControls) so they slide over sills/frames
+do
+	local PS = game:GetService("PhysicsService")
+	if not PS:IsCollisionGroupRegistered("Vaulting") then PS:RegisterCollisionGroup("Vaulting") end
+	for _, g in ipairs({"Default", "Projectile", "BarricadeBlocker", "ProjectileBlocker"}) do
+		if PS:IsCollisionGroupRegistered(g) then PS:CollisionGroupSetCollidable("Vaulting", g, false) end
+	end
+end
+-- vaulting through a window smashes its glass (client finds it, server checks it's real glass right by the player)
+local vaultBreak = remotes:FindFirstChild("VaultBreak")
+if not vaultBreak then vaultBreak = Instance.new("RemoteEvent"); vaultBreak.Name = "VaultBreak"; vaultBreak.Parent = remotes end
+vaultBreak.OnServerEvent:Connect(function(plr, glass, dir)
+	local char = plr.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not alive(char) or not root or typeof(glass) ~= "Instance" or not glass:IsA("BasePart") or not glass.Parent then return end
+	if not glass:GetAttribute("Glass") or not glass:IsDescendantOf(workspace) then return end
+	local l = glass.CFrame:PointToObjectSpace(root.Position)
+	local hs = glass.Size / 2 + Vector3.new(4, 4, 4)
+	if math.abs(l.X) > hs.X or math.abs(l.Y) > hs.Y or math.abs(l.Z) > hs.Z then return end
+	dir = (typeof(dir) == "Vector3" and dir.Magnitude > 0.1) and dir.Unit or root.CFrame.LookVector
+	D.Damage(glass, glass.Position, "melee", dir)
+end)
+
 remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
 	if not alive(char) or typeof(dir) ~= "Vector3" then return end

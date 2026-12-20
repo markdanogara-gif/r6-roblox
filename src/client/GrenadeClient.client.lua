@@ -343,9 +343,10 @@ remotes:WaitForChild("FlashBang").OnClientEvent:Connect(function(pos)
 end)
 
 -- ===== nearby grenade / flashbang warning =====
--- An arrow on a ring round the crosshair points toward each live projectile (tagged LiveProjectile by the
--- server) within G.WARN_RANGE, with a small icon of the device inside a dark disc. A frag within
--- G.WARN_DANGER turns red. Arrows fade in/out and are removed once the projectile is gone or far away.
+-- Each live projectile (tagged LiveProjectile by the server) within G.WARN_RANGE gets a red disc with a
+-- white icon of the device. On screen it sits on the projectile itself with a white chevron above it
+-- (as in Mark's reference); off screen it moves to a ring round the crosshair with an arrow pointing to it.
+-- A frag within G.WARN_DANGER pulses. Fades in/out; removed once the projectile is gone or far away.
 local CollectionService = game:GetService("CollectionService")
 local warnGui = Instance.new("ScreenGui"); warnGui.Name = "ProjectileWarning"; warnGui.IgnoreGuiInset = true
 warnGui.ResetOnSpawn = false; warnGui.DisplayOrder = 6; warnGui.Parent = plr:WaitForChild("PlayerGui")
@@ -377,11 +378,18 @@ end
 local warnings = {} -- model -> {root, arrow, tint, kind, a}
 local function newWarning(kind)
 	local root = Instance.new("Frame"); root.AnchorPoint = Vector2.new(0.5, 0.5); root.BackgroundTransparency = 1
-	root.Size = UDim2.fromOffset(34, 34); root.Parent = warnGui
+	root.Size = UDim2.fromOffset(34, 42); root.Parent = warnGui
 	local scale = Instance.new("UIScale"); scale.Parent = root
 	local canvas = Instance.new("CanvasGroup"); canvas.BackgroundTransparency = 1; canvas.Size = UDim2.fromScale(1, 1); canvas.Parent = root
-	local disc = fr(canvas, UDim2.fromOffset(30, 30), UDim2.fromScale(0.5, 0.5), DARKBG, 0.5); disc.BackgroundTransparency = 0.25
-	local stroke = Instance.new("UIStroke"); stroke.Thickness = 2; stroke.Color = WHITE; stroke.Parent = disc
+	local disc = fr(canvas, UDim2.fromOffset(28, 28), UDim2.new(0.5, 0, 0.5, 4), RED, 0.5); disc.BackgroundTransparency = 0.05
+	local stroke = Instance.new("UIStroke"); stroke.Thickness = 1.5; stroke.Color = WHITE; stroke.Transparency = 1; stroke.Parent = disc
+	-- white chevron above the disc (on-screen mode)
+	local chev = Instance.new("Frame"); chev.BackgroundTransparency = 1; chev.AnchorPoint = Vector2.new(0.5, 0.5)
+	chev.Size = UDim2.fromOffset(14, 8); chev.Position = UDim2.new(0.5, 0, 0.5, -16); chev.Parent = canvas
+	for i, rot in ipairs({-35, 35}) do
+		local b = fr(chev, UDim2.fromOffset(9, 2.5), UDim2.fromOffset(i == 1 and 3.6 or 10.4, 4), WHITE)
+		b.Rotation = rot
+	end
 	local iconBox = Instance.new("Frame"); iconBox.BackgroundTransparency = 1; iconBox.AnchorPoint = Vector2.new(0.5, 0.5)
 	iconBox.Size = UDim2.fromOffset(24, 24); iconBox.Position = UDim2.fromScale(0.5, 0.5); iconBox.Parent = disc
 	local tint = makeIcon(iconBox, kind)
@@ -389,7 +397,7 @@ local function newWarning(kind)
 	local arrow = Instance.new("TextLabel"); arrow.BackgroundTransparency = 1; arrow.AnchorPoint = Vector2.new(0.5, 0.5)
 	arrow.Size = UDim2.fromOffset(20, 16); arrow.Text = "\u{25B2}"; arrow.Font = Enum.Font.GothamBold; arrow.TextSize = 18
 	arrow.TextColor3 = WHITE; arrow.TextStrokeTransparency = 0.4; arrow.Parent = warnGui
-	return {root = root, canvas = canvas, arrow = arrow, stroke = stroke, tint = tint, kind = kind, a = 0, scale = scale}
+	return {root = root, canvas = canvas, arrow = arrow, stroke = stroke, tint = tint, kind = kind, a = 0, scale = scale, chev = chev, disc = disc}
 end
 local function dropWarning(m)
 	local w = warnings[m]; if not w then return end
@@ -422,18 +430,29 @@ RunService.RenderStepped:Connect(function(dt)
 		else
 			local body = m.PrimaryPart
 			if body then
-				-- direction on screen: flattened into the camera's horizontal plane, so "ahead" is up
-				local rel = cam.CFrame:PointToObjectSpace(body.Position)
-				local ang = math.atan2(rel.X, -rel.Z) -- 0 = straight ahead
-				local r = RING_R * s
-				local px, py = cx + math.sin(ang) * r, cy - math.cos(ang) * r
-				w.root.Position = UDim2.fromOffset(px, py); w.scale.Scale = s
-				w.arrow.Position = UDim2.fromOffset(px + math.sin(ang) * 25 * s, py - math.cos(ang) * 25 * s)
-				w.arrow.Rotation = math.deg(ang); w.arrow.TextSize = 18 * s; w.arrow.Size = UDim2.fromOffset(20 * s, 16 * s)
+				local sp = cam:WorldToViewportPoint(body.Position)
+				local onScreen = sp.Z > 0 and sp.X > 20 and sp.X < vp.X - 20 and sp.Y > 30 and sp.Y < vp.Y - 20
+				w.scale.Scale = s
+				if onScreen then
+					-- on the projectile itself, chevron above
+					w.root.Position = UDim2.fromOffset(sp.X, sp.Y - 4 * s)
+					w.arrow.Visible = false; w.chev.Visible = true; w.stroke.Transparency = 1
+				else
+					-- direction on screen: flattened into the camera's horizontal plane, so "ahead" is up
+					local rel = cam.CFrame:PointToObjectSpace(body.Position)
+					local ang = math.atan2(rel.X, -rel.Z) -- 0 = straight ahead
+					local r = RING_R * s
+					local px, py = cx + math.sin(ang) * r, cy - math.cos(ang) * r
+					w.root.Position = UDim2.fromOffset(px, py)
+					w.arrow.Position = UDim2.fromOffset(px + math.sin(ang) * 25 * s, py + 4 * s - math.cos(ang) * 25 * s)
+					w.arrow.Rotation = math.deg(ang); w.arrow.TextSize = 18 * s; w.arrow.Size = UDim2.fromOffset(20 * s, 16 * s)
+					w.arrow.Visible = true; w.chev.Visible = false; w.stroke.Transparency = 0
+				end
+				-- a frag close enough to kill pulses
 				local danger = w.kind == "Frag" and d and d <= G.WARN_DANGER
-				local col = danger and RED or WHITE
-				w.stroke.Color = col; w.arrow.TextColor3 = col
-				for _, f in ipairs(w.tint) do f.BackgroundColor3 = col end
+				local pulse = danger and (0.5 + 0.5 * math.sin(os.clock() * 18)) or 0
+				w.disc.BackgroundColor3 = RED:Lerp(Color3.fromRGB(255, 140, 120), pulse)
+				w.arrow.TextColor3 = RED
 			end
 			w.canvas.GroupTransparency = 1 - w.a
 			w.arrow.TextTransparency = 1 - w.a; w.arrow.TextStrokeTransparency = 1 - 0.6 * w.a

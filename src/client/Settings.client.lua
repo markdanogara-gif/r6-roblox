@@ -144,6 +144,12 @@ refreshPick()
 -- ===== key binds (Controls page) =====
 local yBinds = 8 + #SENS * 54 + 4
 label("Key binds (click, then press a key or mouse button; Esc cancels)", 20, yBinds, 520, 14, DIM, nil, ctrlPage)
+-- Roblox can't read mouse side buttons (4/5) directly. Mapping them to a spare key (e.g. F13 / F14) in the
+-- mouse's own software makes them bindable here like any key.
+do
+	local hint = label("Mouse side buttons: set them to a spare key (e.g. F13 / F14) in your mouse software, then bind that key.", 0, 0, 360, 12, DIM, nil, ctrlPage)
+	hint.Position = UDim2.new(0, 180, 1, -46); hint.Size = UDim2.fromOffset(360, 34); hint.TextWrapped = true
+end
 local list = make("ScrollingFrame", {Position = UDim2.fromOffset(20, yBinds + 26), Size = UDim2.new(1, -40, 1, -(yBinds + 26) - 56),
 	BackgroundColor3 = DARK, BackgroundTransparency = 0.4, BorderSizePixel = 0, ScrollBarThickness = 6,
 	CanvasSize = UDim2.fromOffset(0, #Binds.List * 32 + 6)}, ctrlPage)

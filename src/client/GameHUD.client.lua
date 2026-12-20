@@ -867,28 +867,42 @@ PPS.PromptHidden:Connect(function(pr)
 end)
 
 -- ============================================================
--- PING (Z): yellow marker with the player's slot number, ~6 s
+-- PING (Z): yellow marker with the player's slot number; one per player, 10 s
 -- ============================================================
 task.spawn(function()
 	local pingRemote = RS:WaitForChild("MechRemotes"):WaitForChild("Ping", 30)
 	if not pingRemote then return end
-	pingRemote.OnClientEvent:Connect(function(pos, slot)
+	local PING_LIFE = 10
+	local pings = {} -- one marker per player: a new ping moves it and restarts its 10 s
+	local function makeMarker(slot)
 		local a = Instance.new("Part"); a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false
-		a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2); a.Position = pos; a.Parent = workspace.CurrentCamera
+		a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2); a.Parent = workspace.CurrentCamera
 		local bb = Instance.new("BillboardGui")
-		bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.Size = UDim2.fromOffset(34, 46); bb.Adornee = a
-		bb.SizeOffset = Vector2.new(0, 0.5); bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
+		bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.Size = UDim2.fromOffset(34, 60); bb.Adornee = a
+		bb.SizeOffset = Vector2.new(0, 0.5); bb.ResetOnSpawn = false; bb.Parent = plr.PlayerGui
 		local d = box(bb, UDim2.fromOffset(17, 15), UDim2.fromOffset(22, 22), OBJ, 0)
 		d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45; stroke(d, Color3.fromRGB(30, 30, 0), 1.5, 0.2)
 		local t = text(bb, tostring(slot or 1), 17, DARK, FX, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 22)); t.ZIndex = 3
-		local stem = box(bb, UDim2.fromOffset(16, 30), UDim2.fromOffset(2, 16), OBJ, 0.1)
+		box(bb, UDim2.fromOffset(16, 30), UDim2.fromOffset(2, 16), OBJ, 0.1)
 		local dist = text(bb, "", 12, OBJ, FB, UDim2.fromOffset(-20, 44), UDim2.fromOffset(74, 14))
-		dist.TextStrokeTransparency = 0.5; bb.Size = UDim2.fromOffset(34, 60)
-		local conn = RunService.RenderStepped:Connect(function()
-			dist.Text = string.format("%dm", math.floor((cam.CFrame.Position - pos).Magnitude / 3.25 + 0.5))
+		dist.TextStrokeTransparency = 0.5
+		local m = {part = a, bb = bb, label = t}
+		m.conn = RunService.RenderStepped:Connect(function()
+			dist.Text = string.format("%dm", math.floor((cam.CFrame.Position - a.Position).Magnitude / 3.25 + 0.5))
 		end)
-		task.delay(6, function() conn:Disconnect(); bb:Destroy(); a:Destroy() end)
+		return m
+	end
+	pingRemote.OnClientEvent:Connect(function(pos, slot, who)
+		local key = who or "?"
+		local m = pings[key]
+		if not m then m = makeMarker(slot); pings[key] = m end
+		m.part.Position = pos; m.label.Text = tostring(slot or 1)
+		local stamp = os.clock(); m.stamp = stamp
+		task.delay(PING_LIFE, function()
+			if pings[key] ~= m or m.stamp ~= stamp then return end -- moved since: that ping's own timer runs
+			pings[key] = nil; m.conn:Disconnect(); m.bb:Destroy(); m.part:Destroy()
+		end)
 		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://9116673944"; s.Volume = 0.25; s.PlaybackSpeed = 3; s.Parent = gui
-		s:Play(); game:GetService("Debris"):AddItem(s, 2); local _ = stem
+		s:Play(); game:GetService("Debris"):AddItem(s, 2)
 	end)
 end)

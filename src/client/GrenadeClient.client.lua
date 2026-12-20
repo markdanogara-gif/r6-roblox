@@ -3,7 +3,9 @@
 -- Frag: the pin comes out when you press, so it's cooking - it goes off 3.5 s later wherever it is,
 -- and the crosshair blinks faster as the fuse runs down (GunClient reads the CookStart attribute).
 -- Flashbang: same throw, but the fuse only starts when it leaves your hand (no cooking).
--- While held, a solid white line shows the flight path with its bounces up to where it goes off.
+-- While held, a solid flat white line (beams, no glow) runs from the grenade in your hand along the
+-- flight path with its bounces, and a throw crosshair (dot, ring, 4 arcs) replaces the gun crosshair;
+-- for a cooking frag the throw crosshair blinks red, faster as the fuse runs down.
 -- The server (MechanicsServer) owns fuse, flight and explosion; both use the shared Grenade.Step.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -31,9 +33,50 @@ local function newPart(size, color, shape, parent)
 	p.Parent = parent
 	return p
 end
-for i = 1, 120 do segs[i] = newPart(Vector3.new(0.05, 0.05, 1), Color3.new(1, 1, 1), nil, preview) end
-local endDot = newPart(Vector3.new(0.22, 0.22, 0.22), Color3.new(1, 1, 1), Enum.PartType.Ball, preview)
-local HIDE = CFrame.new(0, -1e4, 0)
+-- trajectory: flat white beams between attachments on one invisible anchor part
+local SEG_N = 120
+local anchor = newPart(Vector3.new(0.1, 0.1, 0.1), Color3.new(1, 1, 1), nil, preview)
+anchor.Transparency = 1; anchor.CFrame = CFrame.new()
+local atts = {}
+for i = 1, SEG_N + 1 do local a = Instance.new("Attachment"); a.Parent = anchor; atts[i] = a end
+for i = 1, SEG_N do
+	local b = Instance.new("Beam")
+	b.Attachment0, b.Attachment1 = atts[i], atts[i + 1]
+	b.Color = ColorSequence.new(Color3.new(1, 1, 1)); b.LightEmission = 0; b.LightInfluence = 0
+	b.Transparency = NumberSequence.new(0); b.FaceCamera = true; b.Segments = 1
+	b.Width0, b.Width1 = 0.075, 0.075; b.Enabled = false; b.Parent = anchor
+	segs[i] = b
+end
+
+-- throw crosshair (dot + ring + top/bottom arcs + left/right brackets), shown while holding
+local xGui = Instance.new("ScreenGui"); xGui.Name = "ThrowCrosshair"; xGui.IgnoreGuiInset = true; xGui.ResetOnSpawn = false
+xGui.DisplayOrder = 5; xGui.Enabled = false; xGui.Parent = plr:WaitForChild("PlayerGui")
+local xParts = {}
+local function circle(parent, d, cx, cy, filled)
+	local f = Instance.new("Frame"); f.AnchorPoint = Vector2.new(0.5, 0.5); f.Size = UDim2.fromOffset(d, d)
+	f.Position = UDim2.new(0, cx, 0, cy); f.BackgroundColor3 = Color3.new(1, 1, 1); f.BorderSizePixel = 0
+	f.BackgroundTransparency = filled and 0 or 1; f.Parent = parent
+	local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1, 0); c.Parent = f
+	if not filled then
+		local s = Instance.new("UIStroke"); s.Color = Color3.new(1, 1, 1); s.Thickness = 2; s.Parent = f
+		table.insert(xParts, s)
+	else table.insert(xParts, f) end
+	return f
+end
+local xRoot = Instance.new("Frame"); xRoot.BackgroundTransparency = 1; xRoot.Size = UDim2.fromOffset(0, 0)
+xRoot.Position = UDim2.fromScale(0.5, 0.5); xRoot.Parent = xGui
+circle(xRoot, 4, 0, 0, true)
+circle(xRoot, 18, 0, 0, false)
+local ARC_R = 30
+for _, d in ipairs({{0, -1, 26, 8}, {0, 1, 26, 8}, {-1, 0, 8, 22}, {1, 0, 8, 22}}) do -- clip a slice of a big ring
+	local clip = Instance.new("Frame"); clip.BackgroundTransparency = 1; clip.ClipsDescendants = true
+	clip.AnchorPoint = Vector2.new(0.5, 0.5); clip.Size = UDim2.fromOffset(d[3], d[4])
+	clip.Position = UDim2.fromOffset(d[1] * (ARC_R - 2), d[2] * (ARC_R - 2)); clip.Parent = xRoot
+	circle(clip, ARC_R * 2, d[3] / 2 - d[1] * (ARC_R - 2), d[4] / 2 - d[2] * (ARC_R - 2), false)
+end
+local function setCrossColor(col)
+	for _, o in ipairs(xParts) do if o:IsA("UIStroke") then o.Color = col else o.BackgroundColor3 = col end end
+end
 
 -- ===== FP hands (same style as the reinforce hands) =====
 local function makeHands()
@@ -61,8 +104,8 @@ local function reEquip()
 end
 local function clear(keepHandsFor)
 	holding = false
-	plr:SetAttribute("CookStart", nil)
-	preview.Parent = nil
+	plr:SetAttribute("CookStart", nil); plr:SetAttribute("ThrowAim", nil)
+	preview.Parent = nil; xGui.Enabled = false
 	if nade then nade:Destroy(); nade = nil end
 	if hands then
 		local h = hands
@@ -85,7 +128,7 @@ local function start(k)
 	if hands then hands:Destroy() end
 	hands, handParts = makeHands(); hands.Parent = cam
 	nade, nadeList = G.Build(true, k); nade.Parent = hands
-	preview.Parent = cam
+	preview.Parent = cam; xGui.Enabled = true; plr:SetAttribute("ThrowAim", true)
 end
 
 local function throw()
@@ -154,18 +197,23 @@ RunService.RenderStepped:Connect(function()
 		local up = ease(held / 0.3)
 		L = Vector3.new(-0.55, -2.0, -1.2):Lerp(Vector3.new(-0.45, -0.75, -1.6), up)  -- left hand points at the target
 		R = Vector3.new(0.6, -2.0, -1.0):Lerp(Vector3.new(0.55, -0.45, -1.05), up)  -- right hand cocked back
-		local pts = simulate(KINDS[kind].cook and (FUSE - held) or FUSE)
-		for i, sg in ipairs(segs) do
-			local a, b = pts[i], pts[i + 1]
-			if a and b and (b - a).Magnitude > 1e-3 then
-				local len = (b - a).Magnitude
-				sg.Size = Vector3.new(0.05, 0.05, len + 0.03)
-				sg.CFrame = CFrame.lookAt((a + b) / 2, b)
-			else
-				sg.CFrame = HIDE
+		local pts = simulate(KINDS[kind].cook and (FUSE - held) or (G.FLASH_AIR + G.FLASH_IMPACT))
+		-- start the drawn line at the grenade in your hand and blend into the true path over ~8 studs
+		local handOff = (cam.CFrame * CFrame.new(R + Vector3.new(0.2, -0.05, -0.55))).Position - pts[1]
+		local dist = 0
+		for i = 1, SEG_N + 1 do
+			local p = pts[i]
+			if p then
+				if i > 1 then dist += (p - pts[i - 1]).Magnitude end
+				local k = 1 - ease(dist / 8)
+				atts[i].WorldPosition = p + handOff * k
 			end
 		end
-		endDot.CFrame = CFrame.new(pts[#pts])
+		for i, sg in ipairs(segs) do sg.Enabled = pts[i + 1] ~= nil and (pts[i + 1] - pts[i]).Magnitude > 1e-3 end
+		-- cooking frag: throw crosshair blinks red, faster as the fuse runs down
+		local col = Color3.new(1, 1, 1)
+		if KINDS[kind].cook and (held * (3 + held * 2.5)) % 1 < 0.5 then col = Color3.fromRGB(255, 70, 50) end
+		setCrossColor(col)
 	else
 		local k = ease(((now - (throwT or now)) / 0.25))
 		L = Vector3.new(-0.45, -0.75, -1.6):Lerp(Vector3.new(-0.6, -1.6, -1.1), k)

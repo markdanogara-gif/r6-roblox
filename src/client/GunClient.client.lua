@@ -416,6 +416,29 @@ end)
 
 -- ===== per frame =====
 -- shooting + camera recoil run after FPControls' lean (Camera+1)
+-- ===== mouse sensitivity (Settings > Controls) =====
+-- Roblox's camera turns the view from raw mouse input (MouseDeltaSensitivity doesn't reach it), so we
+-- take the turn it just made this frame and rescale it: yaw x SensX, pitch x SensY, both x AdsSens while
+-- aiming (blended with the sights). lastYaw/lastPitch are the view at the very end of the previous frame.
+local lastYaw, lastPitch
+local function yawPitch(c) local x, y = c:ToEulerAnglesYXZ(); return y, x end
+RunService:BindToRenderStep("GunSensitivity", Enum.RenderPriority.Camera.Value + 1, function()
+	if not lastYaw or cursorFree() or _G.MechMenuOpen then return end
+	local c = cam.CFrame
+	local yaw, pitch = yawPitch(c)
+	local dy = (yaw - lastYaw + math.pi) % (2 * math.pi) - math.pi
+	local dp = pitch - lastPitch
+	if math.abs(dy) > 0.6 or math.abs(dp) > 0.6 then return end -- teleport / respawn, not the mouse
+	local ads = plr:GetAttribute("AdsSens") or C.Shared.AdsSensitivity
+	local m = 1 + (ads - 1) * ease(adsK)
+	local sx, sy = (plr:GetAttribute("SensX") or 1) * m, (plr:GetAttribute("SensY") or 1) * m
+	if math.abs(sx - 1) < 1e-3 and math.abs(sy - 1) < 1e-3 then return end
+	cam.CFrame = CFrame.new(c.Position) * CFrame.fromEulerAnglesYXZ(math.clamp(lastPitch + dp * sy, -1.39, 1.39), lastYaw + dy * sx, 0)
+end)
+RunService:BindToRenderStep("GunSensitivityEnd", Enum.RenderPriority.Last.Value, function()
+	lastYaw, lastPitch = yawPitch(cam.CFrame)
+end)
+
 RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, function(dt)
 	if cur then
 		local now = os.clock()
@@ -432,22 +455,6 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 		local k = ease(adsK)
 		local hf = hipFov()
 		cam.FieldOfView = hf + (g.AdsFov * hf / C.Shared.HipFov - hf) * k
-	end
-	-- mouse sensitivity (Settings > Controls): SensX scales both axes through Roblox's camera, SensY is applied
-	-- as an extra pitch correction on top, AdsSens multiplies both while aiming.
-	do
-		local sx = plr:GetAttribute("SensX") or 1
-		local sy = plr:GetAttribute("SensY") or 1
-		local ads = plr:GetAttribute("AdsSens") or C.Shared.AdsSensitivity
-		UIS.MouseDeltaSensitivity = sx * (1 + (ads - 1) * ease(adsK))
-		if math.abs(sy - sx) > 1e-3 and not cursorFree() then
-			local md = UIS:GetMouseDelta() -- already scaled by MouseDeltaSensitivity
-			local gs = UserSettings():GetService("UserGameSettings").MouseSensitivity
-			local extra = -md.Y * 0.0015 * math.pi * gs * (sy / sx - 1)
-			local c = cam.CFrame
-			local rot = (c - c.Position) * CFrame.Angles(extra, 0, 0)
-			if math.abs(rot.LookVector.Y) < 0.98 then cam.CFrame = CFrame.new(c.Position) * rot end
-		end
 	end
 	-- apply recoil to the camera smoothly
 	local step = math.min(1, dt * 28)
@@ -469,8 +476,9 @@ end)
 
 RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5, function(dt)
 	-- crosshair
-	local show = cur ~= nil and not cursorFree() and adsK < 0.5
-	local noGun = cur == nil and not cursorFree()
+	local throwing = plr:GetAttribute("ThrowAim") == true -- GrenadeClient draws its own throw crosshair
+	local show = cur ~= nil and not cursorFree() and adsK < 0.5 and not throwing
+	local noGun = cur == nil and not cursorFree() and not throwing
 	local gap = 6
 	if cur then
 		local half = math.rad(cam.FieldOfView / 2)

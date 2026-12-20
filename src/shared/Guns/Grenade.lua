@@ -136,7 +136,13 @@ function G.BuildPhysical(cf)
 end
 
 -- ===== flight: one shared simulation, so the client's arc preview is exactly where the server's grenade goes =====
-G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 3.5, 55, 8, 1.6 -- frags + flashbangs both go off 3.5 s in
+-- THROW RANGE: G.SPEED is the launch speed (studs/s) along your aim, G.LIFT an extra upward push.
+-- Raise SPEED to throw farther (55 was the old value). The arc preview uses the same numbers.
+G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 3.5, 78, 9, 1.6 -- frag fuse 3.5 s (cookable)
+-- Flashbang bang: Mark's clip (repo audio/flashbang.ogg). Put its Roblox audio id here once uploaded;
+-- 0 = use the old placeholder bang.
+G.FLASH_SOUND = 0
+G.FLASH_AIR, G.FLASH_IMPACT = 3, 2 -- flashbang: 3 s after the throw, or 2 s after it first touches a surface
 G.DT = 1 / 60
 G.BOUNCE = 0.3      -- fraction of the into-surface speed kept on a bounce
 G.KEEP = 0.6         -- fraction of the along-surface speed kept on a bounce
@@ -155,17 +161,17 @@ function G.Step(p, v, params)
 	local delta = (v + nv) * 0.5 * dt
 	if delta.Magnitude < 1e-5 then return p, Vector3.zero, false end
 	local hit = workspace:Spherecast(p, G.RADIUS, delta, params)
-	if not hit then return p + delta, nv, false end
+	if not hit then return p + delta, nv, false, false end
 	local n = hit.Normal
 	p = p + delta.Unit * hit.Distance + n * 0.02
 	local into = -nv:Dot(n)
 	local vt = nv + n * into
 	if into > G.MIN_BOUNCE then
-		return p, vt * G.KEEP + n * into * G.BOUNCE, true
+		return p, vt * G.KEEP + n * into * G.BOUNCE, true, true
 	end
 	vt = vt * math.max(0, 1 - G.ROLL_DRAG * dt)
 	if vt.Magnitude < 0.3 then vt = Vector3.zero end
-	return p, vt, false
+	return p, vt, false, true -- 4th value: touched a surface this step
 end
 
 -- Place an anchored (viewmodel) grenade.

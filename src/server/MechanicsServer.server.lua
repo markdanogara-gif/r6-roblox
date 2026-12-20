@@ -449,7 +449,8 @@ local function flash(pos)
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
 	game:GetService("Debris"):AddItem(a, 5)
-	playCue(a, {id = GRENADE_SOUND, vol = 0.9, pitch = 1.6, start = 0})
+	if Grenade.FLASH_SOUND ~= 0 then playCue(a, {id = Grenade.FLASH_SOUND, vol = 1, pitch = 1, start = 0})
+	else playCue(a, {id = GRENADE_SOUND, vol = 0.9, pitch = 1.6, start = 0}) end
 	flashRemote:FireAllClients(pos)
 end
 local function handPos(char)
@@ -508,13 +509,26 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	params.FilterDescendantsInstances = {char, m}
 	local spin, rot, acc = CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0, 0
 	local spoonOff = false
+	local done = false
+	local function boom()
+		if done or not m.Parent then return end
+		done = true
+		m:Destroy()
+		if kind == "Flash" then flash(pos) else explode(pos, plr) end
+	end
+	local touched = false
 	local flight
 	flight = RunService.Heartbeat:Connect(function(dt)
 		if not m.Parent then flight:Disconnect(); return end
 		acc = math.min(acc + dt, 0.25)
 		while acc >= Grenade.DT do
 			acc -= Grenade.DT
-			pos, vel = Grenade.Step(pos, vel, params)
+			local contact
+			pos, vel, _, contact = Grenade.Step(pos, vel, params)
+			if contact and not touched then
+				touched = true
+				if kind == "Flash" then task.delay(Grenade.FLASH_IMPACT, boom) end -- flash: 2 s after first impact
+			end
 		end
 		rot += vel.Magnitude * dt * 2.5
 		local axis = vel.Magnitude > 0.1 and Vector3.yAxis:Cross(vel).Unit or Vector3.xAxis
@@ -534,12 +548,11 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		end
 	end)
 	m.Destroying:Connect(function() flight:Disconnect() end)
-	local rest = (kind == "Flash") and GRENADE_FUSE or math.max(0.05, GRENADE_FUSE - (now - c.t0))
-	task.delay(rest, function()
-		if not m.Parent then return end
-		m:Destroy()
-		if kind == "Flash" then flash(pos) else explode(pos, plr) end
-	end)
+	if kind == "Flash" then
+		task.delay(Grenade.FLASH_AIR, function() if not touched then boom() end end) -- never landed: 3 s
+	else
+		task.delay(math.max(0.05, GRENADE_FUSE - (now - c.t0)), boom) -- frag: what's left of the cooked fuse
+	end
 end)
 local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES); p:SetAttribute("HUD_Special", FLASHBANGS); cooking[p] = nil end
 Players.PlayerAdded:Connect(function(p) refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end)
@@ -608,6 +621,6 @@ pingRemote.OnServerEvent:Connect(function(p, pos)
 	if typeof(pos) ~= "Vector3" or pos.Magnitude > 1e5 then return end
 	if lastPing[p] and os.clock() - lastPing[p] < 0.5 then return end
 	lastPing[p] = os.clock()
-	pingRemote:FireAllClients(pos, 1, p)
+	pingRemote:FireAllClients(pos, 1, p) -- clients keep one marker per player (a new ping moves it)
 end)
 Players.PlayerRemoving:Connect(function(p) lastPing[p] = nil end)

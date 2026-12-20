@@ -449,7 +449,7 @@ local function flash(pos)
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
 	game:GetService("Debris"):AddItem(a, 5)
-	if Grenade.FLASH_SOUND ~= 0 then playCue(a, {id = Grenade.FLASH_SOUND, vol = 1, pitch = 1, start = 0})
+	if Grenade.FLASH_SOUND ~= 0 then playCue(a, {id = Grenade.FLASH_SOUND, vol = 2.5, pitch = 1, start = 0})
 	else playCue(a, {id = GRENADE_SOUND, vol = 0.9, pitch = 1.6, start = 0}) end
 	flashRemote:FireAllClients(pos)
 end

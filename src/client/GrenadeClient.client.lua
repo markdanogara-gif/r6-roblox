@@ -211,12 +211,11 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 		for i, sg in ipairs(segs) do sg.Enabled = pts[i + 1] ~= nil and (pts[i + 1] - pts[i]).Magnitude > 1e-3 end
-		-- cooking frag: the throw crosshair pulses smoothly white -> red about once a second, speeding up
-		-- to a rapid pulse over the last second before it goes off
+		-- cooking frag: the throw crosshair pulses white -> red, the pulse rate rising steadily from
+		-- 1 per second at the pin pull to about 9 per second as it goes off
 		local col = Color3.new(1, 1, 1)
 		if KINDS[kind].cook then
-			local left = FUSE - held
-			local hz = left > 1.2 and 1.1 or (1.1 + (1 - left / 1.2) * 7)
+			local hz = 1 + 8 * math.clamp(held / FUSE, 0, 1)
 			pulsePhase += dt * hz
 			local k = 0.5 - 0.5 * math.cos(pulsePhase * 2 * math.pi)
 			col = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(255, 60, 45), k)

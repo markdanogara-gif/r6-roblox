@@ -22,6 +22,7 @@ local FUSE = G.FUSE
 local KINDS = {Frag = {bind = "Grenade", attr = "HUD_Gadget", cook = true}, Flash = {bind = "Flash", attr = "HUD_Special", cook = false}}
 
 local holding, kind, t0, stowed, throwT
+local pulsePhase = 0
 local hands, handParts, nade, nadeList
 local preview = Instance.new("Folder"); preview.Name = "GrenadeArc"
 local segs = {}
@@ -120,7 +121,7 @@ local function start(k)
 	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen then return end
 	if plr:GetAttribute(KINDS[k].attr) == 0 then return end
 	if throwT and os.clock() - throwT < 0.35 then return end
-	holding, kind, t0, throwT = true, k, os.clock(), nil
+	holding, kind, t0, throwT = true, k, os.clock(), nil; pulsePhase = 0
 	remotes:WaitForChild("Grenade"):FireServer("Cook", k)
 	if KINDS[k].cook then plr:SetAttribute("CookStart", t0) end
 	local tool = plr.Character:FindFirstChildOfClass("Tool")
@@ -186,7 +187,7 @@ local function simulate(timeLeft)
 	return pts
 end
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt)
 	if not hands or not handParts then return end
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 	local now = os.clock()
@@ -210,9 +211,16 @@ RunService.RenderStepped:Connect(function()
 			end
 		end
 		for i, sg in ipairs(segs) do sg.Enabled = pts[i + 1] ~= nil and (pts[i + 1] - pts[i]).Magnitude > 1e-3 end
-		-- cooking frag: throw crosshair blinks red, faster as the fuse runs down
+		-- cooking frag: the throw crosshair pulses smoothly white -> red about once a second, speeding up
+		-- to a rapid pulse over the last second before it goes off
 		local col = Color3.new(1, 1, 1)
-		if KINDS[kind].cook and (held * (3 + held * 2.5)) % 1 < 0.5 then col = Color3.fromRGB(255, 70, 50) end
+		if KINDS[kind].cook then
+			local left = FUSE - held
+			local hz = left > 1.2 and 1.1 or (1.1 + (1 - left / 1.2) * 7)
+			pulsePhase += dt * hz
+			local k = 0.5 - 0.5 * math.cos(pulsePhase * 2 * math.pi)
+			col = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(255, 60, 45), k)
+		else pulsePhase = 0 end
 		setCrossColor(col)
 	else
 		local k = ease(((now - (throwT or now)) / 0.25))

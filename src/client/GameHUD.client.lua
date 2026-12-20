@@ -902,7 +902,5 @@ task.spawn(function()
 			if pings[key] ~= m or m.stamp ~= stamp then return end -- moved since: that ping's own timer runs
 			pings[key] = nil; m.conn:Disconnect(); m.bb:Destroy(); m.part:Destroy()
 		end)
-		local s = Instance.new("Sound"); s.SoundId = "rbxassetid://9116673944"; s.Volume = 0.25; s.PlaybackSpeed = 3; s.Parent = gui
-		s:Play(); game:GetService("Debris"):AddItem(s, 2)
 	end)
 end)

@@ -142,6 +142,7 @@ G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 3.5, 78, 9, 1.6 -- frag fuse 3.5 s (cookable)
 -- Flashbang bang: Mark's clip (repo audio/flashbang.ogg). Put its Roblox audio id here once uploaded;
 -- 0 = use the old placeholder bang.
 G.FLASH_SOUND = 92280316106124 -- uploaded by Mark Dec 20
+G.FLASH_VOLUME = 1.25 -- Roblox Sound.Volume for the bang (was 2.5, Mark: too loud)
 G.FLASH_AIR, G.FLASH_IMPACT = 3, 2 -- flashbang: 3 s after the throw, or 2 s after it first touches a surface
 G.DT = 1 / 60
 G.BOUNCE = 0.3      -- fraction of the into-surface speed kept on a bounce

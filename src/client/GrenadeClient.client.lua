@@ -276,7 +276,9 @@ end
 local hearing = Instance.new("SoundGroup"); hearing.Name = "Hearing"; hearing.Volume = 1; hearing.Parent = SoundService
 local muffle = Instance.new("EqualizerSoundEffect"); muffle.LowGain, muffle.MidGain, muffle.HighGain = 0, 0, 0
 muffle.Parent = hearing
-local function adopt(d) if d:IsA("Sound") and not d.SoundGroup then d.SoundGroup = hearing end end
+-- (the explosions themselves stay out of it, so a flashbang's own bang isn't muffled by its deafening)
+local LOUD = {["rbxassetid://" .. G.FLASH_SOUND] = true, ["rbxassetid://" .. G.FRAG_SOUND] = true}
+local function adopt(d) if d:IsA("Sound") and not d.SoundGroup and not LOUD[d.SoundId] then d.SoundGroup = hearing end end
 for _, root in ipairs({workspace, SoundService, plr:WaitForChild("PlayerGui")}) do
 	for _, d in ipairs(root:GetDescendants()) do adopt(d) end
 	root.DescendantAdded:Connect(adopt)

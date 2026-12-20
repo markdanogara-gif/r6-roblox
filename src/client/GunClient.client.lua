@@ -33,13 +33,13 @@ local inspectT = nil -- I: weapon inspect start time
 local sprintK = 0
 local walkK = 0  -- smoothed "how much we're walking" (0..1), so the walk sway fades in and out instead of freezing
 -- Pose tuning (studs / radians, in camera space). Idle = from the idle reference: gun low right, muzzle angled
--- a little in toward the crosshair, slight roll. Sprint = from the loadout reference: gun swung across the chest,
--- muzzle up and to the left, rolled over, pulled in close to the body.
+-- a little in toward the crosshair, slight roll. Sprint = gun swung across the chest, muzzle to the left and
+-- tipped down (Mark), rolled over, pulled in close to the body.
 local POSE = {
 	IdleYaw = 0.06, IdleRoll = -0.05, IdlePitch = 0.0,
 	WalkDip = 0.025, WalkIn = 0.03, WalkSwayX = 0.014, WalkSwayY = 0.011,
-	SprintPos = Vector3.new(-0.32, 0.02, 0.38), SprintRot = Vector3.new(0.32, 1.0, 0.62), -- pitch, yaw, roll
-	SprintBob = 0.02,
+	SprintPos = Vector3.new(-0.32, 0.02, 0.38), SprintRot = Vector3.new(-0.3, 1.0, 0.62), -- pitch (negative = barrel down), yaw, roll
+	SprintBob = 0.02, SprintBobRate = 2.5, -- vertical bob: size, speed (x walk cadence)
 }
 local lastSprintT = 0 -- when we were last sprinting (ADS is slower right after a sprint)
 local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
@@ -183,7 +183,7 @@ local function vmRoot()
 		local tk = sk * a
 		local bk = sk * amt
 		local P, Rr = POSE.SprintPos, POSE.SprintRot
-		off = off * CFrame.new(P.X * tk, P.Y * tk + math.sin(bobT * 2) * POSE.SprintBob * bk, P.Z * tk)
+		off = off * CFrame.new(P.X * tk, P.Y * tk + math.sin(bobT * POSE.SprintBobRate) * POSE.SprintBob * bk, P.Z * tk)
 			* CFrame.Angles(Rr.X * tk, Rr.Y * tk, Rr.Z * tk + math.sin(bobT) * 0.015 * bk)
 	end
 	a = 1 - 0.85 * adsK -- mouse sway below keeps its old strength

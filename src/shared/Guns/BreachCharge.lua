@@ -16,19 +16,13 @@ local B = {}
 B.PLACE_TIME = 2 -- seconds holding Interact to place (Mark, Dec 20)
 
 -- ===== audio (Mark will provide these) =====
--- Put the Roblox audio ids here once uploaded (Asset Manager > Import). 0 = placeholder sound below.
+-- Put the Roblox audio ids here once uploaded (Asset Manager > Import). 0 = silent.
 B.PLACE_SOUND = 0      -- breach-place: ~2 s clip played from the start of the hold (unfold, press to wall)
 B.PLACE_VOLUME = 0.8
 B.DETONATE_SOUND = 0   -- breach-detonate: the blast
 B.DETONATE_VOLUME = 1.4
--- placeholders (free Creator Store SFX already used elsewhere in the map)
-B.PLACE_FALLBACK = {
-	{t = 0.25, id = 9116785204, vol = 0.5, pitch = 1.1, start = 0.08},  -- unclip
-	{t = 0.95, id = 9113451892, vol = 0.45, pitch = 1.2, start = 0.10}, -- top half flips open
-	{t = 1.5, id = 9116673944, vol = 0.5, pitch = 1.25, start = 0.0},   -- wings snap out
-	{t = 1.95, id = 9116673944, vol = 0.7, pitch = 0.8, start = 0.0},   -- pressed onto the wall
-}
-B.DETONATE_FALLBACK = {id = 134825578212679, vol = 1.5, pitch = 0.8, start = 0}
+-- Dec 20: the placeholder sounds were removed (Mark: they don't fit). 0 = silent until his clips arrive.
+B.PLACE_FALLBACK = {}
 
 local W, WW, HH, WH, T = 0.9, 0.38, 1.2, 1.08, 0.07 -- centre width, wing width, half height, wing half height, thickness
 B.SIZE = Vector3.new(W + 2 * WW, 2 * HH, T)

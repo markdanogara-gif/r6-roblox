@@ -28,6 +28,9 @@ local function playCue(parent, c)
 	s:Play()
 	s.Ended:Connect(function() s:Destroy() end)
 end
+local function playId(parent, id, vol)
+	if id and id ~= 0 then playCue(parent, {id = id, vol = vol, pitch = 1, start = 0}) end
+end
 local D = require(script.Parent.Destruction)
 local remotes = RS:WaitForChild("MechRemotes")
 
@@ -338,8 +341,7 @@ remotes.Detonate.OnServerEvent:Connect(function(plr)
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2)
 	a.Position = center + n * 0.5; a.Parent = workspace
 	game:GetService("Debris"):AddItem(a, 6)
-	if BC.DETONATE_SOUND ~= 0 then playCue(a, {id = BC.DETONATE_SOUND, vol = BC.DETONATE_VOLUME, pitch = 1, start = 0})
-	else playCue(a, BC.DETONATE_FALLBACK) end
+	playId(a, BC.DETONATE_SOUND, BC.DETONATE_VOLUME)
 	D.Blast(pos, 3.6)
 end)
 
@@ -419,11 +421,11 @@ Players.PlayerAdded:Connect(function(p) stanceReset(p); p.CharacterAdded:Connect
 for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end
 
 -- ===== grenades + flashbangs =====
--- Frag (Grenade bind, X) and flashbang (Flash bind, middle mouse): hold to aim, release to throw.
--- Both detonate 2 s after first touching a surface, or 3 s after the throw if they never do
--- (Grenade.IMPACT_FUSE / AIR_FUSE; Grenade.FRAG_COOK brings back the old cookable frag).
--- Frag kills everyone within 2 m (6.5 studs, Siege scale 3.25 studs/m) who isn't behind solid cover and
--- blasts soft walls/glass. Flashbang blinds anyone who can see it (client side: GrenadeClient).
+-- Frag (Grenade bind, X): hold to pull the pin and cook, release to throw; goes off 3.5 s after the pin
+-- was pulled (Grenade.FRAG_COOK), in your hand if you hold too long. Damage: Grenade.FRAG_* (142 within
+-- 3 m, quadratic falloff to 0 at 6 m, armour classes), blocked by solid cover; also blasts soft walls/glass.
+-- Flashbang (Flash bind, middle mouse): goes off 2 s after first touching a surface, or 3 s after the throw
+-- (Grenade.IMPACT_FUSE / AIR_FUSE). Blind/deafen effects are worked out by each client (GrenadeClient).
 -- Each one clanks as it bounces/rolls (Grenade.CLANK) and is tagged "LiveProjectile" while in flight so
 -- clients can draw the nearby-grenade warning arrows. Both unlimited on the test map.
 -- Flight is the shared Grenade.Step simulation (ReplicatedStorage.Guns.Grenade), same as the arc preview.
@@ -431,9 +433,7 @@ local Grenade = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
 local GRENADES = -1          -- -1 = unlimited (HUD shows infinity)
 local FLASHBANGS = -1
 local GRENADE_FUSE = Grenade.FUSE
-local KILL_RADIUS = 6.5      -- 2 m
 local GRENADE_RADIUS = 3     -- destruction radius
-local GRENADE_SOUND = 134825578212679
 local grenadeRemote = remotes:FindFirstChild("Grenade")
 if not grenadeRemote then grenadeRemote = Instance.new("RemoteEvent"); grenadeRemote.Name = "Grenade"; grenadeRemote.Parent = remotes end
 local flashRemote = remotes:FindFirstChild("FlashBang")
@@ -445,8 +445,8 @@ local function explode(pos, thrower)
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
 	game:GetService("Debris"):AddItem(a, 5)
-	playCue(a, {id = GRENADE_SOUND, vol = 1.2, pitch = 1, start = 0})
-	-- instant kill inside 2 m unless solid cover is in the way
+	playId(a, Grenade.FRAG_SOUND, Grenade.FRAG_VOLUME)
+	-- damage: full within FRAG_FULL m, quadratic falloff to 0 at FRAG_MAX m, unless solid cover is in the way
 	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
 	local chars = {}
 	for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(chars, p.Character) end end
@@ -457,11 +457,20 @@ local function explode(pos, thrower)
 	for _, ch in ipairs(chars) do
 		local h = ch:FindFirstChildOfClass("Humanoid")
 		local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-		if h and root and h.Health > 0 and (root.Position - pos).Magnitude <= KILL_RADIUS then
+		local d = root and (root.Position - pos).Magnitude
+		local maxD = Grenade.FRAG_MAX * Grenade.METRE
+		if h and root and h.Health > 0 and d <= maxD then
 			local blocked = workspace:Raycast(pos, root.Position - pos, rp)
 			if not blocked then
-				if thrower then h:SetAttribute("LastHitBy", thrower.UserId); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
-				h:TakeDamage(h.Health + 1)
+				local owner = Players:GetPlayerFromCharacter(ch)
+				local armor = h:GetAttribute("Armor") or (owner and owner:GetAttribute("Armor")) or 1
+				local full = Grenade.FRAG_DAMAGE[math.clamp(math.floor(armor), 1, #Grenade.FRAG_DAMAGE)]
+				local x = math.clamp((d - Grenade.FRAG_FULL * Grenade.METRE) / ((Grenade.FRAG_MAX - Grenade.FRAG_FULL) * Grenade.METRE), 0, 1)
+				local dmg = full * (1 - x) ^ 2
+				if dmg >= 1 then
+					if thrower then h:SetAttribute("LastHitBy", thrower.UserId); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
+					h:TakeDamage(dmg)
+				end
 			end
 		end
 	end
@@ -472,25 +481,7 @@ local function flash(pos)
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
 	game:GetService("Debris"):AddItem(a, 5)
-	if Grenade.FLASH_SOUND ~= 0 then
-		-- full-volume bang, then the clip's ringing tone is turned down, EQ'd and faded out
-		local s = Instance.new("Sound")
-		s.SoundId = "rbxassetid://" .. Grenade.FLASH_SOUND
-		s.Volume = Grenade.FLASH_VOLUME; s.RollOffMinDistance = 8; s.RollOffMaxDistance = 90
-		local eq = Instance.new("EqualizerSoundEffect")
-		eq.LowGain, eq.MidGain, eq.HighGain = Grenade.FLASH_EQ.Low, Grenade.FLASH_EQ.Mid, Grenade.FLASH_EQ.High
-		eq.Parent = s
-		s.Parent = a; s:Play()
-		local TS = game:GetService("TweenService")
-		task.delay(Grenade.FLASH_RING_START, function()
-			if not s.Parent then return end
-			local ring = Grenade.FLASH_VOLUME * Grenade.FLASH_RING_LEVEL
-			TS:Create(s, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Volume = ring}):Play()
-			TS:Create(s, TweenInfo.new(math.max(0.2, Grenade.FLASH_RING_END - Grenade.FLASH_RING_START - 0.35),
-				Enum.EasingStyle.Sine, Enum.EasingDirection.In, 0, false, 0.35), {Volume = 0}):Play()
-		end)
-		task.delay(Grenade.FLASH_RING_END + 0.1, function() s:Stop() end)
-	else playCue(a, {id = GRENADE_SOUND, vol = 0.9, pitch = 1.6, start = 0}) end
+	playId(a, Grenade.FLASH_SOUND, Grenade.FLASH_VOLUME)
 	flashRemote:FireAllClients(pos)
 end
 local function handPos(char)
@@ -556,7 +547,8 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 			if t - lastClank < 0.06 then return end
 			lastClank = t
 		end
-		local c = clank.id ~= 0 and clank or clank.fallback
+		local c = clank
+		if not c or c.id == 0 then return end
 		local k = rolling and math.clamp(speed / 12, 0.12, 0.3) or math.clamp(speed / 30, 0.25, 1)
 		local body = m.PrimaryPart
 		if not body then return end
@@ -565,6 +557,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.RespectCanCollide = true
+	params.CollisionGroup = Grenade.GROUP
 	params.FilterDescendantsInstances = {char, m}
 	local spin, rot, acc = CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0, 0
 	local spoonOff = false

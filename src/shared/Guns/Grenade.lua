@@ -139,29 +139,48 @@ end
 -- THROW RANGE: G.SPEED is the launch speed (studs/s) along your aim, G.LIFT an extra upward push.
 -- Raise SPEED to throw farther (55 was the old value). The arc preview uses the same numbers.
 G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 3.5, 78, 9, 1.6
--- DETONATION (Mark, Dec 20): frag and flashbang use the same rule. The fuse starts when it leaves your hand:
--- it goes off G.IMPACT_FUSE s after it first bounces off / touches a surface, or G.AIR_FUSE s after the
--- throw if it never touches anything.
+-- FRAG: cookable. Pressing X pulls the pin and starts the G.FUSE (3.5 s) fuse; release to throw. It goes off
+-- when the fuse runs out wherever it is - in the air, on the floor, or in your hand if you hold too long.
+-- The throw crosshair pulses red while it cooks (Mark, Dec 20: cooking restored).
+G.FRAG_COOK = true
+-- FLASHBANG: not cookable. Goes off G.IMPACT_FUSE s after it first touches a surface, or G.AIR_FUSE s after
+-- the throw if it never does. (With FRAG_COOK = false the frag uses this rule too.)
 G.AIR_FUSE, G.IMPACT_FUSE = 3, 2
 G.FLASH_AIR, G.FLASH_IMPACT = G.AIR_FUSE, G.IMPACT_FUSE -- old names
--- G.FRAG_COOK = true brings back the old cookable frag (pin pulled on press, goes off G.FUSE s later even in
--- your hand, crosshair pulses red). Off, because the same-rule timing above replaces it.
-G.FRAG_COOK = false
--- Flashbang bang: Mark's clip (repo audio/flashbang.ogg), asset id below; 0 = old placeholder bang.
-G.FLASH_SOUND = 92280316106124 -- uploaded by Mark Dec 20
-G.FLASH_VOLUME = 1.25 -- the bang itself (was 2.5, Mark: too loud)
--- The clip's ringing (a 3.1 kHz tone from 0.7 s to 4.4 s) was too harsh (Mark, Dec 20). After the bang the
--- volume drops to FLASH_RING_LEVEL x and fades out by FLASH_RING_END s, and an EQ cuts the tone's bands.
-G.FLASH_RING_START, G.FLASH_RING_LEVEL, G.FLASH_RING_END = 0.6, 0.35, 3.2
-G.FLASH_EQ = {Low = 0, Mid = -8, High = -14} -- dB (Roblox EqualizerSoundEffect: <400 Hz, 400 Hz-4 kHz, >4 kHz)
 
--- BOUNCE / ROLL CLANKS: one sound per device. id = Roblox audio id of Mark's upload (repo audio/
--- grenade-clank.ogg and flashbang-clank.ogg are original clanks made for this), 0 = placeholder.
--- Bounces play at a volume scaled by impact speed; rolling plays soft ticks.
-G.CLANK = {
-	Frag = {id = 0, vol = 0.8, pitch = 1, fallback = {id = 9116673944, vol = 0.55, pitch = 1.15}},  -- heavy dull clunk
-	Flash = {id = 0, vol = 0.8, pitch = 1, fallback = {id = 9116673944, vol = 0.5, pitch = 2.1}},   -- light hollow tin clink
+-- ===== SOUNDS: Mark is providing new clips one at a time (Dec 20: the old ones were removed). =====
+-- Upload each clip (Studio Asset Manager > Import) and put its audio id here; 0 = silent.
+G.FRAG_SOUND, G.FRAG_VOLUME = 0, 1.2           -- frag explosion
+G.FLASH_SOUND, G.FLASH_VOLUME = 0, 1.0         -- flashbang bang
+G.TINNITUS_SOUND, G.TINNITUS_VOLUME = 0, 0.5   -- ringing heard by a player deafened by a flashbang (played locally)
+G.CLANK = {                                     -- bounce / roll clanks, one per device
+	Frag = {id = 0, vol = 0.8, pitch = 1},
+	Flash = {id = 0, vol = 0.8, pitch = 1},
 }
+
+-- ===== FRAG DAMAGE (Mark, Dec 20). Siege scale: 1 m = 3.25 studs. =====
+-- Full damage within FRAG_FULL m, then falling off fast (quadratic) to 0 at FRAG_MAX m. Solid cover between
+-- the blast and the target blocks it. Max damage by armour class (humanoid or player attribute "Armor",
+-- 1/2/3; no attribute = 1): 142 / 120 / 105. Health is 100 and there is no downed state yet, so all of
+-- these kill at full damage; with a downed state, damage that leaves a player above 0 should down instead.
+G.METRE = 3.25
+G.FRAG_FULL, G.FRAG_MAX = 3, 6
+G.FRAG_DAMAGE = {142, 120, 105}
+
+-- ===== FLASHBANG EFFECTS (Mark, Dec 20), distances in metres from the detonation =====
+-- Facing it (within FLASH_FACING_DEG of your view centre at the moment it goes off) and not behind cover:
+--   blinded out to FLASH_VIS_MAX m, fully blind at FLASH_FULL m or closer, partial (fading with distance) beyond.
+-- Facing away: only within FLASH_CLOSE m.  Within FLASH_CLOSE m: fully blind whatever the facing or cover.
+-- Hearing loss (muffled sound + ringing) within FLASH_HEAR m, whatever the facing or cover.
+G.FLASH_VIS_MAX, G.FLASH_FULL, G.FLASH_CLOSE, G.FLASH_HEAR = 15, 11, 3, 8
+G.FLASH_FACING_DEG = 60
+G.FLASH_BLIND_HOLD, G.FLASH_BLIND_FADE = 2.5, 2.5 -- full blindness: seconds solid white, then seconds fading out
+G.FLASH_DEAF_TIME = 6 -- seconds of muffled hearing at point blank (shorter further away)
+
+-- ===== collisions =====
+-- Thrown grenades use this collision group, so they roll under the bottom gap of doorway barricades
+-- (whose player Blocker they ignore; a projectile-only blocker covers the slats). Destruction.lua sets it up.
+G.GROUP = "Projectile"
 
 -- NEARBY WARNING: an arrow toward any live grenade/flashbang within WARN_RANGE studs (5 m), red for a frag
 -- within WARN_DANGER studs (2 m). Siege scale 3.25 studs = 1 m.

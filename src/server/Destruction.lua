@@ -74,6 +74,22 @@ function D.spark(pos, normal)
 	Debris:AddItem(a, 0.08)
 end
 
+-- Collision groups for thrown grenades/flashbangs (Grenade.GROUP): a doorway barricade's player Blocker
+-- leaves its bottom gap a hair too low for a rolling grenade, so projectiles ignore it and hit a separate
+-- ProjectileBlocker that only starts a little higher (covering the slats). Window barricades keep one
+-- Blocker down to the sill that everything hits.
+do
+	local PS = game:GetService("PhysicsService")
+	for _, g in ipairs({"Projectile", "BarricadeBlocker", "ProjectileBlocker"}) do
+		if not PS:IsCollisionGroupRegistered(g) then PS:RegisterCollisionGroup(g) end
+	end
+	PS:CollisionGroupSetCollidable("Projectile", "BarricadeBlocker", false)
+	PS:CollisionGroupSetCollidable("ProjectileBlocker", "Default", false)
+	PS:CollisionGroupSetCollidable("ProjectileBlocker", "BarricadeBlocker", false)
+	PS:CollisionGroupSetCollidable("ProjectileBlocker", "Projectile", true)
+end
+D.PROJECTILE_GAP = 0.75 -- studs of clear space under a doorway barricade for grenades (the slat gap is ~0.5)
+
 local function debrisFrom(part, n, push)
 	for i = 1, n do
 		local b = Instance.new("Part")
@@ -404,6 +420,7 @@ function D.BarricadeStart(slot, fromPos)
 	m:SetAttribute("Up", vW); m:SetAttribute("MeleeHits", 0)
 	m:SetAttribute("Top", centre + vW * (H/2)); m:SetAttribute("Bottom", bottom)
 	m:SetAttribute("U", uW); m:SetAttribute("T", tW); m:SetAttribute("W", W)
+	m:SetAttribute("Door", gap == 1); m:SetAttribute("Floor", centre - vW * (H/2))
 	local rng = Random.new()
 	local h0, s0, v0 = B.Color:ToHSV()
 	-- a smaller painted X in the middle (not corner to corner), built as 45-degree brush pieces per slat
@@ -498,6 +515,20 @@ function D.BarricadeFinish(m)
 	blk.Size = Vector3.new(m:GetAttribute("W"), h, D.BARRICADE.Thick)
 	blk.CFrame = CFrame.fromMatrix(bottom + vW * (h/2), uW, vW)
 	blk.Parent = m
+	if m:GetAttribute("Door") then
+		-- doorway: grenades/flashbangs ignore the player Blocker and hit this one instead, which leaves
+		-- D.PROJECTILE_GAP studs open above the floor so they can roll under the slats
+		blk.CollisionGroup = "BarricadeBlocker"
+		local floor = m:GetAttribute("Floor") or bottom
+		local pb0 = floor + vW * math.max(D.PROJECTILE_GAP, (bottom - floor):Dot(vW))
+		local ph = (top - pb0):Dot(vW)
+		if ph > 0.1 then
+			local pb = blk:Clone(); pb.Name = "ProjectileBlocker"; pb.CollisionGroup = "ProjectileBlocker"
+			pb.Size = Vector3.new(m:GetAttribute("W"), ph, D.BARRICADE.Thick)
+			pb.CFrame = CFrame.fromMatrix(pb0 + vW * (ph/2), uW, vW)
+			pb.Parent = m
+		end
+	end
 end
 
 -- old one-shot builder, kept for scripts/tests

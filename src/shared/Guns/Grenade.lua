@@ -150,12 +150,12 @@ G.FLASH_AIR, G.FLASH_IMPACT = G.AIR_FUSE, G.IMPACT_FUSE -- old names
 
 -- ===== SOUNDS: Mark is providing new clips one at a time (Dec 20: the old ones were removed). =====
 -- Upload each clip (Studio Asset Manager > Import) and put its audio id here; 0 = silent.
-G.FRAG_SOUND, G.FRAG_VOLUME = 0, 1.2           -- frag explosion: repo audio/frag-explosion.ogg (from Mark's Grenade.wav)
-G.FLASH_SOUND, G.FLASH_VOLUME = 0, 1.0         -- flashbang bang: repo audio/flashbang-bang.ogg (from Mark's Flashbang.wav)
+G.FRAG_SOUND, G.FRAG_VOLUME = 119756697667565, 1.2           -- frag explosion: repo audio/frag-explosion.ogg (from Mark's Grenade.wav)
+G.FLASH_SOUND, G.FLASH_VOLUME = 101724816726500, 1.0         -- flashbang bang: repo audio/flashbang-bang.ogg (from Mark's Flashbang.wav)
 G.TINNITUS_SOUND, G.TINNITUS_VOLUME = 0, 0.5   -- ringing heard by a player deafened by a flashbang (played locally)
 G.CLANK = {                                     -- bounce / roll clanks, one per device
-	Frag = {id = 0, vol = 0.8, pitch = 1},
-	Flash = {id = 0, vol = 0.8, pitch = 1},
+	Frag = {id = 101306755702376, vol = 0.8, pitch = 1},   -- audio/grenade-clank.ogg
+	Flash = {id = 127112454278361, vol = 0.8, pitch = 1},  -- audio/flashbang-clank.ogg
 }
 
 -- ===== FRAG DAMAGE (Mark, Dec 20). Siege scale: 1 m = 3.25 studs. =====

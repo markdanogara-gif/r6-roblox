@@ -294,19 +294,33 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 end)
 
 -- ===== breach charge =====
+-- Placed by holding Interact for BreachCharge.PLACE_TIME (2 s) with the charge out; the client plays the
+-- fold-out animation in your hands, then this puts the unfolded charge flat on the surface.
+local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
 remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
-	if not alive(char) or typeof(dir) ~= "Vector3" then return end
+	if not alive(char) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
 	origin = validOrigin(char, origin); if not origin then return end
 	local res = workspace:Raycast(origin, dir.Unit * 6, charParams(char))
 	if not res or res.Instance:FindFirstAncestorOfClass("Model") and res.Instance:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return end
 	if charges[plr] then charges[plr]:Destroy() end
-	local c = Instance.new("Part")
-	c.Name = "BreachCharge"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false
-	c.Size = Vector3.new(1.4, 1.4, 0.3); c.Color = Color3.fromRGB(70,70,60); c.Material = Enum.Material.Metal
-	c.CFrame = CFrame.lookAt(res.Position + res.Normal * 0.15, res.Position + res.Normal * 2)
-	local l = Instance.new("PointLight"); l.Color = Color3.fromRGB(255,40,40); l.Range = 4; l.Brightness = 2; l.Parent = c
-	c:SetAttribute("Normal", res.Normal)
+	local n = res.Normal
+	-- +Z of the charge points out of the surface; on floors/ceilings (hatches) "up" follows your aim
+	local up = Vector3.yAxis
+	if math.abs(n.Y) > 0.9 then
+		up = Vector3.new(dir.X, 0, dir.Z)
+		up = up.Magnitude > 0.01 and up.Unit or Vector3.zAxis
+	end
+	local frame = CFrame.lookAt(res.Position + n * 0.01, res.Position - n, up)
+	local c, list = BC.Build(true)
+	c.Name = "BreachCharge"
+	BC.Pose(list, frame, 1)
+	local led = c:FindFirstChild("Bot_Light")
+	if led then
+		local l = Instance.new("PointLight"); l.Color = Color3.fromRGB(255, 40, 40); l.Range = 3; l.Brightness = 1.5; l.Parent = led
+	end
+	c:SetAttribute("Normal", n)
+	c:SetAttribute("Center", frame.Position)
 	c.Parent = workspace
 	charges[plr] = c
 	plr:SetAttribute("ChargePlanted", true)
@@ -317,8 +331,15 @@ remotes.Detonate.OnServerEvent:Connect(function(plr)
 	plr:SetAttribute("ChargePlanted", false)
 	if not c or not c.Parent then return end
 	local n = c:GetAttribute("Normal") or Vector3.zero
-	local pos = c.Position - n * 0.6
+	local center = c:GetAttribute("Center") or c:GetPivot().Position
+	local pos = center - n * 0.6
 	c:Destroy()
+	local a = Instance.new("Part")
+	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2)
+	a.Position = center + n * 0.5; a.Parent = workspace
+	game:GetService("Debris"):AddItem(a, 6)
+	if BC.DETONATE_SOUND ~= 0 then playCue(a, {id = BC.DETONATE_SOUND, vol = BC.DETONATE_VOLUME, pitch = 1, start = 0})
+	else playCue(a, BC.DETONATE_FALLBACK) end
 	D.Blast(pos, 3.6)
 end)
 
@@ -398,11 +419,13 @@ Players.PlayerAdded:Connect(function(p) stanceReset(p); p.CharacterAdded:Connect
 for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end
 
 -- ===== grenades + flashbangs =====
--- Frag (Grenade bind, X): hold to pull the pin and cook, release to throw. Goes off 3.5 s after the pin
--- was pulled - in the air, on the floor, or in your hand if you hold too long. Kills everyone within
--- 2 m (6.5 studs, Siege scale 3.25 studs/m) who isn't behind solid cover, and blasts soft walls/glass.
--- Flashbang (Flash bind, middle mouse): same throw, can't be cooked: 3.5 s from release. Blinds anyone
--- who can see it (client side: GrenadeClient). Both unlimited on the test map.
+-- Frag (Grenade bind, X) and flashbang (Flash bind, middle mouse): hold to aim, release to throw.
+-- Both detonate 2 s after first touching a surface, or 3 s after the throw if they never do
+-- (Grenade.IMPACT_FUSE / AIR_FUSE; Grenade.FRAG_COOK brings back the old cookable frag).
+-- Frag kills everyone within 2 m (6.5 studs, Siege scale 3.25 studs/m) who isn't behind solid cover and
+-- blasts soft walls/glass. Flashbang blinds anyone who can see it (client side: GrenadeClient).
+-- Each one clanks as it bounces/rolls (Grenade.CLANK) and is tagged "LiveProjectile" while in flight so
+-- clients can draw the nearby-grenade warning arrows. Both unlimited on the test map.
 -- Flight is the shared Grenade.Step simulation (ReplicatedStorage.Guns.Grenade), same as the arc preview.
 local Grenade = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
 local GRENADES = -1          -- -1 = unlimited (HUD shows infinity)
@@ -449,7 +472,24 @@ local function flash(pos)
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.Transparency = 1; a.Size = Vector3.new(0.2,0.2,0.2)
 	a.Position = pos; a.Parent = workspace
 	game:GetService("Debris"):AddItem(a, 5)
-	if Grenade.FLASH_SOUND ~= 0 then playCue(a, {id = Grenade.FLASH_SOUND, vol = Grenade.FLASH_VOLUME, pitch = 1, start = 0})
+	if Grenade.FLASH_SOUND ~= 0 then
+		-- full-volume bang, then the clip's ringing tone is turned down, EQ'd and faded out
+		local s = Instance.new("Sound")
+		s.SoundId = "rbxassetid://" .. Grenade.FLASH_SOUND
+		s.Volume = Grenade.FLASH_VOLUME; s.RollOffMinDistance = 8; s.RollOffMaxDistance = 90
+		local eq = Instance.new("EqualizerSoundEffect")
+		eq.LowGain, eq.MidGain, eq.HighGain = Grenade.FLASH_EQ.Low, Grenade.FLASH_EQ.Mid, Grenade.FLASH_EQ.High
+		eq.Parent = s
+		s.Parent = a; s:Play()
+		local TS = game:GetService("TweenService")
+		task.delay(Grenade.FLASH_RING_START, function()
+			if not s.Parent then return end
+			local ring = Grenade.FLASH_VOLUME * Grenade.FLASH_RING_LEVEL
+			TS:Create(s, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Volume = ring}):Play()
+			TS:Create(s, TweenInfo.new(math.max(0.2, Grenade.FLASH_RING_END - Grenade.FLASH_RING_START - 0.35),
+				Enum.EasingStyle.Sine, Enum.EasingDirection.In, 0, false, 0.35), {Volume = 0}):Play()
+		end)
+		task.delay(Grenade.FLASH_RING_END + 0.1, function() s:Stop() end)
 	else playCue(a, {id = GRENADE_SOUND, vol = 0.9, pitch = 1.6, start = 0}) end
 	flashRemote:FireAllClients(pos)
 end
@@ -466,7 +506,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		local left = plr:GetAttribute(kind == "Flash" and "HUD_Special" or "HUD_Gadget") or 0
 		if left == 0 then return end
 		local c = {t0 = os.clock(), kind = kind}; cooking[plr] = c
-		if kind == "Frag" then
+		if kind == "Frag" and Grenade.FRAG_COOK then
 			task.delay(GRENADE_FUSE, function()
 				-- held too long: goes off in the hand
 				if cooking[plr] ~= c then return end
@@ -502,7 +542,26 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local alive2 = {}
 	for _, e in ipairs(list) do if e[1].Parent then table.insert(alive2, e) end end
 	list = alive2
+	m:SetAttribute("Projectile", kind)
+	game:GetService("CollectionService"):AddTag(m, "LiveProjectile")
 	m.Parent = workspace
+	local clank = Grenade.CLANK[kind]
+	local lastClank, lastRoll = 0, 0
+	local function playClank(speed, rolling)
+		local t = os.clock()
+		if rolling then
+			if t - lastRoll < 0.16 - math.min(0.08, speed * 0.01) or t - lastClank < 0.1 then return end
+			lastRoll = t
+		else
+			if t - lastClank < 0.06 then return end
+			lastClank = t
+		end
+		local c = clank.id ~= 0 and clank or clank.fallback
+		local k = rolling and math.clamp(speed / 12, 0.12, 0.3) or math.clamp(speed / 30, 0.25, 1)
+		local body = m.PrimaryPart
+		if not body then return end
+		playCue(body, {id = c.id, vol = c.vol * k, pitch = c.pitch * (0.94 + math.random() * 0.12) * (rolling and 1.12 or 1), start = 0})
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.RespectCanCollide = true
@@ -517,17 +576,22 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		if kind == "Flash" then flash(pos) else explode(pos, plr) end
 	end
 	local touched = false
+	local cookTimer = kind == "Frag" and Grenade.FRAG_COOK -- old cookable frag: only the pin-pull fuse counts
 	local flight
 	flight = RunService.Heartbeat:Connect(function(dt)
 		if not m.Parent then flight:Disconnect(); return end
 		acc = math.min(acc + dt, 0.25)
 		while acc >= Grenade.DT do
 			acc -= Grenade.DT
-			local contact
-			pos, vel, _, contact = Grenade.Step(pos, vel, params)
+			local contact, bounced
+			local before = vel.Magnitude
+			pos, vel, bounced, contact = Grenade.Step(pos, vel, params)
+			if bounced then playClank(before, false)
+			elseif contact and vel.Magnitude > 1.5 then playClank(vel.Magnitude, true) end
 			if contact and not touched then
 				touched = true
-				if kind == "Flash" then task.delay(Grenade.FLASH_IMPACT, boom) end -- flash: 2 s after first impact
+				if not bounced then playClank(before, false) end -- a soft landing still makes a sound
+				if not cookTimer then task.delay(Grenade.IMPACT_FUSE, boom) end -- 2 s after first touching a surface
 			end
 		end
 		rot += vel.Magnitude * dt * 2.5
@@ -548,10 +612,10 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		end
 	end)
 	m.Destroying:Connect(function() flight:Disconnect() end)
-	if kind == "Flash" then
-		task.delay(Grenade.FLASH_AIR, function() if not touched then boom() end end) -- never landed: 3 s
+	if cookTimer then
+		task.delay(math.max(0.05, GRENADE_FUSE - (now - c.t0)), boom) -- cookable frag: what's left of the fuse
 	else
-		task.delay(math.max(0.05, GRENADE_FUSE - (now - c.t0)), boom) -- frag: what's left of the cooked fuse
+		task.delay(Grenade.AIR_FUSE, function() if not touched then boom() end end) -- never touched anything: 3 s
 	end
 end)
 local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES); p:SetAttribute("HUD_Special", FLASHBANGS); cooking[p] = nil end

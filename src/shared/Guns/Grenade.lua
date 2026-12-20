@@ -138,12 +138,34 @@ end
 -- ===== flight: one shared simulation, so the client's arc preview is exactly where the server's grenade goes =====
 -- THROW RANGE: G.SPEED is the launch speed (studs/s) along your aim, G.LIFT an extra upward push.
 -- Raise SPEED to throw farther (55 was the old value). The arc preview uses the same numbers.
-G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 3.5, 78, 9, 1.6 -- frag fuse 3.5 s (cookable)
--- Flashbang bang: Mark's clip (repo audio/flashbang.ogg). Put its Roblox audio id here once uploaded;
--- 0 = use the old placeholder bang.
+G.FUSE, G.SPEED, G.LIFT, G.SPAWN = 3.5, 78, 9, 1.6
+-- DETONATION (Mark, Dec 20): frag and flashbang use the same rule. The fuse starts when it leaves your hand:
+-- it goes off G.IMPACT_FUSE s after it first bounces off / touches a surface, or G.AIR_FUSE s after the
+-- throw if it never touches anything.
+G.AIR_FUSE, G.IMPACT_FUSE = 3, 2
+G.FLASH_AIR, G.FLASH_IMPACT = G.AIR_FUSE, G.IMPACT_FUSE -- old names
+-- G.FRAG_COOK = true brings back the old cookable frag (pin pulled on press, goes off G.FUSE s later even in
+-- your hand, crosshair pulses red). Off, because the same-rule timing above replaces it.
+G.FRAG_COOK = false
+-- Flashbang bang: Mark's clip (repo audio/flashbang.ogg), asset id below; 0 = old placeholder bang.
 G.FLASH_SOUND = 92280316106124 -- uploaded by Mark Dec 20
-G.FLASH_VOLUME = 1.25 -- Roblox Sound.Volume for the bang (was 2.5, Mark: too loud)
-G.FLASH_AIR, G.FLASH_IMPACT = 3, 2 -- flashbang: 3 s after the throw, or 2 s after it first touches a surface
+G.FLASH_VOLUME = 1.25 -- the bang itself (was 2.5, Mark: too loud)
+-- The clip's ringing (a 3.1 kHz tone from 0.7 s to 4.4 s) was too harsh (Mark, Dec 20). After the bang the
+-- volume drops to FLASH_RING_LEVEL x and fades out by FLASH_RING_END s, and an EQ cuts the tone's bands.
+G.FLASH_RING_START, G.FLASH_RING_LEVEL, G.FLASH_RING_END = 0.6, 0.35, 3.2
+G.FLASH_EQ = {Low = 0, Mid = -8, High = -14} -- dB (Roblox EqualizerSoundEffect: <400 Hz, 400 Hz-4 kHz, >4 kHz)
+
+-- BOUNCE / ROLL CLANKS: one sound per device. id = Roblox audio id of Mark's upload (repo audio/
+-- grenade-clank.ogg and flashbang-clank.ogg are original clanks made for this), 0 = placeholder.
+-- Bounces play at a volume scaled by impact speed; rolling plays soft ticks.
+G.CLANK = {
+	Frag = {id = 0, vol = 0.8, pitch = 1, fallback = {id = 9116673944, vol = 0.55, pitch = 1.15}},  -- heavy dull clunk
+	Flash = {id = 0, vol = 0.8, pitch = 1, fallback = {id = 9116673944, vol = 0.5, pitch = 2.1}},   -- light hollow tin clink
+}
+
+-- NEARBY WARNING: an arrow toward any live grenade/flashbang within WARN_RANGE studs (5 m), red for a frag
+-- within WARN_DANGER studs (2 m). Siege scale 3.25 studs = 1 m.
+G.WARN_RANGE, G.WARN_DANGER = 16.25, 6.5
 G.DT = 1 / 60
 G.BOUNCE = 0.3      -- fraction of the into-surface speed kept on a bounce
 G.KEEP = 0.6         -- fraction of the along-surface speed kept on a bounce

@@ -18,7 +18,8 @@
         "$ignoreUnknownInstances": true,
         "Config": { "$path": "src/shared/Guns/Config.lua" },
         "Models": { "$path": "src/shared/Guns/Models.lua" },
-        "Grenade": { "$path": "src/shared/Guns/Grenade.lua" }
+        "Grenade": { "$path": "src/shared/Guns/Grenade.lua" },
+        "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
       }
     },
     "StarterPlayer": {

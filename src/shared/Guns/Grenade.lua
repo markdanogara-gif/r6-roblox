@@ -150,8 +150,8 @@ G.FLASH_AIR, G.FLASH_IMPACT = G.AIR_FUSE, G.IMPACT_FUSE -- old names
 
 -- ===== SOUNDS: Mark is providing new clips one at a time (Dec 20: the old ones were removed). =====
 -- Upload each clip (Studio Asset Manager > Import) and put its audio id here; 0 = silent.
-G.FRAG_SOUND, G.FRAG_VOLUME = 0, 1.2           -- frag explosion
-G.FLASH_SOUND, G.FLASH_VOLUME = 0, 1.0         -- flashbang bang
+G.FRAG_SOUND, G.FRAG_VOLUME = 0, 1.2           -- frag explosion: repo audio/frag-explosion.ogg (from Mark's Grenade.wav)
+G.FLASH_SOUND, G.FLASH_VOLUME = 0, 1.0         -- flashbang bang: repo audio/flashbang-bang.ogg (from Mark's Flashbang.wav)
 G.TINNITUS_SOUND, G.TINNITUS_VOLUME = 0, 0.5   -- ringing heard by a player deafened by a flashbang (played locally)
 G.CLANK = {                                     -- bounce / roll clanks, one per device
 	Frag = {id = 0, vol = 0.8, pitch = 1},

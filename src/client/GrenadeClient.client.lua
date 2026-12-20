@@ -15,6 +15,7 @@ local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local G = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
 local Binds = require(RS:WaitForChild("Binds"))
+local Sfx = require(RS:WaitForChild("Sfx")) -- Equip/Throw cues here; Impact/Bounce/Roll/detonation come from the server
 local remotes = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -124,6 +125,7 @@ local function start(k)
 	if throwT and os.clock() - throwT < 0.35 then return end
 	holding, kind, t0, throwT = true, k, os.clock(), nil; pulsePhase = 0
 	remotes:WaitForChild("Grenade"):FireServer("Cook", k)
+	Sfx.Play(k .. "Equip", plr.Character:FindFirstChild("Head"))
 	if KINDS[k].cook then plr:SetAttribute("CookStart", t0) end
 	local tool = plr.Character:FindFirstChildOfClass("Tool")
 	if tool then stowed = tool; hum:UnequipTools() end
@@ -136,6 +138,7 @@ end
 local function throw()
 	if not holding then return end
 	remotes.Grenade:FireServer("Throw", cam.CFrame.Position, cam.CFrame.LookVector, kind)
+	Sfx.Play(kind .. "Throw", plr.Character and plr.Character:FindFirstChild("Head"))
 	throwT = os.clock()
 	if nade then nade:Destroy(); nade = nil end
 	clear(0.3)
@@ -277,16 +280,8 @@ local hearing = Instance.new("SoundGroup"); hearing.Name = "Hearing"; hearing.Vo
 local muffle = Instance.new("EqualizerSoundEffect"); muffle.LowGain, muffle.MidGain, muffle.HighGain = 0, 0, 0
 muffle.Parent = hearing
 -- (the explosions themselves stay out of it, so a flashbang's own bang isn't muffled by its deafening)
--- preload the explosion clips so the first one doesn't start late while it downloads
-task.spawn(function()
-	local list = {}
-	for _, id in ipairs({G.FRAG_SOUND, G.FLASH_SOUND}) do
-		if id ~= 0 then local snd = Instance.new("Sound"); snd.SoundId = "rbxassetid://" .. id; table.insert(list, snd) end
-	end
-	pcall(function() game:GetService("ContentProvider"):PreloadAsync(list) end)
-end)
-local LOUD = {["rbxassetid://" .. G.FLASH_SOUND] = true, ["rbxassetid://" .. G.FRAG_SOUND] = true}
-local function adopt(d) if d:IsA("Sound") and not d.SoundGroup and not LOUD[d.SoundId] then d.SoundGroup = hearing end end
+-- (preloading is done by Sfx for every cue; the explosion cues carry the NoMuffle attribute)
+local function adopt(d) if d:IsA("Sound") and not d.SoundGroup and not d:GetAttribute("NoMuffle") then d.SoundGroup = hearing end end
 for _, root in ipairs({workspace, SoundService, plr:WaitForChild("PlayerGui")}) do
 	for _, d in ipairs(root:GetDescendants()) do adopt(d) end
 	root.DescendantAdded:Connect(adopt)

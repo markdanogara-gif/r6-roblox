@@ -13,6 +13,7 @@
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
       "Binds": { "$path": "src/shared/Binds.lua" },
+      "Sfx": { "$path": "src/shared/Sfx.lua" },
       "Guns": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true,
@@ -31,7 +32,8 @@
         "GameHUD": { "$path": "src/client/GameHUD.client.lua" },
         "Settings": { "$path": "src/client/Settings.client.lua" },
         "GrenadeClient": { "$path": "src/client/GrenadeClient.client.lua" },
-        "Loadout": { "$path": "src/client/Loadout.client.lua" }
+        "Loadout": { "$path": "src/client/Loadout.client.lua" },
+        "SfxClient": { "$path": "src/client/SfxClient.client.lua" }
       }
     },
     "StarterPack": {

@@ -41,16 +41,21 @@ local function currentGun()
 	for i, g in ipairs(GUNS) do if g == id then return i end end
 end
 local function blocked() return _G.MechMenuOpen == true end
+local Sfx = require(RS:WaitForChild("Sfx"))
+local function detonate()
+	Sfx.Play("BreachClick", plr.Character and plr.Character:FindFirstChild("Head")) -- the blast itself comes from the server
+	remotes.Detonate:FireServer()
+end
 
 UIS.InputBegan:Connect(function(i, gp)
 	if gp or blocked() then return end
 	if Binds.is(i, "Primary") then equip(gunTool(GUNS[1]))
 	elseif Binds.is(i, "Secondary") then equip(gunTool(GUNS[2]))
 	elseif Binds.is(i, "Breach") then
-		if plr:GetAttribute("ChargePlanted") then remotes.Detonate:FireServer()
+		if plr:GetAttribute("ChargePlanted") then detonate()
 		else equip(findTool(function(t) return t.Name == CHARGE end)) end
 	elseif Binds.is(i, "Detonate") then
-		if plr:GetAttribute("ChargePlanted") then remotes.Detonate:FireServer() end
+		if plr:GetAttribute("ChargePlanted") then detonate() end
 	end
 end)
 UIS.InputChanged:Connect(function(i, gp)

@@ -15,14 +15,9 @@
 local B = {}
 B.PLACE_TIME = 2 -- seconds holding Interact to place (Mark, Dec 20)
 
--- ===== audio (Mark will provide these) =====
--- Put the Roblox audio ids here once uploaded (Asset Manager > Import). 0 = silent.
-B.PLACE_SOUND = 70895664375788      -- repo audio/breach-place.ogg (from Mark's Breach charge.wav). breach-place: ~2 s clip played from the start of the hold (unfold, press to wall)
-B.PLACE_VOLUME = 0.8
-B.DETONATE_SOUND = 138917141510975   -- repo audio/breach-detonate.ogg (from Mark's Breach charge.wav): the blast
-B.DETONATE_VOLUME = 1.4
--- Dec 20: the placeholder sounds were removed (Mark: they don't fit). 0 = silent until his clips arrive.
-B.PLACE_FALLBACK = {}
+-- ===== audio =====
+-- All breach charge sounds are Sfx cues (ReplicatedStorage.Sfx): BreachEquip, BreachUnfold, BreachPress,
+-- BreachStick, BreachClick (detonator) and BreachBlast, each played when that stage happens.
 
 local W, WW, HH, WH, T = 0.9, 0.38, 1.2, 1.08, 0.07 -- centre width, wing width, half height, wing half height, thickness
 B.SIZE = Vector3.new(W + 2 * WW, 2 * HH, T)

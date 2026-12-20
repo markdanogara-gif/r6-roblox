@@ -30,28 +30,20 @@ D.BARRICADE_TIME = {Up = 0.25, Down = 1.25, Staples = {1.45, 1.95, 2.45, 2.95}, 
 -- of each other punch a small hole (SoftBulletHole radius). Melee still punches straight through.
 D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}
 
--- impact effects + sounds (free Creator Store audio)
-local SFX = {MeleeWood = 126645609816652, BulletWood = 131036980739699}
--- Candidate soft-wall BULLET impact sounds for Mark to choose from (Settings -> Sound has preview buttons
--- that also switch the one used in game). Option 0 is the current one until Mark picks.
--- Keep this list in the same order as SOFT_HIT in Settings.client.lua.
-D.SOFT_HIT_OPTIONS = {
-	[0] = {id = 131036980739699, pitch = 1.0, vol = 0.5},  -- current (wood_solid_impact_bullet5)
-	{id = 79898560742269, pitch = 1.0, vol = 0.5},          -- 1: wood impact, dry knock
-	{id = 100725736694571, pitch = 1.0, vol = 0.5},         -- 2: wood impact, heavier
-	{id = 93187250058836, pitch = 1.0, vol = 0.45},         -- 3: generic bullet hit, sharp
-	{id = 6962153997, pitch = 0.85, vol = 0.4},             -- 4: bullet hit (concrete set), pitched down, crack + debris
-	{id = 126645609816652, pitch = 1.7, vol = 0.3},         -- 5: small splintering crack
-}
+-- impact effects + sounds. Sounds are Sfx cues (ReplicatedStorage.Sfx), preloaded on every client:
+-- WallPunch / WallBullet are cut from Mark's recordings (several variants each, picked at random).
+local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
+-- Soft-wall BULLET impact sound, picked in the test map's Settings -> Sound (preview buttons there).
+-- 0 = Mark's recording (WallBullet), 1-5 = the earlier candidates. Same order as SOFT_HIT in Settings.client.lua.
+D.SOFT_HIT_OPTIONS = {[0] = "WallBullet", "SoftHit1", "SoftHit2", "SoftHit3", "SoftHit4", "SoftHit5"}
 D.SoftHit = 0
-local function sfx(pos, id, vol, pitch)
+-- an invisible anchor at pos for the dust particles; plays the sound cue there if one is given
+local function sfx(pos, cue, vol)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.Transparency = 1
 	a.Size = Vector3.new(0.1,0.1,0.1); a.Position = pos; a.Parent = workspace
-	local snd = Instance.new("Sound"); snd.SoundId = "rbxassetid://" .. id; snd.Volume = vol or 1
-	snd.PlaybackSpeed = (pitch or 1) * (0.92 + math.random() * 0.16)
-	snd.RollOffMinDistance = 6; snd.RollOffMaxDistance = 80; snd.Parent = a; snd:Play()
 	Debris:AddItem(a, 3)
+	if cue then Sfx.Play(cue, pos, vol) end
 	return a
 end
 local function dust(at, color, n, size, speed)
@@ -252,8 +244,7 @@ local function softBullet(data, seg, pos, push)
 	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
 	local tW = data.cf:VectorToWorldSpace(data.tA)
 	local face = ((push or Vector3.zero):Dot(tW) >= 0) and -1 or 1 -- the side the shot came from
-	local o = D.SOFT_HIT_OPTIONS[D.SoftHit] or D.SOFT_HIT_OPTIONS[0]
-	local fx = sfx(pos, o.id, o.vol, o.pitch)
+	local fx = sfx(pos, D.SOFT_HIT_OPTIONS[D.SoftHit] or D.SOFT_HIT_OPTIONS[0])
 	dust(fx, data.cols[1] and data.cols[1].color or D.WOOD, 3, 0.25, 4)
 	splinters(CFrame.new(pos), data.cols[1] and data.cols[1].color or D.WOOD, 1, -push)
 	if seg and seg.Parent then
@@ -339,7 +330,7 @@ function D.Damage(part, pos, kind, dir)
 		local data = info.data
 		if isProtected(data.panel) then D.spark(pos); return false end
 		if kind == "melee" then
-			sfx(pos, SFX.MeleeWood, 0.8, 1.1); dust(sfx(pos, SFX.BulletWood, 0), D.WOOD, 10, 0.5, 6)
+			dust(sfx(pos, "WallPunch"), D.WOOD, 10, 0.5, 6)
 			hole(data, pos, MELEE_HOLE, push)
 		else
 			softBullet(data, part, pos, push)
@@ -547,8 +538,7 @@ function D.HitBarricade(part, pos, kind, push)
 	local m = part.Parent
 	local up = m:GetAttribute("Up") or Vector3.yAxis
 	if kind == "melee" then
-		sfx(pos, SFX.MeleeWood, 1)
-		local fx = sfx(pos, SFX.MeleeWood, 0); dust(fx, Color3.fromRGB(170,150,110), 14, 0.6, 8)
+		local fx = sfx(pos, "BarricadeMelee"); dust(fx, Color3.fromRGB(170,150,110), 14, 0.6, 8)
 		splinters(CFrame.new(pos), B.Color, 6, push)
 		local hits = (m:GetAttribute("MeleeHits") or 0) + 1
 		m:SetAttribute("MeleeHits", hits)
@@ -562,7 +552,7 @@ function D.HitBarricade(part, pos, kind, push)
 		for i = 1, math.min(B.MeleeSlats, #list) do D.HurtPlank(list[i], math.huge, push) end
 		return
 	end
-	local fx = sfx(pos, SFX.BulletWood, 0.6)
+	local fx = sfx(pos, "BarricadeBullet")
 	dust(fx, Color3.fromRGB(150,160,120), 4, 0.25, 4)
 	splinters(CFrame.new(pos), part.Color, 1, -push)
 	for _, pl in ipairs(planksOf(m)) do

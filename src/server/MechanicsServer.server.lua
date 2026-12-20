@@ -437,7 +437,7 @@ local function explode(pos, thrower)
 		if h and root and h.Health > 0 and (root.Position - pos).Magnitude <= KILL_RADIUS then
 			local blocked = workspace:Raycast(pos, root.Position - pos, rp)
 			if not blocked then
-				if thrower then h:SetAttribute("LastHitBy", thrower.Name); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
+				if thrower then h:SetAttribute("LastHitBy", thrower.UserId); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
 				h:TakeDamage(h.Health + 1)
 			end
 		end

@@ -69,7 +69,7 @@ RunService.RenderStepped:Connect(function()
 	if not equipped or not vm then return end
 	-- hands push the charge forward as you hold to place it
 	local k = holdT and math.clamp((os.clock() - holdT) / PLACE_TIME, 0, 1) or 0
-	local base = cam.CFrame * CFrame.new(0.15, -0.85 + 0.35 * k, -1.6 - 0.5 * k) * CFrame.Angles(math.rad(60 + 25 * k), 0, 0)
+	local base = cam.CFrame * CFrame.new(0.7 - 0.55 * k, -0.95 + 0.45 * k, -1.5 - 0.6 * k) * CFrame.Angles(math.rad(50 + 35 * k), math.rad(-25 * (1 - k)), math.rad(-15 * (1 - k)))
 	for _, e in ipairs(vmParts) do e[1].CFrame = base * e[2] end
 	for _, d in ipairs(tool:GetDescendants()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end
 	if holdT and k >= 1 then

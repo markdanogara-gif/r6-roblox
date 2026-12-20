@@ -556,7 +556,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		local k = rolling and math.clamp(speed / 12, 0.12, 0.3) or math.clamp(speed / 30, 0.25, 1)
 		local body = m.PrimaryPart
 		if not body then return end
-		playCue(body, {id = c.id, vol = c.vol * k, pitch = c.pitch * (0.94 + math.random() * 0.12) * (rolling and 1.12 or 1), start = 0})
+		playCue(body, {id = c.id, vol = c.vol * k, pitch = c.pitch, start = 0}) -- played exactly as the file sounds
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude

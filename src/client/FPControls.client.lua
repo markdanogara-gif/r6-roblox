@@ -250,23 +250,28 @@ RunService.RenderStepped:Connect(function()
 	local k = math.clamp((os.clock() - holdT0) / holdDur, 0, 1)
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 	if handMode == "Barricade" then
-		-- same timeline (seconds) as Destruction D.BARRICADE_TIME: roll up 0-0.25, pull down to 1.25,
-		-- then the right hand brings up the staple gun and fires at each corner (1.45 / 1.95 / 2.45 / 2.95)
+		-- same timeline (seconds) as Destruction D.BARRICADE_TIME (timed to the BarricadeBuild recording):
+		-- roll up 0-0.4, pull down to 1.25, then the right hand brings up the staple gun and fires once per
+		-- rail segment: top-left, top-right, middle-left, middle-right, bottom-left, bottom-right
 		local el = k * holdDur
-		local STAPLES = {1.45, 1.95, 2.45, 2.95}
-		local lift = ease(el / 0.25)
-		local down = ease((el - 0.25) / 1.0)
+		local STAPLES = {1.75, 2.27, 2.53, 2.83, 3.30, 3.94}
+		local lift = ease(el / 0.4)
+		local down = ease((el - 0.4) / 0.85)
 		local y = -2.0 + 2.5 * lift - 2.0 * down
 		local L = Vector3.new(-0.6, y, -1.6)
 		local R = Vector3.new(0.6, y, -1.6)
-		local st = ease((el - 1.25) / 0.2)
-		local corners = {Vector3.new(-0.7, 0.3, -1.7), Vector3.new(0.7, 0.3, -1.7), Vector3.new(-0.7, -0.9, -1.7), Vector3.new(0.7, -0.9, -1.7)}
+		local st = ease((el - 1.35) / 0.3)
+		local corners = {Vector3.new(-0.7, 0.3, -1.7), Vector3.new(0.7, 0.3, -1.7), Vector3.new(-0.7, -0.3, -1.7),
+			Vector3.new(0.7, -0.3, -1.7), Vector3.new(-0.7, -0.9, -1.7), Vector3.new(0.7, -0.9, -1.7)}
 		local i = 1
 		for j, t in ipairs(STAPLES) do if el >= t then i = j end end
 		local since = el - STAPLES[i]
 		local aim = corners[i]
 		if el < STAPLES[1] then aim = corners[1]
-		elseif i < 4 and since > 0.25 then aim = corners[i]:Lerp(corners[i + 1], ease((since - 0.25) / 0.2)) end
+		elseif i < #STAPLES then -- move to the next segment, arriving just before its hit
+			local gap = STAPLES[i + 1] - STAPLES[i]
+			aim = corners[i]:Lerp(corners[i + 1], ease((since - gap * 0.35) / (gap * 0.5)))
+		end
 		local kick = (since >= 0 and since < 0.1) and (1 - since / 0.1) * 0.1 or 0 -- recoil on each staple
 		R = R:Lerp(aim + Vector3.new(0, 0, kick), st)
 		L = L:Lerp(Vector3.new(-0.55, -1.2, -1.4), st) -- left hand steadies the slats

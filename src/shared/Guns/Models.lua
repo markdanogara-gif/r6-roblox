@@ -104,6 +104,24 @@ M.Specs = {
 	},
 }
 
+-- Optics are shrunk about their foot on the rail (so they stay mounted) to block less of the screen.
+-- The Sight point moves with them, so ADS still lines the reticle up with the crosshair.
+-- keep = parts whose size stays (tiny dots that would get too small), only their position moves.
+local SIGHT_SCALE = 0.7
+local function shrinkSight(spec, names, pivot, keep)
+	local k = SIGHT_SCALE
+	for _, d in ipairs(spec.parts) do
+		if names[d[1]] then
+			if not (keep and keep[d[1]]) then d[2] = d[2] * k end
+			d[3] = pivot + (d[3] - pivot) * k
+		end
+	end
+	spec.Sight = pivot + (spec.Sight - pivot) * k
+end
+shrinkSight(M.Specs.Ridgeback, {SightBase = true, SightPostL = true, SightPostR = true, SightTop = true,
+	SightLens = true, Dot = true}, V(0, .48, -.36), {Dot = true})
+shrinkSight(M.Specs.Hornet, M.Specs.Hornet.Keep, V(0, .44, -.27))
+
 -- Returns {model, list of {part, offsetCFrame}}. anchored = true for the first-person viewmodel.
 function M.Build(id, anchored)
 	local spec = M.Specs[id]

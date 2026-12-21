@@ -38,7 +38,8 @@ local walkK = 0  -- smoothed "how much we're walking" (0..1), so the walk sway f
 local POSE = {
 	IdleYaw = 0.06, IdleRoll = -0.05, IdlePitch = 0.0,
 	WalkDip = 0.025, WalkIn = 0.03, WalkSwayX = 0.014, WalkSwayY = 0.011,
-	SprintPos = Vector3.new(-0.32, 0.02, 0.38), SprintRot = Vector3.new(-0.3, 1.0, 0.62), -- pitch (negative = barrel down), yaw, roll
+	-- sprint: muzzle tipped steeply down-left and dropped low so only the top of the sight shows at the bottom
+	SprintPos = Vector3.new(-0.3, -0.34, 0.38), SprintRot = Vector3.new(-0.95, 1.0, 0.75), -- pitch (negative = barrel down), yaw, roll
 	SprintBob = 0.02, SprintBobRate = 2.5, -- vertical bob: size, speed (x walk cadence)
 }
 local lastSprintT = 0 -- when we were last sprinting (ADS is slower right after a sprint)
@@ -262,7 +263,7 @@ local PPS = game:GetService("ProximityPromptService")
 local function myHum() local c = plr.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 PPS.PromptButtonHoldBegan:Connect(function(pr)
 	-- same conditions FPControls uses to show the reinforce hands
-	local barricade = pr.Name == "BarricadePrompt"
+	local barricade = pr.Name == "BarricadePrompt" or pr.Name == "BarricadeRemovePrompt"
 	if not barricade and (pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0) then return end
 	local char, hum = plr.Character, myHum()
 	local tool = char and char:FindFirstChildOfClass("Tool")
@@ -280,7 +281,7 @@ local function restore()
 		hum:EquipTool(t)
 	end)
 end
-local function stowPrompt(pr) return pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt" end
+local function stowPrompt(pr) return pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt" or pr.Name == "BarricadeRemovePrompt" end
 PPS.PromptButtonHoldEnded:Connect(function(pr) if stowPrompt(pr) then restore() end end)
 PPS.PromptTriggered:Connect(function(pr) if stowPrompt(pr) then restore() end end)
 

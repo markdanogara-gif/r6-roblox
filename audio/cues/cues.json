@@ -280,5 +280,17 @@
   "start": 4.411,
   "len": 0.489,
   "peak_db": -1.899999976158142
+ },
+ "barricade-build": {
+  "src": "Barricade Build.wav",
+  "start": 0.0,
+  "len": 4.533,
+  "peak_db": -1.0
+ },
+ "barricade-remove": {
+  "src": "Barricade Removal.wav",
+  "start": 0.0,
+  "len": 2.567,
+  "peak_db": -1.0
  }
 }

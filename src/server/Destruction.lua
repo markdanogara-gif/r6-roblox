@@ -11,7 +11,7 @@
 local Debris = game:GetService("Debris")
 local D = {}
 local PLANK = 0.2        -- plank width in studs (smaller = denser, more detailed holes)
-local MELEE_HOLE = 0.1   -- melee punch hole radius (~0.2 studs across; Mark: 25% of the old 0.4)
+local MELEE_HOLE = 0.16  -- melee punch hole radius (~0.32 studs across; Mark: small, a touch bigger than 0.1)
 local WOOD = Color3.fromRGB(176,142,98)
 local panels = {}                               -- hidden panel part -> plank data
 local plankOf = setmetatable({}, {__mode = "k"}) -- plank part -> {data, col}
@@ -378,11 +378,11 @@ local function segAt(col, x)
 end
 
 -- torn end of a wooden strip left on the hole's edge, bent away from the shot
-local function flap(data, L, col, x, side, push)
+local function flap(data, L, col, x, side, push, maxLen)
 	local seg = segAt(col, x); if not seg then return end
 	local runA, crossA = axes(data, L)
 	local dirT = ((push or Vector3.zero):Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
-	local len = 0.15 + math.random() * 0.35
+	local len = maxLen and (maxLen * (0.4 + math.random() * 0.6)) or (0.15 + math.random() * 0.35)
 	local f = Instance.new("Part")
 	f.Name = "Flap"; f.Anchored = true; f.CanCollide = false; f.CanQuery = false; f.CanTouch = false; f.CastShadow = false
 	f.Size = Vector3.new(len, col.w * (0.5 + math.random() * 0.5), math.max(0.03, (L.t1 - L.t0) * 0.6))
@@ -404,7 +404,8 @@ end
 -- kinds: set of layer kinds to cut (default skins + lath + planks). sphere: hole radius shrinks away from pos
 -- in the thickness direction (blasts); otherwise the hole goes straight through (melee / bullets).
 local CUT_SOFT = {skin = true, lath = true, plank = true}
-local function hole(data, pos, r, push, kinds, sphere)
+-- flapLen: cap on the torn strip ends (melee keeps them short so they stay inside the small hole)
+local function hole(data, pos, r, push, kinds, sphere, flapLen)
 	build(data)
 	kinds = kinds or CUT_SOFT
 	local lp = data.cf:PointToObjectSpace(pos)
@@ -431,8 +432,8 @@ local function hole(data, pos, r, push, kinds, sphere)
 						local r0, r1 = x0 - half, x0 + half
 						cut(data, L, col, r0, r1, push)
 						if L.kind ~= "skin" then
-							if math.random() < 0.5 then flap(data, L, col, r1 + 0.02, 1, push) end
-							if math.random() < 0.5 then flap(data, L, col, r0 - 0.02, -1, push) end
+							if math.random() < 0.5 then flap(data, L, col, r1 + 0.02, 1, push, flapLen) end
+							if math.random() < 0.5 then flap(data, L, col, r0 - 0.02, -1, push, flapLen) end
 						end
 					end
 				end
@@ -477,6 +478,32 @@ local function holeDecor(data, u, v, r, side, big)
 		local len = 0.12 + math.random() * (big and 0.45 or 0.3)
 		local d = r + len / 2
 		put(Vector3.new(len, 0.012, 0.011), math.cos(a) * d, math.sin(a) * d, a, Color3.fromRGB(110,100,86))
+	end
+	while #data.marks > W.MaxMarks do
+		local m = table.remove(data.marks, 1); m.part:Destroy()
+	end
+end
+
+-- punch hole rim: short, jagged lath splinters poking inward from the hole's edge on one face, so the hole
+-- reads as broken wood without anything spreading out over the plaster around it
+local function punchRim(data, u, v, r, side)
+	local W = D.WALL
+	local T = data.thick / 2 - 0.02
+	local n = 7
+	for i = 1, n do
+		local a = (i / n) * math.pi * 2 + math.random() * 0.5
+		local len = 0.04 + math.random() * 0.05
+		local d = r - len / 2 + 0.01 -- starts at the edge, points into the hole
+		local p = Instance.new("Part")
+		p.Name = "Chip"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+		p.Size = Vector3.new(len, 0.02 + math.random() * 0.02, 0.03); p.Material = Enum.Material.Wood
+		p.Color = W.Lath:Lerp(Color3.fromRGB(70,50,32), math.random() * 0.5)
+		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
+		local at = data.uA * (u + math.cos(a) * d) + data.vA * (v + math.sin(a) * d) + data.tA * (side * T)
+		local dir = math.cos(a) * data.uA + math.sin(a) * data.vA
+		p.CFrame = data.cf * CFrame.fromMatrix(at, dir, data.tA:Cross(dir)) * CFrame.Angles(0, 0, (math.random() - 0.5) * 0.6)
+		p.Parent = data.decor
+		table.insert(data.marks, {part = p, u = u, v = v})
 	end
 	while #data.marks > W.MaxMarks do
 		local m = table.remove(data.marks, 1); m.part:Destroy()
@@ -588,12 +615,13 @@ function D.Damage(part, pos, kind, dir)
 		if kind == "melee" then
 			local fx = sfx(pos, "WallPunch")
 			dust(fx, data.floor and D.WOOD or D.WALL.Plaster, 18, 0.5, 6)
-			hole(data, pos, MELEE_HOLE, push)
+			hole(data, pos, MELEE_HOLE, push, nil, nil, MELEE_HOLE * 0.6)
 			if not data.floor then
 				local lp = data.cf:PointToObjectSpace(pos)
 				local dirT = (push:Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
-				holeDecor(data, lp:Dot(data.uA), lp:Dot(data.vA), MELEE_HOLE * 1.05, -dirT, true)
-				holeDecor(data, lp:Dot(data.uA), lp:Dot(data.vA), MELEE_HOLE * 1.2, dirT, true)
+				-- no chipped-plaster flakes or hairline cracks (Mark): just torn wood at the rim on both faces
+				punchRim(data, lp:Dot(data.uA), lp:Dot(data.vA), MELEE_HOLE, -dirT)
+				punchRim(data, lp:Dot(data.uA), lp:Dot(data.vA), MELEE_HOLE * 1.1, dirT)
 				chunks(CFrame.new(pos), D.WALL.Plaster, 8, push)
 			end
 		else

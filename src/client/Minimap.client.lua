@@ -113,11 +113,11 @@ for _, d in ipairs(workspace:GetDescendants()) do trackSoft(d) end
 connect(workspace.DescendantAdded, trackSoft)
 connect(workspace.DescendantRemoving, function(d) softPanels[d] = nil end)
 
-local SKIP_NAMES = {Chip = true, Flap = true, BulletMark = true, Blocker = true}
+local SKIP_NAMES = {Chip = true, Flap = true, BulletMark = true, LegGuard = true}
 local function skip(p)
 	if p:IsA("Terrain") or not p.Anchored then return true end
 	if SKIP_NAMES[p.Name] then return true end
-	if p:GetAttribute("Plank") or p:GetAttribute("DoorSlot") or p:GetAttribute("BarricadeSlot") or p:GetAttribute("Barricade") then return true end
+	if p:GetAttribute("Plank") or p:GetAttribute("BarricadePlank") or p:GetAttribute("DoorSlot") or p:GetAttribute("BarricadeSlot") or p:GetAttribute("Barricade") then return true end
 	local soft, glass = p:GetAttribute("SoftPanel"), p:GetAttribute("Glass")
 	if not soft and not glass then
 		if not p.CanCollide or p.Transparency >= 0.95 then return true end

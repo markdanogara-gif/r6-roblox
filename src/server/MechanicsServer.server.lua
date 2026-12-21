@@ -73,7 +73,8 @@ local function anchorAt(pos)
 end
 
 -- "Remove" prompt on a finished barricade, on the builder's side only: it sits just in front of the slats
--- with RequiresLineOfSight, so from the far side the barricade's Blocker hides it; the server checks the side too.
+-- with RequiresLineOfSight, so from the far side the slats themselves (solid, raycastable) hide it. Once holes
+-- are shot through, the server's side check still refuses far-side players and FPControls hides it for them.
 local function addRemovePrompt(m)
 	local top, bottom, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("T")
 	local centre = (top + bottom) / 2
@@ -345,11 +346,20 @@ remotes.Fire.OnServerEvent:Connect(function(plr, origin, dir)
 end)
 
 -- while vaulting, the player's parts go in group "Vaulting" (set by FPControls) so they slide over sills/frames
+-- (and over what's left of a barricade: the vault's own Blockcast already checked the path is clear).
+-- "LegGuard": an invisible box under each player's root (made by FPControls, client-side) standing in for the
+-- legs, which don't collide: it collides with barricade slats ONLY, so nobody steps up onto a low slat
+-- remnant. Not with Default, so it never touches floors and default raycasts / grenade sweeps pass it.
 do
 	local PS = game:GetService("PhysicsService")
-	if not PS:IsCollisionGroupRegistered("Vaulting") then PS:RegisterCollisionGroup("Vaulting") end
-	for _, g in ipairs({"Default", "Projectile", "BarricadeBlocker", "ProjectileBlocker"}) do
+	for _, g in ipairs({"Vaulting", "LegGuard", D.SLAT_GROUP}) do
+		if not PS:IsCollisionGroupRegistered(g) then PS:RegisterCollisionGroup(g) end
+	end
+	for _, g in ipairs({"Default", "Projectile", D.SLAT_GROUP}) do
 		if PS:IsCollisionGroupRegistered(g) then PS:CollisionGroupSetCollidable("Vaulting", g, false) end
+	end
+	for _, g in ipairs(PS:GetRegisteredCollisionGroups()) do
+		PS:CollisionGroupSetCollidable("LegGuard", g.name, g.name == D.SLAT_GROUP)
 	end
 end
 -- vaulting through a window smashes its glass (client finds it, server checks it's real glass right by the player)
@@ -663,7 +673,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 				if not cookTimer then task.delay(Grenade.IMPACT_FUSE, boom) end -- 2 s after first touching a surface
 			end
 		end
-		rot += vel.Magnitude * dt * 2.5
+		rot += vel.Magnitude * dt * 0.6 / Grenade.RADIUS -- spin rate tracks body size (was 2.5 at radius 0.24)
 		local axis = vel.Magnitude > 0.1 and Vector3.yAxis:Cross(vel).Unit or Vector3.xAxis
 		if axis.Magnitude < 0.5 then axis = Vector3.xAxis end
 		local cf = CFrame.new(pos) * CFrame.fromAxisAngle(axis, rot) * spin

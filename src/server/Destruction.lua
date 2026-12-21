@@ -11,7 +11,7 @@
 local Debris = game:GetService("Debris")
 local D = {}
 local PLANK = 0.2        -- plank width in studs (smaller = denser, more detailed holes)
-local MELEE_HOLE = 0.4   -- melee punch hole radius (~0.8 studs across)
+local MELEE_HOLE = 0.1   -- melee punch hole radius (~0.2 studs across; Mark: 25% of the old 0.4)
 local WOOD = Color3.fromRGB(176,142,98)
 local panels = {}                               -- hidden panel part -> plank data
 local plankOf = setmetatable({}, {__mode = "k"}) -- plank part -> {data, col}
@@ -77,21 +77,20 @@ function D.spark(pos, normal)
 	Debris:AddItem(a, 0.08)
 end
 
--- Collision groups for thrown grenades/flashbangs (Grenade.GROUP): a doorway barricade's player Blocker
--- leaves its bottom gap a hair too low for a rolling grenade, so projectiles ignore it and hit a separate
--- ProjectileBlocker that only starts a little higher (covering the slats). Window barricades keep one
--- Blocker down to the sill that everything hits.
+-- Collision groups. Barricade slats are their own colliders (no invisible Blocker): a slat collides only
+-- while it's actually there (shown during the build, not yet pried off / shot away), so the solid shape is
+-- always exactly the remaining wood. Slats sit in group "BarricadeSlat", which collides with everything
+-- (players, grenades "Projectile", debris); the group exists so the player's client-side "LegGuard"
+-- (FPControls: legs don't collide, so without it a player could step up onto a low slat remnant) can
+-- collide with slats and nothing else. "Projectile" (Grenade.GROUP, thrown grenades/flashbangs) collides
+-- with everything as normal; it's registered here because the grenade code sets it on its RaycastParams.
+D.SLAT_GROUP = "BarricadeSlat"
 do
 	local PS = game:GetService("PhysicsService")
-	for _, g in ipairs({"Projectile", "BarricadeBlocker", "ProjectileBlocker"}) do
+	for _, g in ipairs({"Projectile", D.SLAT_GROUP}) do
 		if not PS:IsCollisionGroupRegistered(g) then PS:RegisterCollisionGroup(g) end
 	end
-	PS:CollisionGroupSetCollidable("Projectile", "BarricadeBlocker", false)
-	PS:CollisionGroupSetCollidable("ProjectileBlocker", "Default", false)
-	PS:CollisionGroupSetCollidable("ProjectileBlocker", "BarricadeBlocker", false)
-	PS:CollisionGroupSetCollidable("ProjectileBlocker", "Projectile", true)
 end
-D.PROJECTILE_GAP = 0.75 -- studs of clear space under a doorway barricade for grenades (the slat gap is ~0.5)
 
 local function debrisFrom(part, n, push)
 	for i = 1, n do
@@ -564,16 +563,6 @@ function D.Damage(part, pos, kind, dir)
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then breakWhole(part, push); return true end
-	-- the invisible Blocker is what bullets/melee actually hit first (a colliding part can't opt out of
-	-- raycasts), so route it to the nearest slat; that's why barricades seemed indestructible
-	if part.Name == "Blocker" and part.Parent and part.Parent.Name == "Barricade" then
-		local best
-		for _, c in ipairs(part.Parent:GetChildren()) do
-			if c:GetAttribute("BarricadePlank") and not c:GetAttribute("Popped") and (not best or (c.Position - pos).Magnitude < (best.Position - pos).Magnitude) then best = c end
-		end
-		if not best then return true end
-		part = best
-	end
 	if part:GetAttribute("BarricadePlank") then
 		D.HitBarricade(part, pos, kind, push)
 		return true
@@ -661,7 +650,9 @@ end
 -- brushed ochre X with paint drips. The other side has the same slats and X, without rails / bolts / pegs.
 -- Every rail piece, bolt, peg and the paint all belong to one slat (children of it, or its SurfaceGui), so a
 -- slat that's shot away takes its share of the rails / bolts / X with it and nothing is left floating.
--- The slats don't collide; one invisible Blocker does, so the gaps can't be climbed like a ladder.
+-- Each slat is its own collider while it's there (see D.SLAT_GROUP): shown slats collide + take raycasts,
+-- hidden / popped / destroyed ones don't, so collision always matches the wood you can see. No jumping in
+-- this game, so there's no ladder to climb; players' LegGuard (FPControls) stops stepping up onto low remnants.
 -- Built in three steps for the hold animation: BarricadeStart (hidden + roll), BarricadePose(el), BarricadeFinish.
 -- Torn down (builder's side only) with BarricadeRemoveStart / BarricadeRemovePose(el) / ...Cancel / ...Finish.
 local function frameFor(slot, fromPos)
@@ -837,7 +828,7 @@ function D.BarricadeStart(slot, fromPos)
 	for i = 1, B.Planks do
 		local row = B.Planks - i + 1 -- 1 = top slat
 		local p = Instance.new("Part")
-		p.Name = "Plank"; p.Anchored = true; p.CanCollide = false; p.CanTouch = false
+		p.Name = "Plank"; p.Anchored = true; p.CanCollide = false; p.CanTouch = false; p.CollisionGroup = D.SLAT_GROUP
 		p.Size = Vector3.new(W, ph, B.Thick)
 		p.CFrame = CFrame.fromMatrix(bottom + vW * (pitch * (i - 0.5)), uW, vW)
 		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.88, 1.1), v0 * rng:NextNumber(0.8, 1.1)) -- visible individual slats
@@ -890,8 +881,11 @@ end
 
 -- show / hide one slat with everything on it. el: parts with an "At" time (bolts, joints, pegs) only show
 -- once the hammer hit that fastens them has happened.
+-- A shown slat is solid (collides + takes raycasts), a hidden one is neither. Order matters: CanQuery
+-- can only be off while CanCollide is off.
 local function showSlat(p, shown, el)
-	p.Transparency = shown and 0 or 1; p.CanQuery = shown
+	p.Transparency = shown and 0 or 1
+	if shown then p.CanQuery = true; p.CanCollide = true else p.CanCollide = false; p.CanQuery = false end
 	for _, c in ipairs(p:GetChildren()) do
 		if c:IsA("BasePart") then
 			local at = c:GetAttribute("At")
@@ -937,29 +931,8 @@ function D.BarricadeStaplePos(m, i)
 end
 
 function D.BarricadeFinish(m)
-	D.BarricadePose(m, math.huge)
+	D.BarricadePose(m, math.huge) -- every slat shown (and solid)
 	local roll = m:FindFirstChild("Roll"); if roll then roll:Destroy() end
-	local top, bottom, vW, uW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U")
-	local h = (top - bottom):Dot(vW)
-	local blk = Instance.new("Part")
-	blk.Name = "Blocker"; blk.Anchored = true; blk.Transparency = 1; blk.CanQuery = false; blk.CanTouch = false
-	blk.Size = Vector3.new(m:GetAttribute("W"), h, D.BARRICADE.Thick)
-	blk.CFrame = CFrame.fromMatrix(bottom + vW * (h/2), uW, vW)
-	blk.Parent = m
-	if m:GetAttribute("Door") then
-		-- doorway: grenades/flashbangs ignore the player Blocker and hit this one instead, which leaves
-		-- D.PROJECTILE_GAP studs open above the floor so they can roll under the slats
-		blk.CollisionGroup = "BarricadeBlocker"
-		local floor = m:GetAttribute("Floor") or bottom
-		local pb0 = floor + vW * math.max(D.PROJECTILE_GAP, (bottom - floor):Dot(vW))
-		local ph = (top - pb0):Dot(vW)
-		if ph > 0.1 then
-			local pb = blk:Clone(); pb.Name = "ProjectileBlocker"; pb.CollisionGroup = "ProjectileBlocker"
-			pb.Size = Vector3.new(m:GetAttribute("W"), ph, D.BARRICADE.Thick)
-			pb.CFrame = CFrame.fromMatrix(pb0 + vW * (ph/2), uW, vW)
-			pb.Parent = m
-		end
-	end
 end
 
 -- old one-shot builder, kept for scripts/tests
@@ -1004,8 +977,8 @@ function D.HitBarricade(part, pos, kind, push)
 end
 
 -- Damage one slat. First hit: it darkens, cracks loose and sags (clear damaged state).
--- At 0 HP it splinters away (with its rail pieces, bolts and paint); with no slats left the barricade
--- (and its Blocker) is gone.
+-- At 0 HP it splinters away (with its rail pieces, bolts and paint, and its collision); with no slats
+-- left the barricade is gone.
 function D.HurtPlank(p, dmg, push)
 	if not p.Parent then return end
 	local hp = (p:GetAttribute("HP") or 100) - dmg
@@ -1117,7 +1090,7 @@ local function popSlat(m, p)
 	local mod = Instance.new("Model"); mod.Name = "LooseSlat"
 	local c = p:Clone()
 	for name in pairs(c:GetAttributes()) do c:SetAttribute(name, nil) end
-	c.CanQuery = false
+	c.CanCollide = false; c.CanQuery = false; c.CollisionGroup = "Default" -- loose slats are just visuals
 	for _, x in ipairs(c:GetDescendants()) do if x:IsA("BasePart") then x.CanQuery = false; x.CastShadow = false end end
 	c.Parent = mod
 	mod.WorldPivot = c.CFrame

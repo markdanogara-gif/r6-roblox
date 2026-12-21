@@ -201,7 +201,7 @@ local AX = {X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis}
 D.WALL = {
 	Plaster = Color3.fromRGB(204,196,176), PlasterInside = Color3.fromRGB(176,168,150),
 	Lath = Color3.fromRGB(150,82,58), Stud = Color3.fromRGB(186,150,104),
-	SkinCol = 0.1,           -- skin strip width (hole resolution)
+	SkinCol = 0.05,          -- skin strip width (hole resolution). Dec 21 test (Mark); revert to 0.1 if laggy
 	LathH = 0.28, LathGap = 0.09, -- lath strip height and gap between strips
 	StudW = 0.28, StudPitch = 1.6,
 	BulletSkinHole = 0.07,   -- radius of the hole each bullet leaves in each skin

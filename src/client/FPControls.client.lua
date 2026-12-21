@@ -141,6 +141,18 @@ local function setupBody(char)
 	end
 	fit()
 	hum:GetPropertyChangedSignal("HipHeight"):Connect(fit)
+	-- The Humanoid keeps the Head non-colliding, so standing you'd slip your head through a hole that only
+	-- fits your torso. HeadGuard: an invisible head-sized box welded to the Head (follows the crouch / prone
+	-- pose), same "LegGuard" group, so it collides with barricade slats only.
+	local head = char:WaitForChild("Head", 10)
+	if head then
+		local hg = Instance.new("Part")
+		hg.Name = "HeadGuard"; hg.Transparency = 1; hg.CanTouch = false; hg.CanQuery = false; hg.CastShadow = false
+		hg.Massless = true; hg.CollisionGroup = "LegGuard"; hg.Size = head.Size + Vector3.new(0.05, 0.05, 0.05)
+		hg.CFrame = head.CFrame
+		local hw = Instance.new("Weld"); hw.Part0 = head; hw.Part1 = hg; hw.Parent = hg
+		hg.Parent = char
+	end
 end
 plr.CharacterAdded:Connect(setupBody)
 if plr.Character then task.spawn(setupBody, plr.Character) end

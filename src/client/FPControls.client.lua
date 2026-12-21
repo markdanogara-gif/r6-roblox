@@ -84,6 +84,91 @@ local function updateStatus()
 end
 updateStatus()
 
+-- ===== stance headroom + leg guard (barricades are solid slats now) =====
+-- The character's collision is its real body parts: R15 limbs don't collide, the root (HumanoidRootPart),
+-- LowerTorso, UpperTorso and Head do, and they all ride on the root, which the server lowers by the stance's
+-- HipHeight drop. So crouched / prone you fit through any hole as tall as your lowered body (doorway
+-- barricade: the bottom gap plus enough bottom slats shot away), and you can't get up under what's left.
+local STANCE_DROP = {Stand = 0, Crouch = 1.0, Prone = 1.2} -- mirror of MechanicsServer STANCE[*].drop
+local MIN_HIP = 0.6                                        -- and its MIN_HIP
+local RANK = {Prone = 0, Crouch = 1, Stand = 2}
+local standTop -- head top above the root's centre when standing upright (measured on spawn)
+local roomParams = OverlapParams.new()
+roomParams.FilterType = Enum.RaycastFilterType.Exclude; roomParams.RespectCanCollide = true
+-- is there room for the body in stance `target` right here? (only checked when getting up)
+local function roomFor(target)
+	local char = plr.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or not standTop or RANK[target] <= RANK[stance] then return true end
+	local base = hum:GetAttribute("BaseHipHeight") or hum.HipHeight
+	local hip = math.max(MIN_HIP, base - STANCE_DROP[target])
+	local floorY = root.Position.Y - root.Size.Y / 2 - hum.HipHeight
+	local y0 = floorY + hip + 0.1                           -- just above the root's bottom in that stance
+	local y1 = floorY + hip + root.Size.Y / 2 + standTop    -- top of the head in that stance
+	if y1 <= y0 then return true end
+	roomParams.FilterDescendantsInstances = {char, cam}
+	local cf = CFrame.new(root.Position.X, (y0 + y1) / 2, root.Position.Z) * root.CFrame.Rotation
+	local size = Vector3.new(root.Size.X * 0.9, y1 - y0, root.Size.Z * 0.9)
+	return #workspace:GetPartBoundsInBox(cf, size, roomParams) == 0
+end
+
+-- R15 legs don't collide, so the Humanoid would step up onto a low slat remnant (knee / waist high) as if it
+-- were a stair. The LegGuard is an invisible box from just above the floor up to the root, welded to the
+-- root, in collision group "LegGuard", which collides with barricade slats ONLY (MechanicsServer sets the
+-- groups): never with floors, grenades or default raycasts. Client-side only: this client simulates its own
+-- character, so that's all the physics needs.
+local function setupBody(char)
+	local hum = char:WaitForChild("Humanoid", 10)
+	local root = char:WaitForChild("HumanoidRootPart", 10)
+	if not hum or not root then return end
+	task.delay(1, function() -- spawn pose settled: measure the standing height once
+		local head = char:FindFirstChild("Head")
+		if head and root.Parent and stance == "Stand" then
+			standTop = head.Position.Y + head.Size.Y / 2 - root.Position.Y + 0.05
+		end
+	end)
+	local g = Instance.new("Part")
+	g.Name = "LegGuard"; g.Transparency = 1; g.CanTouch = false; g.CastShadow = false; g.Massless = true
+	g.CollisionGroup = "LegGuard"
+	local w = Instance.new("Weld"); w.Part0 = root; w.Part1 = g; w.Parent = g
+	local function fit()
+		local h = hum.HipHeight - 0.25 -- from 0.25 above the floor up to the root's bottom
+		if h < 0.2 then g.Parent = nil; return end -- R6 (HipHeight 0): its legs collide themselves
+		g.Size = Vector3.new(root.Size.X + 0.1, h, root.Size.Z + 0.1)
+		w.C0 = CFrame.new(0, -root.Size.Y / 2 - h / 2, 0)
+		g.Parent = char
+	end
+	fit()
+	hum:GetPropertyChangedSignal("HipHeight"):Connect(fit)
+end
+plr.CharacterAdded:Connect(setupBody)
+if plr.Character then task.spawn(setupBody, plr.Character) end
+
+-- Remove prompt on a barricade: builder's side only. The intact slats hide it from the far side (line of
+-- sight), but through a shot-out hole you'd see it, so hide it locally on the far side (the server checks too).
+local removePrompts = {}
+local function trackPrompt(d) if d:IsA("ProximityPrompt") and d.Name == "BarricadeRemovePrompt" then removePrompts[d] = true end end
+for _, d in ipairs(workspace:GetDescendants()) do trackPrompt(d) end
+workspace.DescendantAdded:Connect(trackPrompt)
+task.spawn(function()
+	while true do
+		task.wait(0.2)
+		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		for pr in pairs(removePrompts) do
+			local m = pr:IsDescendantOf(workspace) and pr:FindFirstAncestorOfClass("Model")
+			if not m then removePrompts[pr] = nil
+			elseif root then
+				local top, bottom, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("T")
+				if top and bottom and tW then
+					local ok = (root.Position - (top + bottom) / 2):Dot(tW) > 0
+					if pr.Enabled ~= ok then pr.Enabled = ok end
+				end
+			end
+		end
+	end
+end)
+
 UIS.InputBegan:Connect(function(input, gp)
 	local k = input.KeyCode
 	if Binds.is(input, "Cursor") and not gp then
@@ -98,7 +183,7 @@ UIS.InputBegan:Connect(function(input, gp)
 	end
 	if Binds.is(input, "Sprint") then
 		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
-		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" then
+		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" and roomFor("Stand") then
 			if stance == "Crouch" then stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance) end
 			sprinting = true
 			if lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- sprinting cancels the lean at once
@@ -109,7 +194,9 @@ UIS.InputBegan:Connect(function(input, gp)
 	if Binds.is(input, "Crouch") or Binds.is(input, "Prone") then
 		sprinting = false
 		local want = Binds.is(input, "Crouch") and "Crouch" or "Prone"
-		stance = (stance == want) and "Stand" or want
+		local new = (stance == want) and "Stand" or want
+		if not roomFor(new) then return end -- under a barricade remnant / low ceiling: no room to get up
+		stance = new
 		if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
 		plr:SetAttribute("Stance", stance) -- HUD updates instantly; the server sets the same value
 		remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return

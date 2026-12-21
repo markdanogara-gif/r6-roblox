@@ -5,7 +5,15 @@
 -- Parts named "Spoon*" fly off when thrown, "Ring*" come off when the pin is pulled.
 
 local G = {}
-G.RADIUS = 0.24 -- body radius (studs); the thrown collider and the arc preview use this
+-- SIZE (Mark, Dec 21: smaller so they roll under doorway barricades). The models below are authored at the
+-- old size (frag body radius 0.24) and G.Build scales every part - size and offset - by G.SCALE, for both the
+-- held viewmodel and the thrown world model, frag and flash, part-built or Blender mesh. G.RADIUS is the
+-- thrown collider (the Spherecast in G.Step, so also the arc preview) and matches the scaled frag body.
+-- Doorway barricade bottom gap = one slat pitch = H / (Planks + 1) ~ 0.5 studs; diameter 0.288 = ~58% of it.
+-- (If the Blender meshes are ever re-exported at the small size, set G.SCALE = 1 and AUTHORED_R to match.)
+local AUTHORED_R = 0.24
+G.SCALE = 0.6
+G.RADIUS = AUTHORED_R * G.SCALE -- 0.144: body radius (studs); the thrown collider and the arc preview use this
 
 local OLIVE = Color3.fromRGB(96, 98, 62)
 local OLIVE_D = Color3.fromRGB(80, 82, 52)
@@ -15,8 +23,8 @@ local MET, PLA = Enum.Material.Metal, Enum.Material.SmoothPlastic
 local V = Vector3.new
 local CYL_UP = CFrame.Angles(0, 0, math.rad(90)) -- cylinder axis along Y
 
--- {name, size, offset, colour, material, shape}
-local R = G.RADIUS
+-- {name, size, offset, colour, material, shape}  (authored at full size; G.Build applies G.SCALE)
+local R = AUTHORED_R
 local SPEC = {
 	{"Body", V(2*R, 2*R, 2*R), CFrame.new(), OLIVE, MET, Enum.PartType.Ball},
 	{"Seam", V(0.03, 2*R + 0.01, 2*R + 0.01), CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, 0), OLIVE_D, MET, Enum.PartType.Cylinder},
@@ -51,12 +59,21 @@ local function fromMesh(src, anchored)
 	local body = model:FindFirstChild("Body")
 	if not body then model:Destroy(); return end
 	local list = {}
+	local S = G.SCALE
 	for _, p in ipairs(model:GetDescendants()) do
 		if p:IsA("BasePart") then
 			p.Anchored = anchored; p.CanTouch = false; p.CanQuery = false; p.CastShadow = not anchored
 			p.CanCollide = (not anchored) and p == body
 			p.Massless = p ~= body
-			table.insert(list, {p, body.CFrame:ToObjectSpace(p.CFrame)})
+			local off = body.CFrame:ToObjectSpace(p.CFrame)
+			if S ~= 1 then
+				p.Size = p.Size * S -- MeshParts scale their mesh with Size
+				off = off - off.Position + off.Position * S
+				for _, d in ipairs(p:GetChildren()) do
+					if d:IsA("SpecialMesh") then d.Scale = d.Scale * S; d.Offset = d.Offset * S end
+				end
+			end
+			table.insert(list, {p, off})
 		end
 	end
 	model.PrimaryPart = body
@@ -105,9 +122,10 @@ function G.Build(anchored, kind)
 	end
 	local model = Instance.new("Model"); model.Name = "Grenade"
 	local list, body = {}, nil
+	local S = G.SCALE
 	for _, d in ipairs(def[1]) do
 		local p = Instance.new("Part")
-		p.Name = d[1]; p.Size = d[2]; p.Color = d[4]; p.Material = d[5]
+		p.Name = d[1]; p.Size = d[2] * S; p.Color = d[4]; p.Material = d[5]
 		if d[6] then p.Shape = d[6] end
 		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
 		p.Anchored = anchored; p.CanTouch = false; p.CastShadow = not anchored
@@ -117,7 +135,7 @@ function G.Build(anchored, kind)
 		p.Massless = not isBody
 		p.Parent = model
 		if isBody then body = p end
-		table.insert(list, {p, d[3]})
+		table.insert(list, {p, d[3] - d[3].Position + d[3].Position * S})
 	end
 	model.PrimaryPart = body
 	return model, list
@@ -174,8 +192,8 @@ G.FLASH_BLIND_HOLD, G.FLASH_BLIND_FADE = 2.5, 2.5 -- full blindness: seconds sol
 G.FLASH_DEAF_TIME = 6 -- seconds of muffled hearing at point blank (shorter further away)
 
 -- ===== collisions =====
--- Thrown grenades use this collision group, so they roll under the bottom gap of doorway barricades
--- (whose player Blocker they ignore; a projectile-only blocker covers the slats). Destruction.lua sets it up.
+-- Thrown grenades/flashbangs use collision group "Projectile" (registered in Destruction.lua); it collides with
+-- everything, including barricade slats (group "BarricadeSlat"), which are solid only while they're actually there.
 G.GROUP = "Projectile"
 
 -- NEARBY WARNING: an arrow toward any live grenade/flashbang within WARN_RANGE studs (5 m), red for a frag

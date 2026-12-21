@@ -444,7 +444,7 @@ local function hole(data, pos, r, push, kinds, sphere, flapLen)
 	setIntegrity(data)
 end
 
--- chipped plaster ring + hairline cracks around a bullet hole on one face (side = +1 / -1 along tA)
+-- chipped plaster ring around a bullet hole on one face (side = +1 / -1 along tA)
 local function holeDecor(data, u, v, r, side, big)
 	local W = D.WALL
 	local T = data.thick / 2 + 0.004
@@ -472,13 +472,7 @@ local function holeDecor(data, u, v, r, side, big)
 		local a = i * math.pi * 2 / 3 + math.random()
 		put(Vector3.new(0.05, 0.025, 0.013), math.cos(a) * (r + 0.005), math.sin(a) * (r + 0.005), a + math.pi/2, Color3.fromRGB(60,52,44))
 	end
-	-- hairline cracks running out from the hole
-	for i = 1, math.random(2, big and 4 or 3) do
-		local a = math.random() * math.pi * 2
-		local len = 0.12 + math.random() * (big and 0.45 or 0.3)
-		local d = r + len / 2
-		put(Vector3.new(len, 0.012, 0.011), math.cos(a) * d, math.sin(a) * d, a, Color3.fromRGB(110,100,86))
-	end
+	-- no hairline cracks (Mark, Dec 21): same as punch holes
 	while #data.marks > W.MaxMarks do
 		local m = table.remove(data.marks, 1); m.part:Destroy()
 	end
@@ -511,7 +505,7 @@ local function punchRim(data, u, v, r, side)
 end
 
 -- Bullets on soft walls: each one leaves a small hole in the plaster on both sides (entry + wider exit)
--- with a chipped ring and cracks; the lath behind only goes once enough hits wear one spot (D.SOFT).
+-- with a chipped ring (no cracks); the lath behind only goes once enough hits wear one spot (D.SOFT).
 local function softBullet(data, pos, push)
 	local S, W = D.SOFT, D.WALL
 	build(data)

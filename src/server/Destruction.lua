@@ -30,10 +30,11 @@ D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats 
 -- tear down ~1.5 s, at normal speed. So the cues play TRIMMED versions of his recordings: Sfx cue `segments`
 -- (BarricadeBuild / BarricadeRemove) jump over the quiet gaps of the original uploads. Times below are on the
 -- trimmed clip (original recording time in brackets).
--- Build (2.4 s): knock 0.04 [0.14] -> the roll comes up (Up); rattle 0.2-0.46 [0.66-0.92] -> it unrolls (Down);
---   six hammer hits 0.49 0.85 1.11 1.41 1.70 2.04 [1.75 2.27 2.53 2.83 3.30 3.94] -> one rail segment each,
---   top-left, top-right, middle-left, middle-right, bottom-left, bottom-right.
-D.BARRICADE_TIME = {Up = 0.2, Down = 0.46, Staples = {0.49, 0.85, 1.11, 1.41, 1.70, 2.04}, Done = 2.4}
+-- Build (2.5 s): the roll comes up (Up) and unrolls (Down) in silence, then at AudioStart the trimmed hammering
+--   starts (Mark: the start of his recording is footsteps, cut out); six hammer hits 0.48 0.84 1.10 1.40 1.69 2.03
+--   [1.75 2.27 2.53 2.83 3.30 3.94] -> one rail segment each: top-left, top-right, middle-left, middle-right,
+--   bottom-left, bottom-right.
+D.BARRICADE_TIME = {Up = 0.2, Down = 0.42, AudioStart = 0.45, Staples = {0.48, 0.84, 1.10, 1.40, 1.69, 2.03}, Done = 2.5}
 -- Teardown (1.5 s): crowbar bites in (Reach), then each prying crack pops the next slat, top to bottom
 --   (9 onsets of the recording's tearing [0.52-1.82] plus 3 in between, so 12 slats).
 D.BARRICADE_REMOVE = {Reach = 0.1, Pops = {0.14, 0.23, 0.33, 0.50, 0.63, 0.77, 0.86, 0.95, 1.03, 1.17, 1.33, 1.44}, Done = 1.5}

@@ -133,10 +133,14 @@ local function addBarricadePrompt(slot, label)
 		local m = D.BarricadeStart(slot, root.Position)
 		local t0, cue, staple = os.clock(), 1, 1
 		local top, bottom = m:GetAttribute("Top"), m:GetAttribute("Bottom")
-		local snd = Sfx.Play("BarricadeBuild", (top + bottom) / 2)
+		-- the build recording (hammering only, Mark's footsteps cut out) starts once the roll is up and unrolled
+		local entry = {plr = plr, m = m}
 		local conn = RunService.Heartbeat:Connect(function()
 			local el = os.clock() - t0
 			D.BarricadePose(m, el)
+			if not entry.snd and el >= BT.AudioStart and pend == entry then
+				entry.snd = Sfx.Play("BarricadeBuild", (top + bottom) / 2)
+			end
 			if not buildRecorded then
 				while BARRICADE_CUES[cue] and el >= BARRICADE_CUES[cue].t do
 					playCue(anchorAt((top + bottom) / 2), BARRICADE_CUES[cue]); cue += 1
@@ -146,7 +150,8 @@ local function addBarricadePrompt(slot, label)
 				D.spark(D.BarricadeStaplePos(m, staple)); staple += 1
 			end
 		end)
-		pend = {plr = plr, m = m, conn = conn, snd = snd}
+		entry.conn = conn
+		pend = entry
 	end)
 	pr.PromptButtonHoldEnded:Connect(function(plr)
 		task.delay(0.15, function()

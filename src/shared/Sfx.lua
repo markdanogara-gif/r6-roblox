@@ -102,6 +102,8 @@ S.IDS = {
 	WallPunch = {88367694561647, 72015519820107, 112764747709601, 85566733678451},
 	WallBullet = {119892884465101, 129983745203417, 127323666889982, 76519719897843, 131286461665915,
 		135232841942131, 133029742630054},
+	-- Mark's barricade recordings (imported Dec 21 as the original .wav files, full length; checked by name)
+	BarricadeBuild = {86227861196090}, BarricadeRemove = {132246202233641},
 	-- flash-bounce-2 and the claymore / smoke / hard breach / drone files: not found in Mark's uploads yet
 }
 

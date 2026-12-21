@@ -444,40 +444,6 @@ local function hole(data, pos, r, push, kinds, sphere, flapLen)
 	setIntegrity(data)
 end
 
--- chipped plaster ring around a bullet hole on one face (side = +1 / -1 along tA)
-local function holeDecor(data, u, v, r, side, big)
-	local W = D.WALL
-	local T = data.thick / 2 + 0.004
-	local function put(size, du, dv, ang, color)
-		local p = Instance.new("Part")
-		p.Name = "Chip"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-		p.Size = size; p.Color = color; p.Material = Enum.Material.Plaster
-		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
-		local at = data.uA * (u + du) + data.vA * (v + dv) + data.tA * (side * T)
-		local roll = math.cos(ang) * data.uA + math.sin(ang) * data.vA
-		p.CFrame = data.cf * CFrame.fromMatrix(at, roll, data.tA:Cross(roll))
-		p.Parent = data.decor
-		table.insert(data.marks, {part = p, u = u + du, v = v + dv})
-	end
-	-- chipped ring: flakes of bare, chalkier plaster just outside the hole edge, plus a dark scorch rim
-	local n = big and 7 or 5
-	for i = 1, n do
-		local a = (i / n) * math.pi * 2 + math.random() * 0.6
-		local d = r + 0.02 + math.random() * (big and 0.12 or 0.06)
-		local s = (big and 0.07 or 0.045) + math.random() * 0.05
-		put(Vector3.new(s * (1 + math.random()), s, 0.012), math.cos(a) * d, math.sin(a) * d, a + math.random(),
-			W.Plaster:Lerp(Color3.fromRGB(240,236,228), 0.4 + math.random() * 0.4))
-	end
-	for i = 1, 3 do
-		local a = i * math.pi * 2 / 3 + math.random()
-		put(Vector3.new(0.05, 0.025, 0.013), math.cos(a) * (r + 0.005), math.sin(a) * (r + 0.005), a + math.pi/2, Color3.fromRGB(60,52,44))
-	end
-	-- no hairline cracks (Mark, Dec 21): same as punch holes
-	while #data.marks > W.MaxMarks do
-		local m = table.remove(data.marks, 1); m.part:Destroy()
-	end
-end
-
 -- punch hole rim: short, jagged lath splinters poking inward from the hole's edge on one face, so the hole
 -- reads as broken wood without anything spreading out over the plaster around it
 local function punchRim(data, u, v, r, side)
@@ -505,7 +471,7 @@ local function punchRim(data, u, v, r, side)
 end
 
 -- Bullets on soft walls: each one leaves a small hole in the plaster on both sides (entry + wider exit)
--- with a chipped ring (no cracks); the lath behind only goes once enough hits wear one spot (D.SOFT).
+-- and nothing drawn around it; the lath behind only goes once enough hits wear one spot (D.SOFT).
 local function softBullet(data, pos, push)
 	local S, W = D.SOFT, D.WALL
 	build(data)
@@ -543,8 +509,7 @@ local function softBullet(data, pos, push)
 			end
 		end
 		dropMarks(data, u, v, r * 1.3)
-		holeDecor(data, u, v, r, -dirT, false)
-		holeDecor(data, u, v, r * 1.3, dirT, true)
+		-- no plaster flakes or cracks around the hole (Mark, Dec 21), same as punch holes
 		-- a couple of lath splinters out of the exit hole
 		splinters(CFrame.new(exitPos), W.Lath, 2, push)
 		setIntegrity(data)

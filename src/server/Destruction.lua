@@ -30,11 +30,10 @@ D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats 
 -- tear down ~1.5 s, at normal speed. So the cues play TRIMMED versions of his recordings: Sfx cue `segments`
 -- (BarricadeBuild / BarricadeRemove) jump over the quiet gaps of the original uploads. Times below are on the
 -- trimmed clip (original recording time in brackets).
--- Build (2.5 s): the roll comes up (Up) and unrolls (Down) in silence, then at AudioStart the trimmed hammering
---   starts (Mark: the start of his recording is footsteps, cut out); six hammer hits 0.48 0.84 1.10 1.40 1.69 2.03
---   [1.75 2.27 2.53 2.83 3.30 3.94] -> one rail segment each: top-left, top-right, middle-left, middle-right,
---   bottom-left, bottom-right.
-D.BARRICADE_TIME = {Up = 0.2, Down = 0.42, AudioStart = 0.45, Staples = {0.48, 0.84, 1.10, 1.40, 1.69, 2.03}, Done = 2.5}
+-- Build (2.2 s): the roll comes up (Up) and unrolls (Down) in silence, then at AudioStart the trimmed hammering
+--   starts (Mark: the start of his recording is footsteps, cut out). FOUR staples (Mark): hits 0.63 0.99 1.22 1.56
+--   [1.75 2.27 3.30 3.94 of the recording] -> top-left, top-right, bottom-left, bottom-right of the rails.
+D.BARRICADE_TIME = {Up = 0.25, Down = 0.55, AudioStart = 0.6, Staples = {0.63, 0.99, 1.22, 1.56}, Done = 2.2}
 -- Teardown (1.5 s): crowbar bites in (Reach), then each prying crack pops the next slat, top to bottom
 --   (9 onsets of the recording's tearing [0.52-1.82] plus 3 in between, so 12 slats).
 D.BARRICADE_REMOVE = {Reach = 0.1, Pops = {0.14, 0.23, 0.33, 0.50, 0.63, 0.77, 0.86, 0.95, 1.03, 1.17, 1.33, 1.44}, Done = 1.5}
@@ -687,8 +686,9 @@ local function frameFor(slot, fromPos)
 	return centre, uW, vW, tW, dims[uk] + 0.3, dims[vk]
 end
 
--- which hammer hit (D.BARRICADE_TIME.Staples index) fastens rail segment seg (1 = top) on side (-1 left, 1 right)
-local function stapleIndex(seg, side) return (seg - 1) * 2 + (side < 0 and 1 or 2) end
+-- which of the 4 staples (D.BARRICADE_TIME.Staples index) fastens rail segment seg (1 = top) on side (-1 left,
+-- 1 right): the top staples fix the top + middle segments, the bottom staples the bottom one
+local function stapleIndex(seg, side) return (seg <= 2 and 0 or 2) + (side < 0 and 1 or 2) end
 local function segOfRow(row, planks) return math.clamp(math.ceil(row / (planks / 3) - 1e-6), 1, 3) end
 
 -- The brushed X with drips, in "mark" coordinates (studs, origin = centre of the X, x = builder's right, y up).
@@ -926,7 +926,7 @@ end
 function D.BarricadeStaplePos(m, i)
 	local B = D.BARRICADE
 	local top, bottom, vW, uW, tW, W = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("T"), m:GetAttribute("W")
-	local seg, sx = math.ceil(i / 2), (i % 2 == 1) and -1 or 1
+	local seg, sx = (i <= 2) and 1 or 3, (i % 2 == 1) and -1 or 1
 	local h = (top - bottom):Dot(vW)
 	return top - vW * (h * (seg - 0.5) / 3) + uW * sx * ((W - 0.3) / 2 - 0.17) + tW * (B.Thick / 2 + B.RailT + 0.05)
 end

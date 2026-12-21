@@ -444,6 +444,22 @@ local function hole(data, pos, r, push, kinds, sphere, flapLen)
 	setIntegrity(data)
 end
 
+-- the live plaster skin segment on one face (side = +1 / -1) covering point (u, v), or nil
+local function skinSegAt(data, side, u, v)
+	for _, L in ipairs(data.layers) do
+		if L.kind == "skin" and L.side == side then
+			local x, c = v, u
+			if L.run == "u" then x, c = u, v end
+			for _, col in ipairs(L.cols) do
+				if math.abs(col.c - c) <= col.w / 2 then
+					local seg = segAt(col, x)
+					return seg and seg.part
+				end
+			end
+		end
+	end
+end
+
 -- punch hole rim: short, jagged lath splinters poking inward from the hole's edge on one face, so the hole
 -- reads as broken wood without anything spreading out over the plaster around it
 local function punchRim(data, u, v, r, side)
@@ -462,8 +478,14 @@ local function punchRim(data, u, v, r, side)
 		local at = data.uA * (u + math.cos(a) * d) + data.vA * (v + math.sin(a) * d) + data.tA * (side * T)
 		local dir = math.cos(a) * data.uA + math.sin(a) * data.vA
 		p.CFrame = data.cf * CFrame.fromMatrix(at, dir, data.tA:Cross(dir)) * CFrame.Angles(0, 0, (math.random() - 0.5) * 0.6)
-		p.Parent = data.decor
-		table.insert(data.marks, {part = p, u = u, v = v})
+		-- hang it on the plaster just outside the hole so it goes when that plaster goes (no floating chips, Mark)
+		local host = skinSegAt(data, side, u + math.cos(a) * (r + 0.04), v + math.sin(a) * (r + 0.04))
+		if host then
+			p.Parent = host
+			table.insert(data.marks, {part = p, u = u, v = v})
+		else
+			p:Destroy()
+		end
 	end
 	while #data.marks > W.MaxMarks do
 		local m = table.remove(data.marks, 1); m.part:Destroy()

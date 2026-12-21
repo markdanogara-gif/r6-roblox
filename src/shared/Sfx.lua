@@ -70,8 +70,12 @@ S.CUES = {
 	BarricadeBullet = {fallback = {131036980739699}, vol = 0.6, roll = MID, pv = 0.08},
 	-- whole recordings (not cut): the barricade build / teardown animations are timed to them (Destruction
 	-- D.BARRICADE_TIME / D.BARRICADE_REMOVE), played from the start of the hold and stopped if it's cancelled
-	BarricadeBuild  = {files = {"barricade-build"}, vol = 1.0, roll = MID},   -- Barricade Build.wav, 4.53 s
-	BarricadeRemove = {files = {"barricade-remove"}, vol = 1.0, roll = MID},  -- Barricade Removal.wav, 2.57 s
+	-- segments = {from, to} pieces of the recording played back to back at normal speed (skips the quiet gaps),
+	-- so the build fits ~2.4 s and the teardown ~1.5 s (Mark). Times match Destruction D.BARRICADE_TIME / _REMOVE.
+	BarricadeBuild  = {files = {"barricade-build"}, vol = 1.0, roll = MID,   -- Barricade Build.wav, 4.53 s -> 2.32 s
+		segments = {{0.10, 0.30}, {0.66, 0.92}, {1.72, 2.04}, {2.20, 3.08}, {3.26, 3.60}, {3.90, 4.22}}},
+	BarricadeRemove = {files = {"barricade-remove"}, vol = 1.0, roll = MID,  -- Barricade Removal.wav, 2.57 s -> 1.50 s
+		segments = {{0.28, 0.40}, {0.50, 1.88}}},
 	-- ===== not built yet: cues ready for when they are (Mark: use his clips for these items) =====
 	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true},
 	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.9, roll = NEAR, client = true},
@@ -217,8 +221,24 @@ local function play(name, where, vol, key)
 	else
 		s.Parent = SoundService
 	end
+	local segs = c.segments
+	if segs then s.TimePosition = segs[1][1] end
 	s:Play()
 	if key then byKey[key] = s end
+	if segs then
+		-- play the listed pieces back to back: jump the playhead over each gap, stop after the last piece
+		task.spawn(function()
+			local t0, acc = os.clock(), 0
+			for i, seg in ipairs(segs) do
+				acc += seg[2] - seg[1]
+				while os.clock() - t0 < acc / s.PlaybackSpeed do
+					RunService.Heartbeat:Wait()
+					if not s.Parent or not s.IsPlaying then return end
+				end
+				if segs[i + 1] then s.TimePosition = segs[i + 1][1] else s:Stop() end
+			end
+		end)
+	end
 	local function done()
 		if key and byKey[key] == s then byKey[key] = nil end
 		if holder then holder:Destroy() else s:Destroy() end

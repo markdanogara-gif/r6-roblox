@@ -72,8 +72,8 @@ S.CUES = {
 	-- D.BARRICADE_TIME / D.BARRICADE_REMOVE), played from the start of the hold and stopped if it's cancelled
 	-- segments = {from, to} pieces of the recording played back to back at normal speed (skips the quiet gaps),
 	-- so the build fits ~2.4 s and the teardown ~1.5 s (Mark). Times match Destruction D.BARRICADE_TIME / _REMOVE.
-	BarricadeBuild  = {files = {"barricade-build"}, vol = 1.0, roll = MID,   -- Barricade Build.wav: hammering only, 2.04 s
-		segments = {{1.72, 2.04}, {2.20, 3.08}, {3.26, 3.60}, {3.90, 4.40}}}, -- (0-1.3 s = footsteps, cut; Mark)
+	BarricadeBuild  = {files = {"barricade-build"}, vol = 1.0, roll = MID,   -- Barricade Build.wav: 4 hammer hits, 1.42 s
+		segments = {{1.72, 2.04}, {2.20, 2.46}, {3.26, 3.60}, {3.90, 4.40}}}, -- (0-1.3 s = footsteps, cut; 4 staples: Mark)
 	BarricadeRemove = {files = {"barricade-remove"}, vol = 1.0, roll = MID,  -- Barricade Removal.wav, 2.57 s -> 1.50 s
 		segments = {{0.28, 0.40}, {0.50, 1.88}}},
 	-- ===== not built yet: cues ready for when they are (Mark: use his clips for these items) =====

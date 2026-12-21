@@ -451,8 +451,11 @@ RunService.RenderStepped:Connect(function(dt)
 				-- a frag close enough to kill pulses
 				local danger = w.kind == "Frag" and d and d <= G.WARN_DANGER
 				local pulse = danger and (0.5 + 0.5 * math.sin(os.clock() * 18)) or 0
-				w.disc.BackgroundColor3 = RED:Lerp(Color3.fromRGB(255, 140, 120), pulse)
-				w.arrow.TextColor3 = RED
+				-- red only for frags (lethal); a flashbang isn't, so its marker stays dark with a white icon (Mark)
+				local base = w.kind == "Frag" and RED or DARKBG
+				w.disc.BackgroundColor3 = base:Lerp(Color3.fromRGB(255, 140, 120), pulse)
+				w.disc.BackgroundTransparency = w.kind == "Frag" and 0.05 or 0.25
+				w.arrow.TextColor3 = w.kind == "Frag" and RED or WHITE
 			end
 			w.canvas.GroupTransparency = 1 - w.a
 			w.arrow.TextTransparency = 1 - w.a; w.arrow.TextStrokeTransparency = 1 - 0.6 * w.a

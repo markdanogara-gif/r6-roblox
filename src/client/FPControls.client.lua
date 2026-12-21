@@ -250,17 +250,17 @@ RunService.RenderStepped:Connect(function()
 	local k = math.clamp((os.clock() - holdT0) / holdDur, 0, 1)
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 	if handMode == "Barricade" then
-		-- same timeline (seconds) as Destruction D.BARRICADE_TIME (timed to the BarricadeBuild recording):
-		-- roll up 0-0.4, pull down to 1.25, then the right hand brings up the staple gun and fires once per
+		-- same timeline (seconds) as Destruction D.BARRICADE_TIME (timed to the trimmed BarricadeBuild clip):
+		-- roll up 0-0.2, pull down to 0.46, then the right hand brings up the staple gun and fires once per
 		-- rail segment: top-left, top-right, middle-left, middle-right, bottom-left, bottom-right
 		local el = k * holdDur
-		local STAPLES = {1.75, 2.27, 2.53, 2.83, 3.30, 3.94}
-		local lift = ease(el / 0.4)
-		local down = ease((el - 0.4) / 0.85)
+		local STAPLES = {0.49, 0.85, 1.11, 1.41, 1.70, 2.04}
+		local lift = ease(el / 0.2)
+		local down = ease((el - 0.2) / 0.26)
 		local y = -2.0 + 2.5 * lift - 2.0 * down
 		local L = Vector3.new(-0.6, y, -1.6)
 		local R = Vector3.new(0.6, y, -1.6)
-		local st = ease((el - 1.35) / 0.3)
+		local st = ease((el - 0.3) / 0.17)
 		local corners = {Vector3.new(-0.7, 0.3, -1.7), Vector3.new(0.7, 0.3, -1.7), Vector3.new(-0.7, -0.3, -1.7),
 			Vector3.new(0.7, -0.3, -1.7), Vector3.new(-0.7, -0.9, -1.7), Vector3.new(0.7, -0.9, -1.7)}
 		local i = 1

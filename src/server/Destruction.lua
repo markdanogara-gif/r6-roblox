@@ -26,16 +26,17 @@ D.WOOD = WOOD
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
 	Thick = 0.22, Color = Color3.fromRGB(100,104,58), Paint = Color3.fromRGB(212,146,50), Stroke = 0.2, MarkSize = 0.5,
 	Rail = Color3.fromRGB(186,124,46), RailT = 0.05, Bolt = Color3.fromRGB(118,96,72), BoltD = 0.1, Peg = Color3.fromRGB(150,148,140)}
--- barricading timeline in seconds (MechanicsServer hold = Done), timed to Mark's "Barricade Build" recording
--- (audio/cues/barricade-build.ogg, 4.53 s, cue BarricadeBuild, played from the start of the hold):
---   0-0.4 pick-up rustle + knock (0.14 / 0.41): the roll comes up to the top;  0.4-1.25 rattle: it unrolls down;
---   Staples = the six hammer hits (1.75, 2.27, 2.53, 2.83, 3.30, 3.94): each fastens one rail segment,
---   top-left, top-right, middle-left, middle-right, bottom-left, bottom-right;  4.34 last tap, Done 4.5.
-D.BARRICADE_TIME = {Up = 0.4, Down = 1.25, Staples = {1.75, 2.27, 2.53, 2.83, 3.30, 3.94}, Done = 4.5}
--- teardown timeline, timed to Mark's "Barricade Removal" recording (audio/cues/barricade-remove.ogg, 2.57 s,
--- cue BarricadeRemove): the crowbar bites in at ~0.3 (Reach), then each prying crack pops the next slat,
--- top to bottom (Pops[row], row 1 = top; the onsets of the recording's tearing). Hold = Done.
-D.BARRICADE_REMOVE = {Reach = 0.3, Pops = {0.52, 0.71, 0.88, 1.15, 1.24, 1.41, 1.55, 1.71, 1.82, 1.97, 2.14, 2.28}, Done = 2.5}
+-- Barricade timelines, in seconds of the hold (MechanicsServer hold = Done). Mark (Dec 21): build ~2.5 s,
+-- tear down ~1.5 s, at normal speed. So the cues play TRIMMED versions of his recordings: Sfx cue `segments`
+-- (BarricadeBuild / BarricadeRemove) jump over the quiet gaps of the original uploads. Times below are on the
+-- trimmed clip (original recording time in brackets).
+-- Build (2.4 s): knock 0.04 [0.14] -> the roll comes up (Up); rattle 0.2-0.46 [0.66-0.92] -> it unrolls (Down);
+--   six hammer hits 0.49 0.85 1.11 1.41 1.70 2.04 [1.75 2.27 2.53 2.83 3.30 3.94] -> one rail segment each,
+--   top-left, top-right, middle-left, middle-right, bottom-left, bottom-right.
+D.BARRICADE_TIME = {Up = 0.2, Down = 0.46, Staples = {0.49, 0.85, 1.11, 1.41, 1.70, 2.04}, Done = 2.4}
+-- Teardown (1.5 s): crowbar bites in (Reach), then each prying crack pops the next slat, top to bottom
+--   (9 onsets of the recording's tearing [0.52-1.82] plus 3 in between, so 12 slats).
+D.BARRICADE_REMOVE = {Reach = 0.1, Pops = {0.14, 0.23, 0.33, 0.50, 0.63, 0.77, 0.86, 0.95, 1.03, 1.17, 1.33, 1.44}, Done = 1.5}
 -- Soft walls: bullets wear an area down; SoftBulletsPerHole hits within SoftWearRadius studs
 -- of each other punch a small hole (SoftBulletHole radius). Melee still punches straight through.
 D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}

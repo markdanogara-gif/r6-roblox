@@ -658,7 +658,7 @@ end
 -- ===== barricades =====
 -- Our own take on the reference: olive-green horizontal slats; on the BUILDER's side only, two ochre rails
 -- (each 3 segments with a joint plate) with a row of bolts, round mounting pegs at the 4 corners and a big
--- brushed ochre X with paint drips. The other side is plain wood.
+-- brushed ochre X with paint drips. The other side has the same slats and X, without rails / bolts / pegs.
 -- Every rail piece, bolt, peg and the paint all belong to one slat (children of it, or its SurfaceGui), so a
 -- slat that's shot away takes its share of the rails / bolts / X with it and nothing is left floating.
 -- The slats don't collide; one invisible Blocker does, so the gaps can't be climbed like a ladder.
@@ -745,9 +745,11 @@ end
 local PPS_PAINT = 90 -- SurfaceGui pixels per stud
 local SLICE = 0.03   -- studs per horizontal slice of the diagonal strokes
 -- this slat's part of the design. yOff = height of the mark centre above the slat centre; ph = slat height
-local function paintSlat(p, design, yOff, ph, W, rng)
+-- face: Back = slat local +Z = the builder's side, Front = the other side (canvas mirrored, so the same
+-- design lands in the same place: the X is centred and symmetric)
+local function paintSlat(p, design, yOff, ph, W, rng, face)
 	local g = Instance.new("SurfaceGui")
-	g.Name = "Paint"; g.Face = Enum.NormalId.Back -- slat local +Z = the builder's side
+	g.Name = "Paint"; g.Face = face or Enum.NormalId.Back
 	g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; g.PixelsPerStud = PPS_PAINT
 	g.LightInfluence = 1; g.ClipsDescendants = true
 	local y0, y1 = -yOff - ph / 2, -yOff + ph / 2 -- the slat's band in mark coordinates
@@ -844,7 +846,10 @@ function D.BarricadeStart(slot, fromPos)
 		seamSlat(p)
 		-- the part of the X that crosses this slat
 		local yOff = markY - pitch * (i - 0.5) -- mark centre relative to this slat's centre
-		if -yOff + ph / 2 >= dBot and -yOff - ph / 2 <= dTop then paintSlat(p, design, yOff, ph, W, rng) end
+		if -yOff + ph / 2 >= dBot and -yOff - ph / 2 <= dTop then -- the X on both faces (only rails/bolts are one-sided)
+			paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Back)
+			paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Front)
+		end
 		-- rails, bolts, joints, pegs (builder's side only)
 		local seg = segOfRow(row, B.Planks)
 		local zF = B.Thick / 2

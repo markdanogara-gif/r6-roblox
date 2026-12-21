@@ -47,15 +47,81 @@ local function addPrompt(part, action, object, hold)
 	return pr
 end
 
--- Barricades: hold F on a doorway (DoorSlot), a window, or any part tagged BarricadeSlot.
--- Hold animation (timeline in Destruction D.BARRICADE_TIME): a roll of slats comes up, unrolls down the
--- opening, then ~2 s of stapling at the 4 corners.
+-- Barricades: hold Interact on a doorway (DoorSlot), a window, or any part tagged BarricadeSlot.
+-- Hold animation (timeline in Destruction D.BARRICADE_TIME, timed to Mark's "Barricade Build" recording, cue
+-- BarricadeBuild, played from the start of the hold and stopped if you let go): a roll of slats comes up,
+-- unrolls down the opening, then six hammer hits fasten the rail segments (top to bottom, left then right).
+-- A finished barricade can be torn down from the side it was built from: hold Interact on it ("Remove",
+-- D.BARRICADE_REMOVE, cue BarricadeRemove) and a crowbar pries the slats off from the top down.
 local BT = D.BARRICADE_TIME
 local BARRICADE_HOLD = BT.Done
+local BR = D.BARRICADE_REMOVE
+local REMOVE_HOLD = BR.Done
+-- placeholder sounds (old free SFX) only while the BarricadeBuild recording isn't imported yet (no Sfx ids)
 local BARRICADE_CUES = {{t = BT.Up - 0.01, id = 9113451892, vol = 0.6, pitch = 0.55, start = 0.10}} -- roll pulled down
 for i, t in ipairs(BT.Staples) do
-	table.insert(BARRICADE_CUES, {t = t, id = 9116673944, vol = 0.5, pitch = 2.3 + 0.1 * (i % 3), start = 0.0, staple = i})
+	table.insert(BARRICADE_CUES, {t = t, id = 9116673944, vol = 0.5, pitch = 2.3 + 0.1 * (i % 3), start = 0.0})
 end
+local buildRecorded = #Sfx.idsOf("BarricadeBuild") > 0
+
+local function anchorAt(pos)
+	local anchor = Instance.new("Part")
+	anchor.Anchored = true; anchor.CanCollide = false; anchor.CanQuery = false; anchor.CanTouch = false; anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.2,0.2,0.2); anchor.Position = pos; anchor.Parent = workspace
+	game:GetService("Debris"):AddItem(anchor, 3)
+	return anchor
+end
+
+-- "Remove" prompt on a finished barricade, on the builder's side only: it sits just in front of the slats
+-- with RequiresLineOfSight, so from the far side the barricade's Blocker hides it; the server checks the side too.
+local function addRemovePrompt(m)
+	local top, bottom, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("T")
+	local centre = (top + bottom) / 2
+	local holder = Instance.new("Part")
+	holder.Name = "RemovePromptHolder"; holder.Anchored = true; holder.CanCollide = false; holder.CanQuery = false
+	holder.CanTouch = false; holder.Transparency = 1; holder.Size = Vector3.new(0.2, 0.2, 0.2)
+	holder.Position = centre + tW * (D.BARRICADE.Thick / 2 + 0.35)
+	holder.Parent = m
+	local pr = addPrompt(holder, "Remove", "Barricade", REMOVE_HOLD)
+	pr.Name = "BarricadeRemovePrompt"; pr.RequiresLineOfSight = true
+	local pend
+	local function builderSide(plr)
+		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		return root and (root.Position - centre):Dot(tW) > 0
+	end
+	pr.PromptButtonHoldBegan:Connect(function(plr)
+		if pend or not m.Parent or not builderSide(plr) then return end
+		local crow = D.BarricadeRemoveStart(m)
+		local snd = Sfx.Play("BarricadeRemove", centre)
+		local t0 = os.clock()
+		local conn
+		conn = RunService.Heartbeat:Connect(function()
+			if not m.Parent then -- shot away mid-teardown
+				conn:Disconnect(); crow:Destroy(); Sfx.Stop(snd); pend = nil
+				return
+			end
+			D.BarricadeRemovePose(m, os.clock() - t0, crow)
+		end)
+		pend = {plr = plr, conn = conn, crow = crow, snd = snd}
+	end)
+	pr.PromptButtonHoldEnded:Connect(function(plr)
+		task.delay(0.15, function()
+			if pend and pend.plr == plr and not pend.done then
+				pend.conn:Disconnect(); Sfx.Stop(pend.snd)
+				D.BarricadeRemoveCancel(m, pend.crow) -- every slat back as it was
+				pend = nil
+			end
+		end)
+	end)
+	pr.Triggered:Connect(function(plr)
+		if not pend or pend.plr ~= plr then return end
+		pend.done = true; pend.conn:Disconnect()
+		D.BarricadeRemovePose(m, math.huge, pend.crow) -- any slat not off yet comes off now
+		D.BarricadeRemoveFinish(m, pend.crow) -- frees the slot: its BarricadePrompt comes back
+		pend = nil
+	end)
+end
+
 local function addBarricadePrompt(slot, label)
 	local pr = addPrompt(slot, "Barricade", label, BARRICADE_HOLD)
 	pr.Name = "BarricadePrompt"
@@ -65,30 +131,28 @@ local function addBarricadePrompt(slot, label)
 		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 		if not root then return end
 		local m = D.BarricadeStart(slot, root.Position)
-		local t0, cue = os.clock(), 1
-		local top, bottom, U, W = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("U"), m:GetAttribute("W")
+		local t0, cue, staple = os.clock(), 1, 1
+		local top, bottom = m:GetAttribute("Top"), m:GetAttribute("Bottom")
+		local snd = Sfx.Play("BarricadeBuild", (top + bottom) / 2)
 		local conn = RunService.Heartbeat:Connect(function()
 			local el = os.clock() - t0
 			D.BarricadePose(m, el)
-			while BARRICADE_CUES[cue] and el >= BARRICADE_CUES[cue].t do
-				local c = BARRICADE_CUES[cue]; cue += 1
-				local anchor = Instance.new("Part")
-				anchor.Anchored = true; anchor.CanCollide = false; anchor.CanQuery = false; anchor.Transparency = 1
-				anchor.Size = Vector3.new(0.2,0.2,0.2); anchor.Position = (top + bottom) / 2; anchor.Parent = workspace
-				game:GetService("Debris"):AddItem(anchor, 3)
-				playCue(anchor, c)
-				if c.staple then -- staple spark at a corner: top-left, top-right, bottom-left, bottom-right
-					local sx = (c.staple % 2 == 1) and -1 or 1
-					local p = ((c.staple <= 2) and top or bottom) + U * sx * (W/2 - 0.15)
-					D.spark(p)
+			if not buildRecorded then
+				while BARRICADE_CUES[cue] and el >= BARRICADE_CUES[cue].t do
+					playCue(anchorAt((top + bottom) / 2), BARRICADE_CUES[cue]); cue += 1
 				end
 			end
+			while BT.Staples[staple] and el >= BT.Staples[staple] do -- hammer hit: spark on that rail segment
+				D.spark(D.BarricadeStaplePos(m, staple)); staple += 1
+			end
 		end)
-		pend = {plr = plr, m = m, conn = conn}
+		pend = {plr = plr, m = m, conn = conn, snd = snd}
 	end)
 	pr.PromptButtonHoldEnded:Connect(function(plr)
 		task.delay(0.15, function()
-			if pend and pend.plr == plr and not pend.done then pend.conn:Disconnect(); pend.m:Destroy(); pend = nil end
+			if pend and pend.plr == plr and not pend.done then
+				pend.conn:Disconnect(); pend.m:Destroy(); Sfx.Stop(pend.snd); pend = nil
+			end
 		end)
 	end)
 	pr.Triggered:Connect(function(plr)
@@ -96,6 +160,7 @@ local function addBarricadePrompt(slot, label)
 		pend.done = true; pend.conn:Disconnect()
 		local m = pend.m; pend = nil
 		D.BarricadeFinish(m)
+		addRemovePrompt(m)
 		pr.Enabled = false
 		m.Destroying:Connect(function() if slot.Parent then pr.Enabled = true end end)
 	end)

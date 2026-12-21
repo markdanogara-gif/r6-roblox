@@ -17,7 +17,8 @@
 --   Sfx.Play(name, where, vol)  where = Vector3 (fixed spot), BasePart/Attachment (follows it) or nil (2D).
 --     Server: plays for every client.  Client: plays locally at once (no network wait), and for cues
 --     marked client = true the server passes it on to the other players.
---   Returns the Sound on the client (so a cancelled action can :Stop() it), nil on the server.
+--   Returns the Sound on the client (so a cancelled action can :Stop() it). On the server it returns a
+--   handle: Sfx.Stop(handle) stops that sound on every client (a cancelled server-side hold).
 --
 -- UPLOADS: ids = {} until Mark imports audio/cues (Studio Asset Manager > Import, all at once); then put
 -- each file's id in its cue's ids, in the file order listed. While ids is empty the cue uses fallback
@@ -67,6 +68,10 @@ S.CUES = {
 	SoftHit5 = {fallback = {126645609816652}, vol = 0.3, pitch = 1.7, pv = 0.08, roll = MID},
 	BarricadeMelee  = {fallback = {126645609816652}, vol = 1.0, roll = MID, pv = 0.08},
 	BarricadeBullet = {fallback = {131036980739699}, vol = 0.6, roll = MID, pv = 0.08},
+	-- whole recordings (not cut): the barricade build / teardown animations are timed to them (Destruction
+	-- D.BARRICADE_TIME / D.BARRICADE_REMOVE), played from the start of the hold and stopped if it's cancelled
+	BarricadeBuild  = {files = {"barricade-build"}, vol = 1.0, roll = MID},   -- Barricade Build.wav, 4.53 s
+	BarricadeRemove = {files = {"barricade-remove"}, vol = 1.0, roll = MID},  -- Barricade Removal.wav, 2.57 s
 	-- ===== not built yet: cues ready for when they are (Mark: use his clips for these items) =====
 	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true},
 	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.9, roll = NEAR, client = true},
@@ -112,6 +117,7 @@ end
 S.idsOf = idsOf
 
 local REMOTE = "SfxRemote"
+local STOP = "__SfxStop" -- remote message: stop the sound the server started with this handle
 local isServer = RunService:IsServer()
 
 if isServer then
@@ -144,10 +150,15 @@ if isServer then
 	end)
 	Players.PlayerRemoving:Connect(function(p) budget[p] = nil end)
 
+	local nextKey = 0
 	function S.Play(name, where, vol)
 		if not S.CUES[name] then warn("Sfx: no cue " .. tostring(name)); return nil end
-		remote:FireAllClients(name, where, vol or 1)
-		return nil
+		nextKey += 1
+		remote:FireAllClients(name, where, vol or 1, nextKey)
+		return nextKey
+	end
+	function S.Stop(handle)
+		if type(handle) == "number" then remote:FireAllClients(STOP, handle) end
 	end
 	return S
 end
@@ -175,7 +186,13 @@ end
 task.spawn(function() pcall(function() game:GetService("ContentProvider"):PreloadAsync(all) end) end)
 
 local last = {} -- name -> index of the variant played last (so a variant isn't repeated twice in a row)
-local function play(name, where, vol)
+local byKey = {} -- server handle -> Sound still playing (for Sfx.Stop)
+local function play(name, where, vol, key)
+	if name == STOP then
+		local s = byKey[where]
+		if s then byKey[where] = nil; s:Stop() end
+		return nil
+	end
 	local c = S.CUES[name]
 	if not c then return nil end
 	local ids = idsOf(name)
@@ -199,7 +216,11 @@ local function play(name, where, vol)
 		s.Parent = SoundService
 	end
 	s:Play()
-	local function done() if holder then holder:Destroy() else s:Destroy() end end
+	if key then byKey[key] = s end
+	local function done()
+		if key and byKey[key] == s then byKey[key] = nil end
+		if holder then holder:Destroy() else s:Destroy() end
+	end
 	s.Ended:Connect(done)
 	s.Stopped:Connect(done)
 	task.delay(math.max(s.TimeLength, 8) / s.PlaybackSpeed + 1, function() if s.Parent then done() end end)
@@ -208,9 +229,11 @@ end
 remote.OnClientEvent:Connect(play)
 
 function S.Play(name, where, vol)
+	if name == STOP then return nil end
 	local s = play(name, where, vol)
 	local c = S.CUES[name]
 	if c and c.client then remote:FireServer(name, where, vol or 1) end
 	return s
 end
+function S.Stop(s) if typeof(s) == "Instance" and s:IsA("Sound") then s:Stop() end end
 return S

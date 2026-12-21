@@ -18,14 +18,24 @@ local plankOf = setmetatable({}, {__mode = "k"}) -- plank part -> {data, col}
 D.WOOD = WOOD
 
 -- ===== barricade tuning =====
--- 12 solid green slats with a yellow X, one slat-height open along the bottom (drones / grenades pass).
+-- 12 olive-green slats, one slat-height open along the bottom (drones / grenades pass); on the builder's side
+-- ochre rails with bolts and a big brushed ochre X (see "===== barricades =====").
 -- A bullet does Bullet to the slat it hits and Splash to the slats either side: ~20 well-spread AR hits
 -- clear it, while hammering one spot only breaks that slat. Melee: each hit breaks MeleeSlats slats,
 -- and hit number MeleeHitsToClear smashes whatever is left.
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
-	Thick = 0.22, Color = Color3.fromRGB(74,98,64), Paint = Color3.fromRGB(205,160,45), Stroke = 0.26, MarkSize = 0.36}
--- barricading timeline in seconds (MechanicsServer hold = Done): roll up, unroll, then 4 staples over ~2 s
-D.BARRICADE_TIME = {Up = 0.25, Down = 1.25, Staples = {1.45, 1.95, 2.45, 2.95}, Done = 3.3}
+	Thick = 0.22, Color = Color3.fromRGB(100,104,58), Paint = Color3.fromRGB(212,146,50), Stroke = 0.2, MarkSize = 0.5,
+	Rail = Color3.fromRGB(186,124,46), RailT = 0.05, Bolt = Color3.fromRGB(118,96,72), BoltD = 0.1, Peg = Color3.fromRGB(150,148,140)}
+-- barricading timeline in seconds (MechanicsServer hold = Done), timed to Mark's "Barricade Build" recording
+-- (audio/cues/barricade-build.ogg, 4.53 s, cue BarricadeBuild, played from the start of the hold):
+--   0-0.4 pick-up rustle + knock (0.14 / 0.41): the roll comes up to the top;  0.4-1.25 rattle: it unrolls down;
+--   Staples = the six hammer hits (1.75, 2.27, 2.53, 2.83, 3.30, 3.94): each fastens one rail segment,
+--   top-left, top-right, middle-left, middle-right, bottom-left, bottom-right;  4.34 last tap, Done 4.5.
+D.BARRICADE_TIME = {Up = 0.4, Down = 1.25, Staples = {1.75, 2.27, 2.53, 2.83, 3.30, 3.94}, Done = 4.5}
+-- teardown timeline, timed to Mark's "Barricade Removal" recording (audio/cues/barricade-remove.ogg, 2.57 s,
+-- cue BarricadeRemove): the crowbar bites in at ~0.3 (Reach), then each prying crack pops the next slat,
+-- top to bottom (Pops[row], row 1 = top; the onsets of the recording's tearing). Hold = Done.
+D.BARRICADE_REMOVE = {Reach = 0.3, Pops = {0.52, 0.71, 0.88, 1.15, 1.24, 1.41, 1.55, 1.71, 1.82, 1.97, 2.14, 2.28}, Done = 2.5}
 -- Soft walls: bullets wear an area down; SoftBulletsPerHole hits within SoftWearRadius studs
 -- of each other punch a small hole (SoftBulletHole radius). Melee still punches straight through.
 D.SOFT = {BulletsPerHole = 20, WearRadius = 0.5, BulletHole = 0.3}
@@ -558,7 +568,7 @@ function D.Damage(part, pos, kind, dir)
 	if part.Name == "Blocker" and part.Parent and part.Parent.Name == "Barricade" then
 		local best
 		for _, c in ipairs(part.Parent:GetChildren()) do
-			if c:GetAttribute("BarricadePlank") and (not best or (c.Position - pos).Magnitude < (best.Position - pos).Magnitude) then best = c end
+			if c:GetAttribute("BarricadePlank") and not c:GetAttribute("Popped") and (not best or (c.Position - pos).Magnitude < (best.Position - pos).Magnitude) then best = c end
 		end
 		if not best then return true end
 		part = best
@@ -645,9 +655,14 @@ function D.Blast(pos, radius, opts)
 end
 
 -- ===== barricades =====
--- Solid green slats with a yellow X painted across them, one slat-height open along the bottom.
+-- Our own take on the reference: olive-green horizontal slats; on the BUILDER's side only, two ochre rails
+-- (each 3 segments with a joint plate) with a row of bolts, round mounting pegs at the 4 corners and a big
+-- brushed ochre X with paint drips. The other side is plain wood.
+-- Every rail piece, bolt, peg and the paint all belong to one slat (children of it, or its SurfaceGui), so a
+-- slat that's shot away takes its share of the rails / bolts / X with it and nothing is left floating.
 -- The slats don't collide; one invisible Blocker does, so the gaps can't be climbed like a ladder.
--- Built in three steps for the hold animation: BarricadeStart (hidden + roll), BarricadePose(k), BarricadeFinish.
+-- Built in three steps for the hold animation: BarricadeStart (hidden + roll), BarricadePose(el), BarricadeFinish.
+-- Torn down (builder's side only) with BarricadeRemoveStart / BarricadeRemovePose(el) / ...Cancel / ...Finish.
 local function frameFor(slot, fromPos)
 	local B = D.BARRICADE
 	local s = slot.Size
@@ -665,13 +680,137 @@ local function frameFor(slot, fromPos)
 	if vW.Y < 0 then vW = -vW end
 	local side = (fromPos and (fromPos - cf.Position):Dot(tW) < 0) and -1 or 1
 	if side < 0 then tW = -tW end -- tW now points at the builder
-	if uW:Cross(vW):Dot(tW) < 0 then uW = -uW end
+	if uW:Cross(vW):Dot(tW) < 0 then uW = -uW end -- so slat local +X = builder's right, +Z = toward the builder
 	local centre = cf.Position + tW * (math.max(0, dims[thin] / 2 - B.Thick / 2))
 	return centre, uW, vW, tW, dims[uk] + 0.3, dims[vk]
 end
 
+-- which hammer hit (D.BARRICADE_TIME.Staples index) fastens rail segment seg (1 = top) on side (-1 left, 1 right)
+local function stapleIndex(seg, side) return (seg - 1) * 2 + (side < 0 and 1 or 2) end
+local function segOfRow(row, planks) return math.clamp(math.ceil(row / (planks / 3) - 1e-6), 1, 3) end
+
+-- The brushed X with drips, in "mark" coordinates (studs, origin = centre of the X, x = builder's right, y up).
+-- GUI clipping can't cut rotated frames at a slat's edge (they either spill over the next slat or vanish),
+-- so the 45-degree strokes are drawn as thin horizontal slices, each cut exactly to its slat: every slat
+-- draws only its own part of the X, so a slat that's shot or pried off takes its part of the X with it.
+--   bands: diagonal brush bands {c = centre, d = unit direction, a = half length, b = half width, col, tr, rough}
+--   rects: axis-aligned drips {x0, x1, y0, y1, col, tr}
+local function paintDesign(rng, s, B)
+	local bands, rects = {}, {}
+	local sw = s * B.Stroke
+	local a = s * 0.707 * 0.95 -- half length of a stroke (corner to corner of the s x s square, a little short)
+	for _, sgn in ipairs({1, -1}) do
+		local d = Vector2.new(1, sgn).Unit
+		local n = Vector2.new(-d.Y, d.X)
+		local base = B.Paint
+		-- main coat: ragged, dry-brushed ends and slightly uneven edges
+		table.insert(bands, {c = d * rng:NextNumber(-0.02, 0.02) * s, d = d, a = a, b = sw / 2, col = base, tr = 0, rough = true})
+		-- brush streaks inside the coat: faint lighter / darker bands along the stroke
+		for k = 1, 3 do
+			local off = (k - 2) * sw * 0.28 + rng:NextNumber(-0.04, 0.04) * sw
+			local col = base:Lerp(rng:NextNumber() < 0.5 and Color3.fromRGB(238,186,100) or Color3.fromRGB(150,94,30), rng:NextNumber(0.3, 0.55))
+			table.insert(bands, {c = n * off + d * rng:NextNumber(-0.05, 0.05) * s, d = d, a = a * rng:NextNumber(0.6, 0.85),
+				b = sw * rng:NextNumber(0.04, 0.08), col = col, tr = rng:NextNumber(0.45, 0.7)})
+		end
+		-- drips: run straight down from the stroke's lower edge
+		local nDown = n.Y > 0 and -n or n -- across the stroke, pointing down
+		for _ = 1, rng:NextInteger(2, 4) do
+			local p = d * rng:NextNumber(-0.8, 0.8) * a + nDown * (sw * 0.45)
+			local len = rng:NextNumber(0.08, 0.3) * s
+			local w = rng:NextNumber(0.025, 0.045)
+			table.insert(rects, {x0 = p.X - w / 2, x1 = p.X + w / 2, y0 = p.Y - len, y1 = p.Y + 0.02,
+				col = base:Lerp(Color3.fromRGB(160,100,30), 0.15), tr = rng:NextNumber(0, 0.15)})
+			table.insert(rects, {x0 = p.X - w * 0.8, x1 = p.X + w * 0.8, y0 = p.Y - len - w * 0.9, y1 = p.Y - len + w * 0.6,
+				col = base:Lerp(Color3.fromRGB(160,100,30), 0.15), tr = 0}) -- the blob at the end of the run
+		end
+	end
+	return {bands = bands, rects = rects}, s / 2 + sw, -(s / 2 + sw + s * 0.32) -- design, top and bottom extent
+end
+
+-- x range of a diagonal band along the horizontal line at height y (nil if it doesn't cross it)
+local function bandSpan(bd, y, a, b)
+	local c, d = bd.c, bd.d
+	local dy = y - c.Y
+	-- along: |(x - cx) d.X + dy d.Y| <= a   (d.X > 0)
+	local lo, hi = (-a - dy * d.Y) / d.X, (a - dy * d.Y) / d.X
+	-- across: |-(x - cx) d.Y + dy d.X| <= b
+	local e1, e2 = (dy * d.X - b) / d.Y, (dy * d.X + b) / d.Y
+	lo, hi = math.max(lo, math.min(e1, e2)), math.min(hi, math.max(e1, e2))
+	if hi <= lo then return nil end
+	return c.X + lo, c.X + hi
+end
+
+local PPS_PAINT = 90 -- SurfaceGui pixels per stud
+local SLICE = 0.03   -- studs per horizontal slice of the diagonal strokes
+-- this slat's part of the design. yOff = height of the mark centre above the slat centre; ph = slat height
+local function paintSlat(p, design, yOff, ph, W, rng)
+	local g = Instance.new("SurfaceGui")
+	g.Name = "Paint"; g.Face = Enum.NormalId.Back -- slat local +Z = the builder's side
+	g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; g.PixelsPerStud = PPS_PAINT
+	g.LightInfluence = 1; g.ClipsDescendants = true
+	local y0, y1 = -yOff - ph / 2, -yOff + ph / 2 -- the slat's band in mark coordinates
+	local count = 0
+	local function rect(x0, x1, ya, yb, col, tr)
+		x0, x1 = math.max(x0, -W / 2), math.min(x1, W / 2)
+		ya, yb = math.max(ya, y0), math.min(yb, y1)
+		if x1 - x0 < 0.004 or yb - ya < 0.004 then return end
+		local f = Instance.new("Frame")
+		f.BorderSizePixel = 0; f.BackgroundColor3 = col; f.BackgroundTransparency = tr
+		-- mark coords -> canvas pixels (y down); a pixel of overlap so slices don't show hairline gaps
+		f.Position = UDim2.fromOffset(math.floor((W / 2 + x0) * PPS_PAINT), math.floor((y1 - yb) * PPS_PAINT))
+		f.Size = UDim2.fromOffset(math.ceil((x1 - x0) * PPS_PAINT) + 1, math.ceil((yb - ya) * PPS_PAINT) + 1)
+		f.Parent = g
+		count += 1
+	end
+	local n = math.max(1, math.ceil(ph / SLICE))
+	local h = ph / n
+	for _, bd in ipairs(design.bands) do
+		for i = 0, n - 1 do
+			local ya = y0 + i * h
+			local a, b = bd.a, bd.b
+			if bd.rough then -- dry-brush: every slice ends at a slightly different point, edges a touch uneven
+				a += rng:NextNumber(-0.07, 0.03) * bd.a
+				b += rng:NextNumber(-0.012, 0.012)
+			end
+			local x0, x1 = bandSpan(bd, ya + h / 2, a, b)
+			if x0 then
+				local col = bd.rough and bd.col:Lerp(Color3.fromRGB(235,180,95), rng:NextNumber(0, 0.12)) or bd.col
+				rect(x0, x1, ya, ya + h, col, bd.tr)
+			end
+		end
+	end
+	for _, r in ipairs(design.rects) do rect(r.x0, r.x1, r.y0, r.y1, r.col, r.tr) end
+	if count == 0 then g:Destroy(); return nil end
+	g.Parent = p
+	return g
+end
+
+-- a seam line along the top of each slat, both faces (the boards read as separate planks)
+local function seamSlat(p)
+	for _, face in ipairs({Enum.NormalId.Back, Enum.NormalId.Front}) do
+		local g = Instance.new("SurfaceGui")
+		g.Name = "Seam"; g.Face = face; g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; g.PixelsPerStud = 40
+		g.LightInfluence = 1; g.ClipsDescendants = true
+		local f = Instance.new("Frame"); f.BorderSizePixel = 0; f.BackgroundColor3 = Color3.fromRGB(20,22,12); f.BackgroundTransparency = 0.45
+		f.Size = UDim2.new(1, 0, 0, 1); f.Parent = g
+		g.Parent = p
+	end
+end
+
+local function deco(p, name, size, cf, color, mat, shape)
+	local c = Instance.new("Part")
+	c.Name = name; c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false
+	c.Size = size; c.CFrame = cf; c.Color = color; c.Material = mat
+	if shape then c.Shape = shape end
+	c.TopSurface = Enum.SurfaceType.Smooth; c.BottomSurface = Enum.SurfaceType.Smooth
+	c.Parent = p
+	return c
+end
+local FACING = CFrame.Angles(0, math.rad(90), 0) -- cylinder axis along the slat's Z (facing the builder)
+
 function D.BarricadeStart(slot, fromPos)
 	local B = D.BARRICADE
+	local T = D.BARRICADE_TIME
 	local centre, uW, vW, tW, W, H = frameFor(slot, fromPos)
 	-- doorways leave one slat-height open along the bottom (drones / grenades); windows go all the way down
 	local gap = slot:GetAttribute("DoorSlot") and 1 or 0
@@ -680,50 +819,54 @@ function D.BarricadeStart(slot, fromPos)
 	local m = Instance.new("Model"); m.Name = "Barricade"
 	m:SetAttribute("Up", vW); m:SetAttribute("MeleeHits", 0)
 	m:SetAttribute("Top", centre + vW * (H/2)); m:SetAttribute("Bottom", bottom)
-	m:SetAttribute("U", uW); m:SetAttribute("T", tW); m:SetAttribute("W", W)
+	m:SetAttribute("U", uW); m:SetAttribute("T", tW); m:SetAttribute("W", W); m:SetAttribute("Pitch", pitch)
 	m:SetAttribute("Door", gap == 1); m:SetAttribute("Floor", centre - vW * (H/2))
 	local rng = Random.new()
 	local h0, s0, v0 = B.Color:ToHSV()
-	-- a smaller painted X in the middle (not corner to corner), built as 45-degree brush pieces per slat
 	local areaH = pitch * B.Planks
-	local markS = math.min(W, areaH) * B.MarkSize
-	local markY = areaH / 2
+	local markS = math.min(W * B.MarkSize, areaH * 0.75) -- X size: about half the width on a doorway
+	local markY = areaH * 0.52 -- X centre (from the bottom slat's bottom edge), a touch above the middle
+	local design, dTop, dBot = paintDesign(rng, markS, B)
+	local railW = math.clamp(W * 0.065, 0.2, 0.32)
+	local railX = (W - 0.3) / 2 - railW / 2 - 0.03 -- just inside the opening (the slats run 0.15 under the frame each side)
+	local ph = pitch + 0.012 -- slight overlap: no see-through seams
 	for i = 1, B.Planks do
+		local row = B.Planks - i + 1 -- 1 = top slat
 		local p = Instance.new("Part")
 		p.Name = "Plank"; p.Anchored = true; p.CanCollide = false; p.CanTouch = false
-		p.Size = Vector3.new(W, pitch + 0.01, B.Thick) -- slight overlap: no see-through seams
+		p.Size = Vector3.new(W, ph, B.Thick)
 		p.CFrame = CFrame.fromMatrix(bottom + vW * (pitch * (i - 0.5)), uW, vW)
-		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.85, 1.1), v0 * rng:NextNumber(0.78, 1.1)) -- visible individual slats
+		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.88, 1.1), v0 * rng:NextNumber(0.8, 1.1)) -- visible individual slats
 		p.Material = Enum.Material.Wood
-		p:SetAttribute("BarricadePlank", true); p:SetAttribute("HP", B.PlankHP)
-		-- yellow X: the piece of each 45-degree stroke that crosses this slat, on both faces
-		local y = pitch * (i - 0.5) - markY
-		if math.abs(y) <= markS / 2 + pitch * 0.3 then
-			for _, sgn in ipairs({-1, 1}) do
-				local x = sgn * y
-				for _, face in ipairs({-1, 1}) do
-					local c = Instance.new("Part")
-					c.Name = "Paint"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false; c.CastShadow = false
-					c.Size = Vector3.new(B.Stroke * rng:NextNumber(0.85, 1.15), pitch * 1.414, 0.02)
-					c.Color = B.Paint:Lerp(Color3.fromRGB(120,95,30), rng:NextNumber(0, 0.25)); c.Material = Enum.Material.SmoothPlastic
-					c.Transparency = 0.1
-					c.CFrame = p.CFrame * CFrame.new(x + rng:NextNumber(-0.03, 0.03), 0, face * (B.Thick/2 + 0.011)) * CFrame.Angles(0, 0, -sgn * math.rad(45))
-					c.Parent = p
-					if rng:NextNumber() < 0.25 and y < 0 then -- paint drip
-						local d = c:Clone(); d.Name = "Paint"
-						d.Size = Vector3.new(0.05, rng:NextNumber(0.2, 0.5), 0.02)
-						d.CFrame = p.CFrame * CFrame.new(x + rng:NextNumber(-0.1, 0.1), -d.Size.Y / 2, face * (B.Thick/2 + 0.012))
-						d.Parent = p
-					end
-				end
+		p:SetAttribute("BarricadePlank", true); p:SetAttribute("HP", B.PlankHP); p:SetAttribute("Row", row)
+		seamSlat(p)
+		-- the part of the X that crosses this slat
+		local yOff = markY - pitch * (i - 0.5) -- mark centre relative to this slat's centre
+		if -yOff + ph / 2 >= dBot and -yOff - ph / 2 <= dTop then paintSlat(p, design, yOff, ph, W, rng) end
+		-- rails, bolts, joints, pegs (builder's side only)
+		local seg = segOfRow(row, B.Planks)
+		local zF = B.Thick / 2
+		for _, sx in ipairs({-1, 1}) do
+			local at = T.Staples[stapleIndex(seg, sx)]
+			local rc = B.Rail:Lerp(Color3.fromRGB(120,80,30), rng:NextNumber(0, 0.12))
+			deco(p, "Rail", Vector3.new(railW, ph, B.RailT), p.CFrame * CFrame.new(sx * railX, 0, zF + B.RailT / 2), rc, Enum.Material.Wood)
+			if pitch >= 0.35 or row % 2 == 1 then -- a bolt per slat (every other slat on the narrow window slats)
+				local bolt = deco(p, "Bolt", Vector3.new(0.035, B.BoltD, B.BoltD),
+					p.CFrame * CFrame.new(sx * railX, 0, zF + B.RailT + 0.0175) * FACING, B.Bolt, Enum.Material.Metal, Enum.PartType.Cylinder)
+				bolt:SetAttribute("At", at)
 			end
-		end
-		for _, x in ipairs({-1, 1}) do -- staples at each end
-			local n = Instance.new("Part")
-			n.Name = "Staple"; n.Anchored = true; n.CanCollide = false; n.CanQuery = false; n.CanTouch = false; n.CastShadow = false
-			n.Size = Vector3.new(0.05, 0.22, 0.03); n.Color = Color3.fromRGB(150,150,150); n.Material = Enum.Material.Metal
-			n.CFrame = p.CFrame * CFrame.new(x * (W/2 - 0.12), 0, B.Thick/2 + 0.015)
-			n.Parent = p
+			local last = math.floor(B.Planks / 3 + 0.5)
+			if row % last == 0 and row < B.Planks then -- joint plate where two rail segments meet
+				local j = deco(p, "Joint", Vector3.new(railW + 0.05, 0.07, B.RailT + 0.02),
+					p.CFrame * CFrame.new(sx * railX, -pitch / 2, zF + B.RailT / 2), B.Rail:Lerp(Color3.new(0,0,0), 0.3), Enum.Material.Metal)
+				j:SetAttribute("At", at)
+			end
+			if row == 1 or row == B.Planks then -- round mounting pegs at the corners
+				local y = (row == 1 and 1 or -1) * (pitch / 2 + 0.08)
+				local pg = deco(p, "Peg", Vector3.new(0.08, 0.15, 0.15), p.CFrame * CFrame.new(sx * railX, y, zF + 0.04) * FACING, B.Peg,
+					Enum.Material.Metal, Enum.PartType.Cylinder)
+				pg:SetAttribute("At", at)
+			end
 		end
 		p.Parent = m
 	end
@@ -738,8 +881,22 @@ function D.BarricadeStart(slot, fromPos)
 	return m
 end
 
+-- show / hide one slat with everything on it. el: parts with an "At" time (bolts, joints, pegs) only show
+-- once the hammer hit that fastens them has happened.
+local function showSlat(p, shown, el)
+	p.Transparency = shown and 0 or 1; p.CanQuery = shown
+	for _, c in ipairs(p:GetChildren()) do
+		if c:IsA("BasePart") then
+			local at = c:GetAttribute("At")
+			c.Transparency = (shown and (not at or el >= at)) and 0 or 1
+		elseif c:IsA("SurfaceGui") then
+			c.Enabled = shown
+		end
+	end
+end
+
 -- el = seconds into the hold (see D.BARRICADE_TIME): the roll comes up to the top, then unrolls down,
--- revealing slats behind it; after that come the staples (MechanicsServer plays those).
+-- revealing slats behind it; then each hammer hit fastens one rail segment (its bolts appear).
 function D.BarricadePose(m, el)
 	local T = D.BARRICADE_TIME
 	local top, bottom, vW, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("T")
@@ -758,18 +915,24 @@ function D.BarricadePose(m, el)
 	end
 	for _, p in ipairs(m:GetChildren()) do
 		if p:GetAttribute("BarricadePlank") then
-			local shown = (p.Position - y):Dot(vW) > -0.05 and d > 0
-			local t = shown and 0 or 1
-			p.Transparency = t; p.CanQuery = shown
-			for _, c in ipairs(p:GetChildren()) do if c:IsA("BasePart") then c.Transparency = shown and (c.Name == "Paint" and 0.1 or 0) or 1 end end
+			showSlat(p, (p.Position - y):Dot(vW) > -0.05 and d > 0, el)
 		end
 	end
+end
+
+-- world point of hammer hit i (rail segment centre on that side, just in front of the rail)
+function D.BarricadeStaplePos(m, i)
+	local B = D.BARRICADE
+	local top, bottom, vW, uW, tW, W = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("T"), m:GetAttribute("W")
+	local seg, sx = math.ceil(i / 2), (i % 2 == 1) and -1 or 1
+	local h = (top - bottom):Dot(vW)
+	return top - vW * (h * (seg - 0.5) / 3) + uW * sx * ((W - 0.3) / 2 - 0.17) + tW * (B.Thick / 2 + B.RailT + 0.05)
 end
 
 function D.BarricadeFinish(m)
 	D.BarricadePose(m, math.huge)
 	local roll = m:FindFirstChild("Roll"); if roll then roll:Destroy() end
-	local top, bottom, vW, uW, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("T")
+	local top, bottom, vW, uW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U")
 	local h = (top - bottom):Dot(vW)
 	local blk = Instance.new("Part")
 	blk.Name = "Blocker"; blk.Anchored = true; blk.Transparency = 1; blk.CanQuery = false; blk.CanTouch = false
@@ -834,7 +997,8 @@ function D.HitBarricade(part, pos, kind, push)
 end
 
 -- Damage one slat. First hit: it darkens, cracks loose and sags (clear damaged state).
--- At 0 HP it splinters away; with no slats left the barricade (and its Blocker) is gone.
+-- At 0 HP it splinters away (with its rail pieces, bolts and paint); with no slats left the barricade
+-- (and its Blocker) is gone.
 function D.HurtPlank(p, dmg, push)
 	if not p.Parent then return end
 	local hp = (p:GetAttribute("HP") or 100) - dmg
@@ -855,6 +1019,203 @@ function D.HurtPlank(p, dmg, push)
 		p.CFrame = new
 	end
 	p:SetAttribute("HP", hp)
+end
+
+-- ===== tearing a barricade down (crowbar) =====
+-- Timeline D.BARRICADE_REMOVE (seconds, timed to Mark's "Barricade Removal" recording): the crowbar hooks
+-- the top slat by Reach, then pries the slats off one by one from the top down, one per prying hit
+-- (Pops[row], row 1 = top). Popped slats tumble down and lie on the floor for a few seconds.
+local CROW = Color3.fromRGB(40,42,46)
+local CROW_WORN = Color3.fromRGB(96,98,102)
+-- hex bar between two points: three boxes turned 0/60/120 degrees make a hexagonal cross-section
+local function hexSeg(model, a, b, dia, color)
+	local len = (b - a).Magnitude
+	local cf = CFrame.lookAt((a + b) / 2, b)
+	for k = 0, 2 do
+		local p = Instance.new("Part")
+		p.Name = "Crowbar"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
+		p.Size = Vector3.new(dia / math.sqrt(3), dia, len + dia * 0.35)
+		p.CFrame = cf * CFrame.Angles(0, 0, math.rad(60 * k))
+		p.Color = color; p.Material = Enum.Material.Metal
+		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = model
+	end
+end
+-- Built around its pivot = the hook point (top edge of the slat being pried, mid-thickness).
+-- Local axes: X = along the slat, Y = up, Z = toward the builder. The gooseneck hooks over the slat's
+-- top edge and its split claw drops behind the slat; the long bar hangs down in front.
+local function buildCrowbar(thick)
+	local m = Instance.new("Model"); m.Name = "Crowbar"
+	local d = 0.085
+	local zF = thick / 2 + 0.07
+	local c = Vector3.new(0, 0.05, (zF - (thick / 2 + 0.05)) / 2)
+	local r = (zF + thick / 2 + 0.05) / 2
+	local prev = c + Vector3.new(0, 0, r)
+	for i = 1, 6 do -- the gooseneck: half circle over the slat's top edge, front to back
+		local th = math.pi * i / 6
+		local pt = c + Vector3.new(0, r * math.sin(th), r * math.cos(th))
+		hexSeg(m, prev, pt, d, CROW)
+		prev = pt
+	end
+	-- split, flattened claw behind the slat
+	for _, sx in ipairs({-1, 1}) do
+		local p = Instance.new("Part")
+		p.Name = "Crowbar"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
+		p.Size = Vector3.new(0.04, 0.17, 0.03)
+		p.CFrame = CFrame.new(prev + Vector3.new(sx * 0.024, -0.07, 0.01)) * CFrame.Angles(math.rad(-10), 0, 0)
+		p.Color = CROW_WORN; p.Material = Enum.Material.Metal; p.Parent = m
+	end
+	-- the long bar down the front, with a slight bend and flat chisel at the far end
+	local a = c + Vector3.new(0, 0, r)
+	local b = a + Vector3.new(0, -1.5, 0.05)
+	hexSeg(m, a, b, d, CROW)
+	local e = b + Vector3.new(0, -0.18, 0.07)
+	hexSeg(m, b, e, d, CROW)
+	local tip = Instance.new("Part")
+	tip.Name = "Crowbar"; tip.Anchored = true; tip.CanCollide = false; tip.CanQuery = false; tip.CanTouch = false
+	tip.Size = Vector3.new(0.1, 0.1, 0.03); tip.CFrame = CFrame.lookAt(e, e + (e - b)) * CFrame.new(0, 0, -0.04) * CFrame.Angles(math.rad(90), 0, 0)
+	tip.Color = CROW_WORN; tip.Material = Enum.Material.Metal; tip.Parent = m
+	m.WorldPivot = CFrame.identity
+	return m
+end
+
+local loose = {}    -- falling slats: {m, cf, vel, ang, spin, axis, floorY, thick}
+local looseOf = {}  -- barricade -> its popped (falling / lying) slats, removed again if the teardown is cancelled
+RunService.Heartbeat:Connect(function(dt)
+	for i = #loose, 1, -1 do
+		local f = loose[i]
+		if not f.m.Parent then table.remove(loose, i)
+		else
+			f.vel += Vector3.new(0, -workspace.Gravity * 0.35 * dt, 0)
+			local pos = f.cf.Position + f.vel * dt
+			f.ang += f.spin * dt
+			local rot = CFrame.fromAxisAngle(f.axis, f.ang) * (f.cf - f.cf.Position)
+			if pos.Y <= f.floorY + 0.3 then
+				-- lie flat on the floor, face up or down depending on how it fell
+				local up = rot.ZVector.Y >= 0 and Vector3.yAxis or -Vector3.yAxis
+				local x = rot.XVector; x = Vector3.new(x.X, 0, x.Z); if x.Magnitude < 0.1 then x = Vector3.xAxis end
+				x = x.Unit
+				f.m:PivotTo(CFrame.fromMatrix(Vector3.new(pos.X, f.floorY + f.thick / 2 + 0.01, pos.Z), x, up:Cross(x)))
+				table.remove(loose, i)
+			else
+				f.m:PivotTo(CFrame.new(pos) * rot)
+				f.cf = CFrame.new(pos) * (f.cf - f.cf.Position)
+			end
+		end
+	end
+end)
+
+local function popSlat(m, p)
+	local tW, uW = m:GetAttribute("T"), m:GetAttribute("U")
+	local mod = Instance.new("Model"); mod.Name = "LooseSlat"
+	local c = p:Clone()
+	for name in pairs(c:GetAttributes()) do c:SetAttribute(name, nil) end
+	c.CanQuery = false
+	for _, x in ipairs(c:GetDescendants()) do if x:IsA("BasePart") then x.CanQuery = false; x.CastShadow = false end end
+	c.Parent = mod
+	mod.WorldPivot = c.CFrame
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude; params.RespectCanCollide = true
+	local ex = {m}
+	for _, pl in ipairs(game:GetService("Players"):GetPlayers()) do if pl.Character then table.insert(ex, pl.Character) end end
+	params.FilterDescendantsInstances = ex
+	local start = p.Position + tW * 0.4
+	local hit = workspace:Raycast(start, Vector3.new(0, -30, 0), params)
+	local floorY = hit and hit.Position.Y or (p.Position.Y - 6)
+	mod.Parent = workspace
+	table.insert(loose, {m = mod, cf = c.CFrame, vel = tW * (2.2 + math.random() * 1.2) + Vector3.new(0, 1.5 + math.random(), 0),
+		ang = 0, spin = (math.random() < 0.5 and -1 or 1) * (1 + math.random()) + 2.5, axis = uW, floorY = floorY, thick = p.Size.Z})
+	Debris:AddItem(mod, 7)
+	looseOf[m] = looseOf[m] or {}
+	table.insert(looseOf[m], mod)
+	splinters(p.CFrame * CFrame.new(0, p.Size.Y / 2, p.Size.Z / 2), p.Color, 3, tW)
+	-- placeholder knock per slat until the BarricadeRemove recording is imported
+	if #Sfx.idsOf("BarricadeRemove") == 0 then sfx(p.Position, "BarricadeMelee", 0.35) end
+end
+
+local function popTime(row)
+	local R = D.BARRICADE_REMOVE
+	local n = D.BARRICADE.Planks
+	if n == #R.Pops then return R.Pops[row] end
+	local f = (row - 1) / math.max(1, n - 1) * (#R.Pops - 1) + 1
+	local i = math.floor(f)
+	local a, b = R.Pops[i], R.Pops[math.min(i + 1, #R.Pops)]
+	return a + (b - a) * (f - i)
+end
+
+-- top-edge hook point of slat row (1 = top), world space
+local function hookAt(m, row)
+	local n, pitch = D.BARRICADE.Planks, m:GetAttribute("Pitch")
+	local bottom, vW, uW, W = m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("W")
+	return bottom + vW * (pitch * (n - row + 1)) - uW * (W * 0.1)
+end
+
+function D.BarricadeRemoveStart(m)
+	local crow = buildCrowbar(D.BARRICADE.Thick)
+	D.BarricadeRemovePose(m, 0, crow)
+	crow.Parent = m.Parent
+	return crow
+end
+
+local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+-- el = seconds into the teardown hold. Pure function of el (el = 0 puts every slat back).
+function D.BarricadeRemovePose(m, el, crow)
+	local R = D.BARRICADE_REMOVE
+	local n = D.BARRICADE.Planks
+	for _, p in ipairs(m:GetChildren()) do
+		local row = p:GetAttribute("BarricadePlank") and p:GetAttribute("Row")
+		if row then
+			local popped = el >= popTime(row)
+			if popped and not p:GetAttribute("Popped") then
+				p:SetAttribute("Popped", true); popSlat(m, p); showSlat(p, false, math.huge)
+			elseif not popped and p:GetAttribute("Popped") then
+				p:SetAttribute("Popped", nil); showSlat(p, true, math.huge)
+			end
+		end
+	end
+	if not crow then return end
+	local uW, vW, tW = m:GetAttribute("U"), m:GetAttribute("Up"), m:GetAttribute("T")
+	-- which slat the crowbar is working on, and how far between the previous pop and its pop
+	local row, f = n + 1, 1
+	for r = 1, n do
+		if el < popTime(r) then
+			local prev = r == 1 and R.Reach or popTime(r - 1)
+			row, f = r, (el - prev) / math.max(0.01, popTime(r) - prev)
+			break
+		end
+	end
+	local pos, pry, side
+	if row > n then -- all off: the bar swings back out of the way
+		local k = ease((el - popTime(n)) / 0.25)
+		pos = hookAt(m, n) + tW * (0.4 * k) - vW * (0.3 * k)
+		pry, side = 40 + 30 * k, 55
+	else
+		local from = hookAt(m, math.max(1, row - 1))
+		local to = hookAt(m, row)
+		pos = from:Lerp(to, ease(f / 0.35))
+		-- pull: the bar's lower end comes toward the builder, then snaps back as the slat pops
+		pry = 12 + 30 * ease((f - 0.35) / 0.65)
+		side = 55 * (row - 1) / math.max(1, n - 1) -- lower slats: lean the bar sideways so it stays off the floor
+		if el < R.Reach then -- bringing it up to the top slat
+			local k = ease(el / R.Reach)
+			pos = (to + tW * 1.4 - vW * 1.2):Lerp(to, k)
+			pry = 60 - 48 * k
+		end
+	end
+	crow:PivotTo(CFrame.fromMatrix(pos, uW, vW) * CFrame.Angles(0, 0, math.rad(side)) * CFrame.Angles(math.rad(-pry), 0, 0))
+end
+
+function D.BarricadeRemoveCancel(m, crow)
+	if crow then crow:Destroy() end
+	if m.Parent then D.BarricadeRemovePose(m, 0) end
+	for _, x in ipairs(looseOf[m] or {}) do x:Destroy() end
+	looseOf[m] = nil
+end
+
+function D.BarricadeRemoveFinish(m, crow)
+	if crow then crow:Destroy() end
+	looseOf[m] = nil
+	if m.Parent then m:Destroy() end
 end
 
 -- ===== Reinforcement =====

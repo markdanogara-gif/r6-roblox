@@ -446,14 +446,14 @@ D.WALL = {
 	Lath = Color3.fromRGB(150,82,58), Stud = Color3.fromRGB(186,150,104),
 	SkinMat = Enum.Material.SmoothPlastic, -- flat paint: a textured material would show the pieces a torn wall is made of
 	TornEdge = Color3.fromRGB(236,231,219), -- raw plaster showing along a torn edge
-	MaxPieces = 700,         -- per skin: past this, bullets only leave a dark mark instead of cutting a hole
+	MaxPieces = 500,         -- per skin: past this, bullets only leave a dark mark instead of cutting a hole
 	LathH = 0.2, LathGap = 0.08, -- lath strip height and gap between strips
 	StudW = 0.28, StudPitch = 1.6,
 	BulletSkinHole = 0.07,   -- radius of the hole each bullet leaves in each skin
 	MaxMarks = 1500,         -- torn edges / chips kept per panel (oldest go first)
 }
 -- Explosions on walls: soot burnt outward from the hole, scorch on the floor, smoke and rubble
-D.SOOT = {Color = Color3.fromRGB(16,14,13), Reach = 0.95, Front = 0.8, Back = 0.4, Floor = 0.4, PPS = 40, MaxFloor = 14}
+D.SOOT = {Color = Color3.fromRGB(16,14,13), Reach = 0.95, Front = 0.8, Back = 0.4, Floor = 0.4, PPS = 40, MaxFloor = 14, MaxWall = 8} -- MaxWall: sheets per wall, both faces (oldest fades first)
 D.RUBBLE = {Shards = 16, Boards = 9, Stay = 20}
 
 local function layerSpecs(data)
@@ -816,32 +816,47 @@ local function dropLoose(data, push)
 				end
 			end
 		elseif L.kind == "skin" and #L.pieces > 1 then
-			-- flood fill from the pieces on the panel's border
-			local queue, seen = {}, {}
+			-- flood fill from the pieces on the panel's border; a 1-stud grid finds neighbours quickly
+			local queue, seen, grid = {}, {}, {}
+			local function cells(p, f)
+				for i = math.floor(p.x0 - 0.01), math.floor(p.x1 + 0.01) do
+					for j = math.floor(p.y0 - 0.01), math.floor(p.y1 + 0.01) do f(i * 4096 + j) end
+				end
+			end
 			for _, p in ipairs(L.pieces) do
-				if p.x0 <= -U or p.x1 >= U or p.y0 <= -V or p.y1 >= V then seen[p] = true; table.insert(queue, p) end
+				if p.x0 <= -U or p.x1 >= U or p.y0 <= -V or p.y1 >= V then seen[p] = true; table.insert(queue, p)
+				else cells(p, function(k) grid[k] = grid[k] or {}; table.insert(grid[k], p) end) end
+			end
+			while #queue > 0 do
+				local p = table.remove(queue)
+				cells(p, function(k)
+					local list = grid[k]
+					if not list then return end
+					for i = #list, 1, -1 do
+						local q = list[i]
+						if seen[q] then
+							list[i] = list[#list]; list[#list] = nil
+						elseif q.x0 <= p.x1 + 0.01 and q.x1 >= p.x0 - 0.01 and q.y0 <= p.y1 + 0.01 and q.y1 >= p.y0 - 0.01
+							and GEOM.touch(p.poly, q.poly) then
+							seen[q] = true; table.insert(queue, q)
+							list[i] = list[#list]; list[#list] = nil
+						end
+					end
+				end)
 			end
 			local rest = {}
 			for _, p in ipairs(L.pieces) do if not seen[p] then table.insert(rest, p) end end
-			while #queue > 0 and #rest > 0 do
-				local p = table.remove(queue)
-				for i = #rest, 1, -1 do
-					local q = rest[i]
-					if q.x0 <= p.x1 + 0.01 and q.x1 >= p.x0 - 0.01 and q.y0 <= p.y1 + 0.01 and q.y1 >= p.y0 - 0.01
-						and GEOM.touch(p.poly, q.poly) then
-						seen[q] = true; table.insert(queue, q)
-						rest[i] = rest[#rest]; rest[#rest] = nil
-					end
-				end
-			end
 			if #rest > 0 then
 				local keep = {}
 				for _, p in ipairs(L.pieces) do if seen[p] then table.insert(keep, p) end end
 				L.pieces = keep
+				local fallen = 0
 				for _, p in ipairs(rest) do
 					data.removed += GEOM.area(p.poly)
 					for _, b in ipairs(p.parts) do
 						plankOf[b] = nil
+						fallen += 1
+						if fallen > 60 then b:Destroy(); continue end -- enough to see it come down
 						b:SetAttribute("Plank", nil)
 						b.CanCollide = false; b.CanQuery = false; b.CanTouch = false; b.Anchored = false
 						b.Parent = workspace
@@ -934,7 +949,7 @@ local function sootSheet(cf, flip, W, H, x, y, reach, strength, edge, holes, par
 	end
 	local r = math.max(edge(0), 0.8)
 	-- three passes: a solid black collar, softer smudges further out, then thin streaks for the burnt edge
-	local n = math.clamp(math.floor(2 * math.pi * r / 0.16), 40, 130)
+	local n = math.clamp(math.floor(2 * math.pi * r / 0.2), 40, 100)
 	local step = 2 * math.pi / n
 	for i = 1, n do
 		local ang = (i + math.random() * 0.5) * step
@@ -978,7 +993,9 @@ local function sootWall(data, side, pts, c, r, strength)
 	end
 	local sheet = sootSheet(cf, flip, data.SU, data.SV, c.X, c.Y, r * (1 + D.SOOT.Reach), strength,
 		function(a) return math.max(at(a - 0.05), at(a), at(a + 0.05)) + 0.03 end, data.holes, data.decor)
-	if sheet then table.insert(data.soot, sheet) end
+	if not sheet then return end
+	table.insert(data.soot, sheet)
+	if #data.soot > D.SOOT.MaxWall then table.remove(data.soot, 1).part:Destroy() end
 end
 
 -- kinds: set of layer kinds to cut (default skins + lath + planks). sphere: hole radius shrinks away from pos

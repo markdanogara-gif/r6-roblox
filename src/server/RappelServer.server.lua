@@ -46,7 +46,7 @@ remote.OnServerEvent:Connect(function(plr, what, a, b, c)
 		hook.Size = Vector3.new(0.35, 0.16, 1.2); hook.Color = Color3.fromRGB(60, 63, 66); hook.Material = Enum.Material.Metal
 		local at = Instance.new("Attachment"); at.Position = Vector3.new(0, 0, -0.6); at.Parent = hook
 		local waist = Instance.new("Attachment"); waist.Name = "RopeWaist"; waist.Position = Vector3.new(0, -0.5, -0.6); waist.Parent = root
-		local rope = Instance.new("Beam"); rope.Attachment0 = at; rope.Attachment1 = waist; rope.Width0 = 0.1; rope.Width1 = 0.1; rope.FaceCamera = true; rope.Segments = 1
+		local rope = Instance.new("Beam"); rope.Attachment0 = at; rope.Attachment1 = waist; rope.Width0 = 0.06; rope.Width1 = 0.06; rope.FaceCamera = true; rope.Segments = 1
 		rope.Color = ColorSequence.new(Color3.fromRGB(38, 40, 44)); rope.Transparency = NumberSequence.new(0); rope.LightInfluence = 1; rope.Parent = hook
 		hook.Parent = workspace
 		ropes[plr] = {anchor = hook, waist = waist, point = a, n = b, top = c, root = root, at = os.clock()}

@@ -162,7 +162,7 @@ local function leave()
 	open = false; _G.CamsOpen = nil; _G.MechMenuOpen = _G.TestMenuOpen == true
 	saved.last = cur
 	watch(nil); smokeHidden(false)
-	gui.Enabled = false; grade.Enabled = false
+	gui.Enabled = false; grade.Enabled = false; Lighting.ExposureCompensation = saved.exposure
 	for m in pairs(look) do if not m.Parent then look[m] = nil end end
 	for g, on in pairs(saved.guis) do
 		if g.Name == "TestGroundHUD" then on = MS:GetAttribute("Mode") ~= "Match" and not plr:GetAttribute("InMenu") and MS:GetAttribute("HouseFloor") ~= nil end -- (may have changed since)
@@ -196,7 +196,7 @@ local function enter()
 	end
 	open = true
 	local last = saved.last
-	saved = {cf = cam.CFrame, fov = cam.FieldOfView, hum = hum, turn = hum.AutoRotate, tool = char:FindFirstChildOfClass("Tool") or _G.GadgetStow and _G.GadgetStow() or nil, guis = {}}
+	saved = {cf = cam.CFrame, fov = cam.FieldOfView, hum = hum, turn = hum.AutoRotate, exposure = Lighting.ExposureCompensation, tool = char:FindFirstChildOfClass("Tool") or _G.GadgetStow and _G.GadgetStow() or nil, guis = {}}
 	hum:UnequipTools(); hum.AutoRotate = false -- or the body turns with the camera you're watching
 	bodyParts()
 	for _, n in ipairs(HIDE) do local g = plr.PlayerGui:FindFirstChild(n); if g and g:IsA("ScreenGui") then saved.guis[g] = g.Enabled; g.Enabled = false end end
@@ -369,6 +369,17 @@ scanRemote.OnClientEvent:Connect(function(target, secs) -- a marker where they w
 end)
 
 local lastList = 0
+local nightVision = RaycastParams.new() -- the lens opens up under a roof, so dark rooms can be read
+local lens, lensNext = 0, 0
+local function expose(dt)
+	if os.clock() > lensNext then
+		lensNext = os.clock() + 0.2
+		nightVision.FilterDescendantsInstances = {workspace:FindFirstChild("Gadgets")}
+		lens = workspace:Raycast(cam.CFrame.Position, Vector3.yAxis * 14, nightVision) and 1.5 or 0
+	end
+	local want, now = saved.exposure + lens, Lighting.ExposureCompensation
+	Lighting.ExposureCompensation = now + (want - now) * math.min(1, dt * 8)
+end
 RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, function(dt)
 	for m, d in pairs(coast) do
 		if not m.Parent then coast[m] = nil
@@ -379,6 +390,7 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 	end
 	if not open then return end
 	if not cur or not cur.Parent then cycle(0); burst = os.clock() + 0.4; if not open or not cur then return end end
+	expose(dt)
 	local kind, l = cur:GetAttribute("Gadget"), look[cur]
 	local bad = cur:GetAttribute("Dead") or cur:GetAttribute("Disabled")
 	if drive then

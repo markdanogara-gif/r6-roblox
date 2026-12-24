@@ -13,7 +13,7 @@ local plr = Players.LocalPlayer
 
 task.spawn(function() -- the core GUI may not be ready the first time
 	for _ = 1, 20 do
-		if pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false) end) then break end
+		if pcall(function() for _, c in ipairs({"Backpack", "Health"}) do StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType[c], false) end end) then break end
 		task.wait(0.5)
 	end
 end)

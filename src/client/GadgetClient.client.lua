@@ -169,11 +169,9 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 		frame = carried:Lerp(to, go) + V(0, math.sin(go * math.pi) * 0.25, 0)
 		u = ease((k - 0.36) / 0.55)
 		if k >= 1 then
-			local left = plr:GetAttribute(L.CountAttr(out.kind)) or 0
 			use:FireServer("Place", out.kind, h.origin, h.look)
 			out.hold = nil; _G.GadgetBusy = nil
-			if left == 0 or left == 1 or out.kind == "Shield" or out.kind == "BPCam" then putAway(true); return end
-			out.t0 = os.clock()
+			putAway(true) -- back to your gun, as in Siege
 			return
 		end
 	else

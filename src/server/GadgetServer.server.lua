@@ -314,7 +314,7 @@ local function smoke(pos, plr)
 	for _, off in ipairs(spots) do
 		local at = Instance.new("Attachment"); at.Position = off + V(0, 0.8, 0); at.Parent = cloud
 		local e = Instance.new("ParticleEmitter"); e.Texture = "rbxasset://textures/particles/smoke_main.dds"
-		e.Color = ColorSequence.new(Color3.fromRGB(196, 198, 200), Color3.fromRGB(172, 175, 178)); e.LightEmission = 0; e.LightInfluence = 1
+		e.Color = ColorSequence.new(Color3.fromRGB(116, 118, 121), Color3.fromRGB(94, 96, 100)); e.LightEmission = 0; e.LightInfluence = 1
 		e.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 2.4), NumberSequenceKeypoint.new(0.25, 6), NumberSequenceKeypoint.new(1, 7.5)})
 		e.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(0.15, 0.06), NumberSequenceKeypoint.new(0.7, 0.12), NumberSequenceKeypoint.new(1, 1)})
 		e.Lifetime = NumberRange.new(2.4, 3.4); e.Rate = 9; e.Speed = NumberRange.new(0.2, 0.9); e.SpreadAngle = Vector2.new(180, 180)

@@ -84,7 +84,7 @@ S.CUES = {
 	DefuserSet  = {fallback = {9116673771}, vol = 1.0, pitch = 1.1, roll = MID},          -- planted
 	DefuserBeep = {fallback = {94132381437254}, vol = 0.8, pitch = 1.8, roll = {12, 120}}, -- ticking once planted
 	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...);
-	-- until then, and for the rest, fallback borrows from sounds that are already here =====
+	-- until then, and for the rest, fallback borrows from sounds that are already here (his are never sped up) =====
 	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {100746223856628}},
 	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.9, roll = NEAR, client = true, fallback = {92790130135371}},
 	SmokeImpact = {vol = 1.0, roll = MID, fallback = {116680105100332}},
@@ -101,38 +101,38 @@ S.CUES = {
 	ClaymorePlace  = {files = {"claymore-place"}, vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
 	ClaymoreSettle = {files = {"claymore-settle"}, vol = 1.0, roll = MID, fallback = {84721635015280}},
 	ClaymoreArm    = {files = {"claymore-arm"}, vol = 1.0, roll = MID, fallback = {94132381437254}},
-	ClaymoreTrip   = {vol = 1.0, roll = MID, pitch = 1.9, fallback = {94132381437254}},
-	ClaymoreBlast  = {vol = 1.2, roll = FAR, loud = true, pitch = 1.1, fallback = {125152248226078}},
+	ClaymoreTrip   = {vol = 1.0, roll = MID, fallback = {94132381437254}},
+	ClaymoreBlast  = {vol = 1.2, roll = FAR, loud = true, fallback = {125152248226078}},
 	DroneReady = {files = {"drone-ready"}, vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}},
 	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true, fallback = {117040995559862}},
 	DroneLand  = {vol = 0.8, roll = MID, pv = 0.06, fallback = {101739777625190, 120445031638248}},
-	DroneHop   = {vol = 0.6, roll = MID, client = true, pitch = 1.3, fallback = {117040995559862}},
+	DroneHop   = {vol = 0.6, roll = MID, client = true, fallback = {117040995559862}},
 	DroneMotor = {vol = 0.35, roll = NEAR}, -- looped by GadgetClient while a drone rolls
 	EMPEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, EMPThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
 	EMPImpact = {vol = 0.8, roll = MID, fallback = {81580232018657}},
-	EMPBurst = {vol = 1.0, roll = FAR, pitch = 1.6, fallback = {101724816726500}},
+	EMPBurst = {vol = 1.0, roll = FAR, fallback = {101724816726500}},
 	ImpactEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, ImpactThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
 	ImpactImpact = {vol = 0.6, roll = MID, fallback = {81580232018657}},
-	ImpactBlast = {vol = 1.1, roll = FAR, loud = true, pitch = 1.2, fallback = {125152248226078}},
+	ImpactBlast = {vol = 1.1, roll = FAR, loud = true, fallback = {125152248226078}},
 	C4Equip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, C4Throw = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
 	C4Impact = {vol = 0.7, roll = MID, fallback = {81604939900257}}, C4Stick = {vol = 1.0, roll = MID, fallback = {84721635015280}},
 	C4Blast = {vol = 1.4, roll = FAR, loud = true, pitch = 0.9, fallback = {125152248226078}},
 	AlarmEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, AlarmThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
 	AlarmImpact = {vol = 0.6, roll = MID, fallback = {81580232018657}}, AlarmStick = {vol = 1.0, roll = MID, fallback = {84721635015280}},
-	AlarmBeep = {vol = 0.9, roll = {10, 100}, pitch = 2.2, fallback = {94132381437254}},
+	AlarmBeep = {vol = 0.9, roll = {10, 100}, fallback = {94132381437254}},
 	ShieldEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, ShieldPlace = {vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
 	ShieldSet = {vol = 1.2, roll = MID, pitch = 0.8, fallback = {84721635015280}},
-	ShieldHit = {vol = 0.7, roll = MID, pv = 0.08, pitch = 1.3, fallback = {81580232018657}}, ShieldBreak = {vol = 1.0, roll = MID, pitch = 0.7, fallback = {126645609816652}},
+	ShieldHit = {vol = 0.7, roll = MID, pv = 0.08, fallback = {81580232018657}}, ShieldBreak = {vol = 1.0, roll = MID, pitch = 0.7, fallback = {126645609816652}},
 	WireEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, WirePlace = {vol = 0.9, roll = MID, client = true, fallback = {78221844873695}},
-	WireSet = {vol = 1.0, roll = MID, pitch = 1.2, fallback = {120314069757192}},
-	WireRustle = {vol = 0.8, roll = MID, client = true, pitch = 1.3, pv = 0.15, fallback = {101739777625190, 92556603893040, 120445031638248}},
-	WireHit = {vol = 1.0, roll = MID, pitch = 1.2, pv = 0.08, fallback = {81580232018657}}, WireBreak = {vol = 1.0, roll = MID, pitch = 0.9, fallback = {101739777625190}},
+	WireSet = {vol = 1.0, roll = MID, fallback = {120314069757192}},
+	WireRustle = {vol = 0.8, roll = MID, client = true, pv = 0.15, fallback = {101739777625190, 92556603893040, 120445031638248}},
+	WireHit = {vol = 1.0, roll = MID, pv = 0.08, fallback = {81580232018657}}, WireBreak = {vol = 1.0, roll = MID, pitch = 0.9, fallback = {101739777625190}},
 	BPCamEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, BPCamPlace = {vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
 	BPCamSet = {vol = 1.0, roll = MID, fallback = {84721635015280}},
 	GadgetPickup = {vol = 1.0, roll = NEAR, fallback = {104905198314698}}, GadgetBreak = {vol = 0.9, roll = MID, pv = 0.06, pitch = 1.3, fallback = {139826391278483}},
 	GadgetDud = {vol = 0.7, roll = NEAR, pitch = 0.6, fallback = {94132381437254}},
-	CamOpen = {vol = 0.6, pitch = 1.4, fallback = {94132381437254}}, CamClose = {vol = 0.6, pitch = 1.0, fallback = {94132381437254}},
-	CamSwitch = {vol = 0.5, pitch = 1.7, fallback = {94132381437254}}, ScanDone = {vol = 0.7, pitch = 2.0, fallback = {94132381437254}},
+	CamOpen = {vol = 0.6, fallback = {94132381437254}}, CamClose = {vol = 0.6, pitch = 1.0, fallback = {94132381437254}},
+	CamSwitch = {vol = 0.5, fallback = {94132381437254}}, ScanDone = {vol = 0.7, fallback = {94132381437254}},
 	RappelHook = {vol = 1.0, roll = MID, client = true, fallback = {84721635015280}}, RappelClimb = {vol = 0.8, roll = MID, client = true, fallback = {117040995559862}},
 	RappelSwing = {vol = 0.9, roll = MID, client = true, pitch = 0.8, fallback = {117040995559862}}, RappelTurn = {vol = 0.7, roll = NEAR, client = true, pitch = 0.9, fallback = {117040995559862}},
 	RappelStep = {vol = 0.5, roll = NEAR, client = true, pv = 0.1, pitch = 0.8, fallback = {81604939900257}},
@@ -254,7 +254,8 @@ local function play(name, where, vol, key)
 	last[name] = i
 	local s = template(ids[i], c.loud):Clone()
 	s.Volume = (c.vol or 1) * (vol or 1)
-	s.PlaybackSpeed = (c.pitch or 1) * (1 + (math.random() * 2 - 1) * (c.pv or 0))
+	s.PlaybackSpeed = (not S.IDS[name] and c.pitch or 1) * -- pitch is for the borrowed sounds: a cue's own recording plays as recorded
+		 (1 + (math.random() * 2 - 1) * (c.pv or 0))
 	local roll = c.roll or MID
 	s.RollOffMinDistance, s.RollOffMaxDistance = roll[1], roll[2]
 	local holder

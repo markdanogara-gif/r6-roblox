@@ -2,7 +2,7 @@
 -- Hold Interact (F) for 2 s facing a wall/hatch within reach to place it: the charge folds out in your
 -- hands (top half swings up, then the side wings) and you press it onto the surface. Let go early to cancel.
 -- Then Breach (3) or Detonate (4) blows it (Loadout handles those keys, even after you've switched back to a gun).
--- While it's out, interaction prompts (reinforce, barricade) are switched off so F only places the charge.
+-- While it's out, interaction prompts (reinforce, barricade) are switched off (GadgetClient) so F only places the charge.
 -- Model, fold animation, timing and sound ids: ReplicatedStorage.Guns.BreachCharge.
 local tool = script.Parent
 local Players = game:GetService("Players")
@@ -54,31 +54,32 @@ end
 
 local function surfaceAhead()
 	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {plr.Character, cam}
-	return workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * REACH, rp)
+	local hit = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * REACH, rp)
+	local m = hit and hit.Instance:FindFirstAncestorOfClass("Model")
+	if m and m:FindFirstChildOfClass("Humanoid") then return nil end -- not on people (the server says no as well)
+	return hit
 end
+local function blocked() return _G.MechMenuOpen or _G.Rappelling or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") end
 local function cancelHold()
 	if holdT then holdT = nil; stopHoldSounds() end
 end
-local function setPrompts(on)
-	for _, d in ipairs(workspace:GetDescendants()) do
-		if d:IsA("ProximityPrompt") then d.Enabled = on and (d:GetAttribute("WasEnabled") ~= false) or false end
-	end
+local function away()
+	if not equipped then return end
+	equipped = false; cancelHold(); show()
+	if vm then vm:Destroy(); vm = nil end
 end
 tool.Equipped:Connect(function()
+	if equipped then return end
 	equipped = true; show()
 	Sfx.Play("BreachEquip", plr.Character and plr.Character:FindFirstChild("Head"))
 	vm, vmList, rig = buildVM()
 	shownK = 0
-	for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("ProximityPrompt") then d:SetAttribute("WasEnabled", d.Enabled) end end
-	setPrompts(false)
+	local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+	if hum then hum.Died:Once(away) end -- dying doesn't unequip it
 end)
-tool.Unequipped:Connect(function()
-	equipped = false; cancelHold(); show()
-	if vm then vm:Destroy(); vm = nil end
-	setPrompts(true)
-end)
+tool.Unequipped:Connect(away)
 UIS.InputBegan:Connect(function(i, gp)
-	if gp or not equipped then return end
+	if gp or not equipped or blocked() then return end
 	if Binds.is(i, "Interact") and not plr:GetAttribute("ChargePlanted") and not holdT and surfaceAhead() then
 		holdT = os.clock(); stage = 0; holdSounds = {}
 	end
@@ -94,7 +95,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local k = 0
 	if holdT then
 		local held = os.clock() - holdT
-		if not hit then cancelHold() -- looked away from the wall: cancel
+		if not hit or blocked() or not Binds.down("Interact") then cancelHold() -- looked away from the wall, opened a menu, climbed: cancel
 		else
 			k = math.clamp(held / PLACE_TIME, 0, 1)
 			if stage < 1 and k >= UNFOLD_A then stage = 1; cue("BreachUnfold") end

@@ -209,7 +209,19 @@ G.MIN_BOUNCE = 6     -- slower impacts than this just land and roll
 
 function G.Launch(origin, dir)
 	dir = dir.Unit
-	return origin + dir * G.SPAWN, dir * G.SPEED + Vector3.new(0, G.LIFT, 0)
+	-- right up against a wall it starts on your side of it, not SPAWN studs ahead inside or behind it
+	local reach, skip = G.SPAWN, {}
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.RespectCanCollide = true; rp.CollisionGroup = G.GROUP
+	for _ = 1, 8 do
+		rp.FilterDescendantsInstances = skip
+		local hit = workspace:Spherecast(origin, G.RADIUS, dir * G.SPAWN, rp)
+		if not hit then break end
+		local m = hit.Instance:FindFirstAncestorOfClass("Model")
+		while m and not m:FindFirstChildOfClass("Humanoid") do m = m:FindFirstAncestorOfClass("Model") end
+		if not m then reach = math.max(0, hit.Distance - 0.02); break end
+		table.insert(skip, m) -- people don't count, the thrower's own arms least of all
+	end
+	return origin + dir * reach, dir * G.SPEED + Vector3.new(0, G.LIFT, 0)
 end
 
 -- One fixed step. Returns new position, velocity, whether it bounced off something this step, whether it touched

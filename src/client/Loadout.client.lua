@@ -70,12 +70,14 @@ plr.CharacterAdded:Connect(function(char) -- into the testing ground: rifle out
 	if plr:GetAttribute("TestSide") and not currentGun() then equip(gunTool(GUNS[1])) end
 end)
 local Sfx = require(RS:WaitForChild("Sfx"))
+local function alive() local h = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid"); return h ~= nil and h.Health > 0 end
 local function detonate()
+	if not alive() then return end
 	Sfx.Play("BreachClick", plr.Character and plr.Character:FindFirstChild("Head")) -- the blast itself comes from the server
 	remotes.Detonate:FireServer()
 end
 local function setOffC4() -- a nitro cell you've thrown (GadgetServer); with none out, its key throws one (GrenadeClient)
-	if not plr:GetAttribute("C4Planted") then return end
+	if not plr:GetAttribute("C4Planted") or not alive() then return end
 	Sfx.Play("BreachClick", plr.Character and plr.Character:FindFirstChild("Head"))
 	remotes:WaitForChild("Gadget"):FireServer("C4")
 end

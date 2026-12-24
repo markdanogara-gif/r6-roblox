@@ -754,6 +754,8 @@ end
 -- flashbang row (dark), current weapon (light card, dark condensed mag + smaller reserve), other weapon
 -- (dark). Left column, 150 wide, 64 px left of it: frag row and breach charge row, level with the lower
 -- rows. Rows are see-through dark grey with 4 px gaps; each has its round key badge just to its left.
+local drawGun -- also used by the kill feed
+do -- (scoped: this file is close to Luau's limit of 200 locals)
 local RC_X, RC_W = -312, 250              -- right column: offset from the right edge, width
 local LC_X, LC_W = -526, 150              -- left column
 local ROW_DARK, ROW_DARK_T = Color3.fromRGB(26, 28, 32), 0.35
@@ -828,6 +830,7 @@ local function refreshGadgets()
 			local tr = n == 0 and not set and 0.55 or 0
 			r.count.TextTransparency = tr
 			for _, d in ipairs(r.icon:GetChildren()) do if d:IsA("Frame") and d.BackgroundColor3 == WHITE and d.BackgroundTransparency < 1 then d.BackgroundTransparency = tr end end
+			for _, d in ipairs(r.icon:GetDescendants()) do if d:IsA("UIStroke") then d.Transparency = tr end end -- rings (wire, alarm, frag pin)
 		end
 	end
 end
@@ -859,7 +862,7 @@ for _, id in ipairs(GunCfg.Order) do local g = GunCfg.Guns[id]; ammo[id] = {g.Ma
 local equipped, lastPrimary = nil, nil
 local loadout = {}
 local function isSecondary(id) local g = GunCfg.Guns[id]; return g and g.Class == "Pistol" end
-local function drawGun(c, id, col)
+function drawGun(c, id, col)
 	for _, d in ipairs(c:GetChildren()) do if d:IsA("GuiObject") then d:Destroy() end end -- keep the icon's UIScale
 	local fn = Icons[id] or Icons.rifle
 	fn(c, col)
@@ -956,6 +959,7 @@ if plr.Character then hookChar(plr.Character) end
 local bp0 = plr:WaitForChild("Backpack", 5)
 if bp0 then bp0.ChildAdded:Connect(function() scanLoadout(); refreshWeapons() end) end
 scanLoadout(); refreshWeapons()
+end
 
 -- ============================================================
 -- RIGHT SIDE: kill feed + score popups
@@ -987,7 +991,8 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 	local sc = Instance.new("UIScale"); sc.Scale = 1.05; sc.Parent = gi
 	if ICON_SIZE[e.gun] or e.gun and Loadouts.GadgetInfo[e.gun] then -- a gadget did it
 		local s = ICON_SIZE[e.gun] or {26, 24}
-		Icons[e.gun](canvas(gi, UDim2.fromOffset(32, 11), s[1], s[2]), WHITE)
+		local gc = canvas(gi, UDim2.fromOffset(32, 11), s[1], s[2]); Icons[e.gun](gc, WHITE)
+		local gs = Instance.new("UIScale"); gs.Scale = 0.8; gs.Parent = gc -- 24 px art in a 23 px row
 	else drawGun(gi, e.gun or "Ridgeback", WHITE) end
 	if e.head then local hs = canvas(mid, UDim2.fromOffset(120, 12), 24, 24); local s2 = Instance.new("UIScale"); s2.Scale = 0.85; s2.Parent = hs; Icons.headshot(hs) end
 	nameBox(row, e.victim or "?", col(e.victimTeam), 3)

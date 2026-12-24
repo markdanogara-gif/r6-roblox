@@ -66,8 +66,12 @@ function B.keyCode(action) -- KeyCode or nil for mouse buttons
 end
 local SHORT = {MouseButton1 = "LMB", MouseButton2 = "RMB", MouseButton3 = "MMB", LeftShift = "SHIFT", RightShift = "RSHIFT",
 	LeftControl = "CTRL", RightControl = "RCTRL", LeftAlt = "ALT", RightAlt = "RALT", Space = "SPACE",
-	One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0"}
-function B.label(action) local b = B.get(action); return SHORT[b] or b:upper() end
+	One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0",
+	-- long key names, kept short enough for the HUD's key badges
+	Return = "ENTER", Backspace = "BKSP", CapsLock = "CAPS", PageUp = "PGUP", PageDown = "PGDN", Insert = "INS", Delete = "DEL",
+	LeftBracket = "[", RightBracket = "]", BackSlash = "\\", Slash = "/", Comma = ",", Period = ".", Semicolon = ";", Quote = "'",
+	Minus = "-", Equals = "=", Backquote = "`"}
+function B.label(action) local b = B.get(action); return SHORT[b] or b:gsub("^Keypad", "KP"):upper():sub(1, 6) end
 -- valid binding name? (server uses this to validate saved binds)
 function B.valid(name)
 	if type(name) ~= "string" or #name > 24 then return false end

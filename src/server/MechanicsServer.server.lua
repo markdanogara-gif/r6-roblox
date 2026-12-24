@@ -459,10 +459,10 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	if _G.GunCancelReload then _G.GunCancelReload(plr) end -- swinging the gun stops a reload
 	origin = validOrigin(char, origin); if not origin then return end
 	local res = workspace:Raycast(origin, dir.Unit * 5, charParams(char))
-	if _G.Gadgets and _G.Gadgets.melee(origin, dir.Unit, res) then return end -- barbed wire
-	if not res then return end
-	local m = res.Instance:FindFirstAncestorOfClass("Model")
+	local m = res and res.Instance:FindFirstAncestorOfClass("Model")
 	local h = m and m:FindFirstChildOfClass("Humanoid")
+	if not h and _G.Gadgets and _G.Gadgets.melee(origin, dir.Unit, res) then return end -- barbed wire (a person standing in it comes first)
+	if not res then return end
 	if h then
 		-- melee is a one-hit kill (Mark); tagged for the kill feed / +10 Melee Bonus in HUDServer
 		if h.Health > 0 then
@@ -739,11 +739,13 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		m:Destroy()
 		if kind == "Flash" then flash(pos) elseif LANDS[kind] then _G.Gadgets.land(kind, plr, pos) else explode(pos, plr) end
 	end
+	if kind == "C4" then _G.Gadgets.airborne(plr, function() if done or not m.Parent then return nil end; done = true; m:Destroy(); return pos end) end
 	local touched = false
 	local fuse = kind == "Smoke" and require(RS.Guns.Gadgets).INFO.Smoke.Fuse or Grenade.IMPACT_FUSE
 	local cookTimer = kind == "Frag" and Grenade.FRAG_COOK -- old cookable frag: only the pin-pull fuse counts
 	local flight
 	flight = RunService.Heartbeat:Connect(function(dt)
+		if LANDS[kind] and inMatch() then m:Destroy() end -- a match started while it was in the air
 		if not m.Parent then flight:Disconnect(); return end
 		acc = math.min(acc + dt, 0.25)
 		while acc >= Grenade.DT do
@@ -828,6 +830,18 @@ local function loadSettings(p)
 	if not okStore then return end
 	local ok, data = pcall(function() return settingsStore:GetAsync("u" .. p.UserId) end)
 	if ok and type(data) == "table" then for k, v in pairs(data) do applySetting(p, k, v) end end
+	-- binds saved before cameras (5) and drones (6) were in the game keep their key: the new action moves to a free one
+	for _, a in ipairs({"Drone", "DroneThrow"}) do
+		local function taken(key)
+			for b, def in pairs(Binds.Default) do if b ~= a and (p:GetAttribute("Bind_" .. b) or def) == key then return true end end
+			return false
+		end
+		if not p:GetAttribute("Bind_" .. a) and taken(Binds.Default[a]) then
+			for _, k in ipairs({"Six", "Seven", "Eight", "Nine", "Zero"}) do
+				if not taken(k) then p:SetAttribute("Bind_" .. a, k); break end
+			end
+		end
+	end
 end
 local pendingSave = {}
 settingsRemote.OnServerEvent:Connect(function(p, t)

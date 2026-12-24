@@ -1,8 +1,8 @@
 -- Everything you throw: frags, flashbangs, smoke, EMP and impact grenades, nitro cells, proximity alarms. Which key
 -- each one is on comes from Loadouts.Keys (Grenade = X, Flash = middle mouse, Breach = 3).
 -- Hold the key to take it out, release to throw; Aim (right-click) while holding puts it away.
--- Both go off 2 s after first touching a surface, or 3 s after the throw if they never do (Grenade.lua).
--- (With Grenade.FRAG_COOK on, the old cookable frag returns: fuse from the pin pull, blinking crosshair.)
+-- Frags cook (3.5 s from the pin pull). Smoke goes off 1 s after landing; EMP, impact, nitro cell and alarm act where
+-- they first touch. Flashbangs go off 2 s after first touching a surface, or 3 s after the throw if they never do (Grenade.lua).
 -- Nearby warning: an arrow round the crosshair points at any live grenade/flashbang within 5 m, with a
 -- small icon of which one it is; a frag within 2 m turns it red.
 -- While held, a solid flat white line (beams, no glow) runs from the grenade in your hand along the
@@ -28,7 +28,7 @@ local L = require(RS:WaitForChild("Loadouts")) -- which key each gadget is on
 local Gd = require(RS.Guns:WaitForChild("Gadgets"))
 local KINDS = {}
 for _, k in ipairs({"Frag", "Flash", "Smoke", "EMP", "Impact", "C4", "Alarm"}) do
-	KINDS[k] = {attr = L.CountAttr(k), cook = k == "Frag" and G.FRAG_COOK, land = Gd.INFO[k] ~= nil and k ~= "Smoke"} -- land: acts on the first thing it touches
+	KINDS[k] = {attr = L.CountAttr(k), cook = k == "Frag" and G.FRAG_COOK, land = Gd.INFO[k] and (Gd.INFO[k].Fuse or 0)} -- land: goes off this long after the first thing it touches
 end
 
 local holding, kind, t0, stowed, throwT
@@ -91,12 +91,18 @@ local function setCrossColor(col)
 end
 
 local function myHum() local c = plr.Character; return c and c:FindFirstChildOfClass("Humanoid") end
+local function busyHands() -- watching a camera, a placed gadget out, or throwing a drone
+	return _G.CamsOpen or _G.GadgetOut or cam:FindFirstChild("DroneHands") ~= nil
+end
 local function reEquip()
-	local t = stowed; stowed = nil
+	local t = stowed
 	if not t then return end
 	task.delay(0.3, function()
+		while stowed == t and not holding and busyHands() do task.wait(0.1) end -- the gun waits until those are free
+		if holding or stowed ~= t then return end -- (still remembered for after the next throw)
+		stowed = nil
 		local hum, char = myHum(), plr.Character
-		if holding or not hum or hum.Health <= 0 or t.Parent ~= plr.Backpack or char:FindFirstChildOfClass("Tool") then return end
+		if not hum or hum.Health <= 0 or t.Parent ~= plr.Backpack or char:FindFirstChildOfClass("Tool") then return end
 		hum:EquipTool(t)
 	end)
 end
@@ -115,7 +121,7 @@ end
 
 local function start(k)
 	local hum = myHum()
-	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy then return end
+	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or cam:FindFirstChild("DroneHands") then return end
 	if k == "C4" and plr:GetAttribute("C4Planted") then return end -- its key sets it off (Loadout)
 	if plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") then return end
 	if plr:GetAttribute(KINDS[k].attr) == 0 then return end
@@ -126,7 +132,7 @@ local function start(k)
 	Sfx.Play(k .. "Equip", plr.Character:FindFirstChild("Head"))
 	if KINDS[k].cook then plr:SetAttribute("CookStart", t0) end
 	local tool = plr.Character:FindFirstChildOfClass("Tool")
-	stowed = tool or _G.GadgetStow and _G.GadgetStow() or nil
+	stowed = tool or _G.GadgetStow and _G.GadgetStow() or stowed
 	if tool then hum:UnequipTools() end
 	if hands then hands:Destroy() end
 	hands = Instance.new("Model"); hands.Name = "GrenadeHands"; hands.Parent = cam
@@ -187,13 +193,18 @@ local function simulate(timeLeft, land)
 		p, v, _, contact = G.Step(p, v, params)
 		t += G.DT; step += 1
 		if step % 2 == 0 and #pts <= #segs then table.insert(pts, p) end
-		if v == Vector3.zero or land and contact then break end
+		if land and contact then timeLeft, land = t + land, nil end
+		if v == Vector3.zero then break end
 	end
 	table.insert(pts, p)
 	return pts
 end
 
 RunService.RenderStepped:Connect(function(dt)
+	if holding then -- hands needed for something else, or dead (a frag that's cooking still goes off): put it away
+		local hum = myHum()
+		if busyHands() or _G.TestMenuOpen or not KINDS[kind].cook and (not hum or hum.Health <= 0) then cancel() end
+	end
 	if not hands or not handRig then return end
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 	local now = os.clock()

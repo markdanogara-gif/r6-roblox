@@ -1272,7 +1272,10 @@ local function isSoft(p) return (p:GetAttribute("SoftPanel") or p:GetAttribute("
 -- seed: the shooter's own number for this shot (see HoleArt.place)
 function D.Damage(part, pos, kind, dir, seed)
 	if not part or not part.Parent then return false end
-	if part:GetAttribute("GadgetPart") then return D.GadgetHit ~= nil and D.GadgetHit(part, pos, kind, dir) end -- placed gadgets (GadgetServer)
+	if part:GetAttribute("GadgetPart") then -- placed gadgets (GadgetServer). Always false: a shot that went on would skip the 1.1 studs behind, wall included
+		if D.GadgetHit then D.GadgetHit(part, pos, kind, dir) end
+		return false
+	end
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then
@@ -2285,7 +2288,7 @@ local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own fram
 			local near = Vector2.new(math.max(0, math.abs(x) - w / 2), math.max(0, math.abs(y) - h / 2))
 			if near.Magnitude < r then
 				local plain = math.max(math.abs(R.X), math.abs(R.Y)) > 0.99 and math.max(math.abs(U.X), math.abs(U.Y)) > 0.99 and p.Shape == Enum.PartType.Block
-				if plain and (w > 1.5 or h > 1.5) then -- long pieces keep their ends
+				if plain and (w > 1.5 or h > 1.5 or p.Name == "Sheet") then -- long pieces keep their ends
 					local n = math.max(1, math.ceil(h / 0.17))
 					for i = 1, n do
 						local y0, hh = y - h / 2 + (i - 0.5) * h / n, h / n

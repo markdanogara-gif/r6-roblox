@@ -21,7 +21,7 @@ local UP = Vector3.yAxis
 
 local OUT = 2.3          -- how far the body hangs from the wall
 local MIN_WALL = 8       -- only walls at least this tall
-local SPEED, FAST, SIDE = 6.5, 11, 5.5
+local SPEED, FAST, SIDE, SIDE_FAST = 6.5, 11, 5.5, 8.5
 local HOLD = 0.35        -- how long to hold the key to hook on
 
 local gui = Instance.new("ScreenGui"); gui.Name = "RappelHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 4; gui.Parent = plr:WaitForChild("PlayerGui")
@@ -57,10 +57,22 @@ local function wallFrom(point, n, rp) -- the wall's outside face at a point -> w
 	n = n.Unit
 	local out = point + n * 1.2
 	if workspace:Raycast(out, V(0, 80, 0), rp) then return end -- something overhead: not an outside wall
-	local top = workspace:Raycast(point - n * 0.7 + V(0, 80, 0), V(0, -90, 0), rp)
+	local top
+	for _, d in ipairs({0.7, 1.4}) do -- the roof can start a little behind the wall's face (or behind a barricade's)
+		local hit = workspace:Raycast(point - n * d + V(0, 80, 0), V(0, -90, 0), rp)
+		if hit then top = math.max(top or -math.huge, hit.Position.Y) end
+	end
 	local ground = workspace:Raycast(out, V(0, -80, 0), rp)
-	if not top or not ground or top.Position.Y - ground.Position.Y < MIN_WALL then return end
-	return {point = point, n = n, t = (-n):Cross(UP).Unit, top = top.Position.Y, ground = ground.Position.Y}
+	if not top or not ground or top - ground.Position.Y < MIN_WALL then return end
+	if not workspace:Raycast(V(point.X, top + 1, point.Z) - n * 1.8, V(0, -4, 0), rp) then return end -- no roof behind it: a free-standing wall
+	return {point = point, n = n, t = (-n):Cross(UP).Unit, top = top, ground = ground.Position.Y}
+end
+local function wallAt(w, s, y, rp) -- is there still building in front of you there? (an opening doesn't count as the end of it)
+	local p = w.point + w.t * s + w.n * 1.4
+	for _, h in ipairs({y, y + 2.6, y - 2.6, y + 4.5, y - 4.5, w.top - 0.5}) do
+		if h < w.top - 0.1 and h > w.ground + 0.1 and workspace:Raycast(V(p.X, h, p.Z), -w.n * 2.6, rp) then return true end
+	end
+	return false
 end
 local function find()
 	local char, hum, root = body()
@@ -72,20 +84,21 @@ local function find()
 	local rp = solid()
 	local floor = workspace:Raycast(root.Position, V(0, -8, 0), rp)
 	if not floor then return end
-	for _, h in ipairs({0, 1.5, -1.5}) do
+	for _, h in ipairs({0, 1.5, -1.5, 5}) do -- 5: over a doorway you're standing in front of
 		local hit = workspace:Raycast(root.Position + V(0, h, 0), look * 4, rp)
-		if hit and hit.Normal:Dot(-look) > 0.5 and not hit.Instance:GetAttribute("Glass") then
+		if hit and hit.Normal:Dot(-look) > 0.5 and not hit.Instance:GetAttribute("Glass") and hit.Instance.CollisionGroup ~= "BarricadeSlat" then
 			local w = wallFrom(hit.Position, hit.Normal, rp)
 			if w and w.top - floor.Position.Y >= MIN_WALL then w.from = "ground"; w.off = root.Position.Y - floor.Position.Y; return w end
-			return
 		end
 	end
 	for d = 0.8, 4, 0.4 do -- a roof edge ahead
 		local q = root.Position + look * d
 		if not workspace:Raycast(q, V(0, -(root.Position.Y - floor.Position.Y) - MIN_WALL, 0), rp) then
-			local hit = workspace:Raycast(V(q.X, floor.Position.Y - 2, q.Z) + look * 1.2, -look * 7, rp)
-			local w = hit and hit.Normal:Dot(look) > 0.5 and wallFrom(hit.Position, hit.Normal, rp)
-			if w then w.from = "roof"; w.off = root.Position.Y - floor.Position.Y; return w end
+			for _, h in ipairs({2, 3.5, 0.5}) do -- the wall just under it may be blown open
+				local hit = workspace:Raycast(V(q.X, floor.Position.Y - h, q.Z) + look * 1.2, -look * 7, rp)
+				local w = hit and hit.Normal:Dot(look) > 0.5 and wallFrom(hit.Position, hit.Normal, rp)
+				if w then w.from = "roof"; w.off = root.Position.Y - floor.Position.Y; return w end
+			end
 			return
 		end
 	end
@@ -96,7 +109,7 @@ local on -- {w, s, y, inv, wantInv, busy, hold (LinearVelocity)}
 local function pose(o) -- where the body is and how it's turned
 	local w = o.w
 	local p = V(w.point.X, o.y, w.point.Z) + w.t * o.s + w.n * OUT
-	return CFrame.lookAt(p, p - w.n) * ANG(rad(22) + rad(136) * o.inv, 0, 0)
+	return CFrame.lookAt(p, p - w.n) * ANG(0, 0, math.pi * o.inv) * ANG(rad(22), 0, 0) -- upside down you still face the wall
 end
 local groups
 local function noClip(char, yes)
@@ -108,14 +121,14 @@ local function noClip(char, yes)
 		groups = nil
 	end
 end
-local function path(root, pts) -- pts: {cframe, seconds}, eased between
-	local from = root.CFrame
+local function path(root, pts) -- pts: {cframe, seconds}, eased between; stops if you come off the rope (died, respawned)
+	local from, o = root.CFrame, on
 	for _, p in ipairs(pts) do
 		local t0 = os.clock()
 		repeat
 			RunService.RenderStepped:Wait()
 			local a = math.min(1, (os.clock() - t0) / p[2])
-			if not root.Parent then return end
+			if on ~= o or not root.Parent then return end
 			root.CFrame = from:Lerp(p[1], a * a * (3 - 2 * a)); root.AssemblyLinearVelocity = Vector3.zero
 		until a >= 1
 		from = p[1]
@@ -128,21 +141,24 @@ local function release(push)
 	plr:SetAttribute("Rappelling", nil)
 	rappel:FireServer("Stop")
 	if o.hold then o.hold:Destroy() end
+	noClip(nil, false)
 	local char, hum, root = body()
 	if char then
-		noClip(char, false)
 		local look = V(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 		if look.Magnitude < 0.05 then look = -o.w.n end
 		root.CFrame = CFrame.lookAt(root.Position, root.Position + look)
 		root.AssemblyLinearVelocity = push or Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero
 		hum:ChangeState(Enum.HumanoidStateType.Freefall)
-	else groups = nil end
+	end
 end
 local function hookOn(w)
 	local char, hum, root = body()
 	if on or not char then return end
 	if _G.StandUp and not _G.StandUp() then return end
 	local s = (root.Position - w.point):Dot(w.t)
+	if not wallAt(w, s, root.Position.Y + 2.2, solid()) then s = 0 end -- you stood past the end of the wall
+	if not wallAt(w, s - 0.8, root.Position.Y + 2.2, solid()) then s += 0.8 elseif not wallAt(w, s + 0.8, root.Position.Y + 2.2, solid()) then s -= 0.8 end
+	w.off = math.max(w.off, (hum:GetAttribute("BaseHipHeight") or hum.HipHeight) + root.Size.Y / 2) -- standing height, also from a crouch
 	on = {w = w, s = s, y = w.from == "roof" and w.top - 1.2 or root.Position.Y + 2.2, inv = 0, wantInv = 0, busy = true}
 	_G.Rappelling = true
 	plr:SetAttribute("Rappelling", true)
@@ -151,6 +167,7 @@ local function hookOn(w)
 	local a = Instance.new("Attachment"); a.Name = "RappelHold"; a.Parent = root
 	local lv = Instance.new("LinearVelocity"); lv.Attachment0 = a; lv.VectorVelocity = Vector3.zero; lv.MaxForce = math.huge; lv.RelativeTo = Enum.ActuatorRelativeTo.World; lv.Parent = a
 	on.hold = a
+	local me = on
 	rappel:FireServer("Start", w.point, w.n, w.top)
 	Sfx.Play("RappelHook", root)
 	local to = pose(on)
@@ -158,7 +175,7 @@ local function hookOn(w)
 		local edge = V(w.point.X, w.top + w.off, w.point.Z) + w.t * s
 		path(root, {{CFrame.lookAt(edge + w.n * 0.4, edge - w.n), 0.35}, {to, 0.45}})
 	else path(root, {{to, 0.4}}) end
-	if on then on.busy = false end
+	if on == me then me.busy = false end
 end
 local function onRoof()
 	local char, hum, root = body()
@@ -171,7 +188,7 @@ local function onRoof()
 	if workspace:Raycast(edge - w.n * 1.6, V(0, 2.6, 0), rp) then o.busy = false; return end
 	Sfx.Play("RappelClimb", root)
 	path(root, {{CFrame.lookAt(edge + w.n * 1.4, edge - w.n * 5), 0.3}, {CFrame.lookAt(edge - w.n * 1.8, edge - w.n * 5), 0.3}})
-	release()
+	if on == o then release() end
 end
 local function opening() -- a window or doorway you'd fit through from here
 	local o = on
@@ -180,14 +197,20 @@ local function opening() -- a window or doorway you'd fit through from here
 	local mid = V(w.point.X, o.y, w.point.Z) + w.t * o.s
 	local soft = breakable(mid, 7)
 	local rp = solid(soft)
+	local room = OverlapParams.new(); room.FilterType = Enum.RaycastFilterType.Exclude; room.RespectCanCollide = true
+	room.FilterDescendantsInstances = {plr.Character, cam, unpack(soft)}
 	for _, dy in ipairs({0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2, -2, 2.5, -2.5, 3, -3}) do
 		for _, ds in ipairs({0, 0.7, -0.7, 1.4, -1.4}) do
 			local at = mid + V(0, dy, 0) + w.t * ds
 			if not workspace:Blockcast(CFrame.lookAt(at + w.n * OUT, at), V(1.5, 2.4, 0.8), -w.n * (OUT + 2.4), rp) then
-				local inside = at - w.n * 2.2
-				local floor = workspace:Raycast(inside, V(0, -9, 0), rp)
-				local roofed = workspace:Raycast(inside, V(0, 30, 0), rp)
-				if floor and roofed then
+				local floor
+				for _, d in ipairs({2.2, 3.6}) do -- further in when something stands right behind it (a deployable shield)
+					local inside = at - w.n * d
+					local f = workspace:Raycast(inside, V(0, -9, 0), rp)
+					if f and workspace:Raycast(inside, V(0, 30, 0), rp) and not workspace:Raycast(at, -w.n * (d + 0.5), rp)
+						and #workspace:GetPartBoundsInBox(CFrame.lookAt(f.Position + V(0, 2.7, 0), f.Position + V(0, 2.7, 0) - w.n), V(1.8, 4.4, 0.9), room) == 0 then floor = f; break end
+				end
+				if floor then
 					local smash = {}
 					for _, p in ipairs(soft) do
 						local l = CFrame.lookAt(at, at - w.n):PointToObjectSpace(p.Position)
@@ -210,10 +233,11 @@ local function swingIn()
 	local face = function(p) return CFrame.lookAt(p, p - w.n) end
 	Sfx.Play("RappelSwing", root)
 	path(root, {{face(at + w.n * (OUT + 1.6)) * ANG(rad(18), 0, 0), 0.22}})
+	if on ~= o then return true end
 	for _, p in ipairs(smash) do rappel:FireServer("Break", p, -w.n) end
 	local land = floor + V(0, w.off + 0.05, 0)
 	path(root, {{face(at + w.n * 0.4) * ANG(rad(30), 0, 0), 0.16}, {face(at - w.n * 1.2) * ANG(rad(10), 0, 0), 0.14}, {face(land), 0.16}})
-	release(-w.n * 3)
+	if on == o then release(-w.n * 3) end
 	return true
 end
 
@@ -225,7 +249,7 @@ _G.RappelKey = function(down)
 		if ready then holding = os.clock() end
 		return false
 	end
-	if on.busy then return true end
+	if on.busy or _G.MechMenuOpen then return true end -- (a menu, or watching cameras from the rope)
 	local o = on
 	task.spawn(function()
 		if o.y > o.w.top - 3.2 and o.inv < 0.5 then onRoof()
@@ -242,6 +266,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	end
 end)
 plr.CharacterAdded:Connect(function() on = nil; _G.Rappelling = nil; groups = nil; holding = nil; plr:SetAttribute("Rappelling", nil) end)
+MS:GetAttributeChangedSignal("Mode"):Connect(function() if MS:GetAttribute("Mode") == "Match" then release() end end)
 
 local lastLook, creak = 0, 0
 RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, function(dt)
@@ -265,30 +290,28 @@ RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, func
 	local w = o.w
 	o.inv += math.clamp(o.wantInv - o.inv, -dt * 2.4, dt * 2.4)
 	local x, y = 0, 0
-	if not _G.MechMenuOpen then
+	if not _G.MechMenuOpen and not UIS:GetFocusedTextBox() then
 		x = (UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0)
 		y = (UIS:IsKeyDown(Enum.KeyCode.W) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.S) and 1 or 0)
+		if cam.CFrame.RightVector:Dot(w.t) < -0.3 then x = -x end -- looking away from the wall: D is still your right
 	end
 	local fast = Binds.down("Sprint")
 	local rp = solid()
+	local low = V(0, -1.7, 0) -- the end of you that hangs down: legs, or head
 	if x ~= 0 then
-		local s = o.s + x * SIDE * dt
-		-- still in front of the wall there? (an opening doesn't count as the end of it)
-		local p = V(w.point.X, o.y, w.point.Z) + w.t * (s + x * 0.8) + w.n * 1.4
-		local wall = false
-		for _, off in ipairs({0, 2.6, -2.6, 4.5, -4.5}) do
-			local q = p + V(0, off, 0)
-			if q.Y < w.top - 0.1 and q.Y > w.ground + 0.1 and workspace:Raycast(q, -w.n * 2.6, rp) then wall = true; break end
-		end
-		local here = pose(o).Position
-		if wall and not workspace:Spherecast(here, 0.8, w.t * x * (SIDE * dt + 0.3), rp) then o.s = s end
+		local step = x * (fast and SIDE_FAST or SIDE) * dt
+		local here, way = pose(o).Position, w.t * (step + x * 0.3)
+		if wallAt(w, o.s + step + x * 0.8, o.y, rp) and not workspace:Spherecast(here, 0.8, way, rp) and not workspace:Spherecast(here + low, 0.8, way, rp) then o.s += step end
+		local g = workspace:Raycast(pose(o).Position, V(0, -80, 0), rp)
+		if g then w.ground = g.Position.Y end
 	end
 	if y ~= 0 then
 		local ny = o.y + y * (fast and FAST or SPEED) * dt
 		local here = pose(o).Position
-		if y > 0 then o.y = math.min(ny, w.top - 0.9)
+		if y > 0 then
+			if not workspace:Spherecast(here, 0.7, UP * 2.2, rp) then o.y = math.min(ny, w.top - 0.9) end
 		else
-			local floor = workspace:Spherecast(here, 0.7, V(0, -(w.off + 0.6), 0), rp)
+			local floor = workspace:Spherecast(here, 0.7, V(0, 0.2 - w.off, 0), rp)
 			if floor and o.wantInv == 0 then release(); return end -- feet on the ground
 			local under = workspace:Spherecast(here, 0.7, V(0, -4.2, 0), rp)
 			if not (under and o.inv > 0) then o.y = ny end
@@ -303,4 +326,11 @@ RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, func
 			or ("W / S  CLIMB     A / D  SIDEWAYS     " .. Binds.label("Crouch") .. (o.wantInv == 0 and "  UPSIDE DOWN" or "  TURN UPRIGHT"))
 		hint.Text = o.tip
 	end
+end)
+-- leaning on the rope: the body faces the wall, not where you look, so turn FPControls' sideways camera slide to your view
+RunService:BindToRenderStep("RappelLean", Enum.RenderPriority.Camera.Value + 2, function()
+	local _, hum, root = body()
+	if not on or not hum or _G.CamsOpen then return end
+	local off = hum.CameraOffset
+	hum.CameraOffset = root.CFrame:VectorToObjectSpace(cam.CFrame.RightVector * off.X) + V(0, off.Y, 0)
 end)

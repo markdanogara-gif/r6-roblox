@@ -159,6 +159,10 @@ MS:GetAttributeChangedSignal("Mode"):Connect(function()
 		for _, p in ipairs(Players:GetPlayers()) do
 			p:SetAttribute("InMenu", nil); hold(p, false)
 			p:SetAttribute("Kit", nil)
+			for g in pairs(L.GadgetInfo) do -- the match kit isn't counted by these (frags and flashbangs are)
+				local a = L.CountAttr(g)
+				if a:sub(1, 4) == "Has_" then p:SetAttribute(a, nil) end
+			end
 		end
 	end
 end)

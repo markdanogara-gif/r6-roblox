@@ -183,12 +183,12 @@ end)
 
 UIS.InputBegan:Connect(function(input, gp)
 	local k = input.KeyCode
-	if Binds.is(input, "Cursor") and not gp then
+	if Binds.is(input, "Cursor") and not gp and not _G.CamsOpen then
 		free = not free; updateStatus(); return
 	end
 	if gp then return end
 	if Binds.is(input, "Ping") then
-		local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {plr.Character, cam}; rp.FilterType = Enum.RaycastFilterType.Exclude
+		local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {plr.Character, cam, _G.CamsOpen and workspace:FindFirstChild("Gadgets") or nil}; rp.FilterType = Enum.RaycastFilterType.Exclude -- (not the drone you look out of)
 		local res = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * 400, rp)
 		if res then remotes:WaitForChild("Ping"):FireServer(res.Position) end
 		return
@@ -557,8 +557,8 @@ local function bindVault()
 	local k = Binds.keyCode("Vault") or Enum.KeyCode.Space
 	CAS:BindActionAtPriority("MechVault", function(_, state)
 		local down = state == Enum.UserInputState.Begin
-		if not (_G.RappelKey and _G.RappelKey(down)) and down then task.spawn(doVault) end -- on a rope, or holding to hook on
-		if down and _G.CamsOpen and _G.DroneHop then _G.DroneHop() end -- driving a drone
+		if down and _G.CamsOpen then if _G.DroneHop then _G.DroneHop() end -- driving a drone (also while you hang on a rope)
+		elseif not (_G.RappelKey and _G.RappelKey(down)) and down then task.spawn(doVault) end -- on a rope, or holding to hook on
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.ContextActionPriority.High.Value, k)
 end

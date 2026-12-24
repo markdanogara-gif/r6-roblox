@@ -1,6 +1,6 @@
 -- Gadgets you put down by hand: hard breach charge, claymore, deployable shield, barbed wire, bulletproof camera.
 --   The gadget's key (Loadouts.Keys: 3, or middle mouse for a second one) takes it out; again puts it away.
---   A see-through copy shows where it will go, green when it fits and red when it doesn't, with the reason.
+--   A see-through green copy shows where it will go. Where it doesn't fit there's no copy, and a red line says why.
 --   Hold Interact (F) or Fire to set it up. You stand still while you do; let go early to stop.
 -- Also here: throwing a drone (DroneThrow, 6), being slowed by barbed wire, drone wheels turning, and hiding pick up
 -- prompts on things that aren't yours. Thrown gadgets are in GrenadeClient. The server side is GadgetServer.
@@ -56,7 +56,15 @@ local function myHum() local c = plr.Character; local h = c and c:FindFirstChild
 local function blocked() return _G.MechMenuOpen or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") end
 
 -- ===== taking one out =====
-local out -- {kind, model, list, rig, ghost, ghostList, hold = {t0, frame, origin, look}, stowed}
+local out -- {kind, model, list, rig, ghost, ghostList, hold = {t0, frame, origin, look, sound}}
+local throwing -- a drone being thrown: {t0, model, drone, list, rig, gone}
+local lastGun -- the gun that comes back afterwards
+local function regun()
+	local hum = myHum()
+	if hum and lastGun and lastGun.Parent == plr.Backpack and not out and not throwing and not _G.CamsOpen and not plr:GetAttribute("ThrowAim")
+		and not plr.Character:FindFirstChildOfClass("Tool") then hum:EquipTool(lastGun) end
+end
+local function endThrow() if throwing then throwing.model:Destroy(); throwing = nil end end
 local GOOD, BAD = Color3.fromRGB(110, 235, 140), Color3.fromRGB(240, 70, 60)
 local function putAway(reequip)
 	if not out then return end
@@ -64,32 +72,24 @@ local function putAway(reequip)
 	_G.GadgetBusy = nil; _G.GadgetOut = nil
 	if o.hold and o.hold.sound then Sfx.Stop(o.hold.sound) end
 	o.model:Destroy(); o.ghost:Destroy()
-	PPS.Enabled = true
 	title.Text = ""; note.Text = ""; bar.Visible = false
-	if reequip and o.stowed then
-		task.delay(0.12, function()
-			local hum = myHum()
-			if hum and not out and not _G.CamsOpen and o.stowed.Parent == plr.Backpack and not plr.Character:FindFirstChildOfClass("Tool") then hum:EquipTool(o.stowed) end
-		end)
-	end
+	if reequip then task.delay(0.12, regun) end
 end
--- another item is being taken out: put this one away and hand over the gun it was holding on to
-_G.GadgetStow = function() local t = out and out.stowed; putAway(false); return t end
+-- another item is being taken out: put this one away and hand over the gun to bring back later
+_G.GadgetStow = function() putAway(false); endThrow(); return lastGun end
 local function takeOut(kind)
 	local hum = myHum()
-	if not hum or blocked() then return end
+	if not hum or blocked() or plr:GetAttribute("ThrowAim") or throwing and not throwing.gone then return end -- (hands full)
 	if (plr:GetAttribute(L.CountAttr(kind)) or 0) == 0 then say("NONE LEFT"); return end
-	local tool = plr.Character:FindFirstChildOfClass("Tool")
-	local stowed = tool or (out and out.stowed)
-	putAway(false)
-	if tool then hum:UnequipTools() end
+	putAway(false); endThrow()
+	hum:UnequipTools()
 	local model = Instance.new("Model"); model.Name = "GadgetHands"
 	local body, list = Gd.Build(CARRY[kind].model or kind, true); body.Parent = model
 	for _, e in ipairs(list) do e[1].CastShadow = false end
 	local ghost, ghostList = Gd.Build(kind, true)
 	for _, e in ipairs(ghostList) do e[1].CastShadow = false; e[1].Material = Enum.Material.SmoothPlastic; e[1].Reflectance = 0; e[1].Transparency = 0.7 end
 	model.Parent = cam
-	out = {kind = kind, model = model, list = list, rig = Arms.New(model), ghost = ghost, ghostList = ghostList, stowed = stowed, t0 = os.clock()}
+	out = {kind = kind, model = model, list = list, rig = Arms.New(model), ghost = ghost, ghostList = ghostList, t0 = os.clock()}
 	_G.GadgetOut = kind
 	PPS.Enabled = false -- so F only sets this up
 	Sfx.Play(kind .. "Equip", plr.Character:FindFirstChild("Head"))
@@ -127,9 +127,19 @@ UIS.InputEnded:Connect(function(i)
 	if Binds.is(i, "Interact") and not Binds.down("Fire") or Binds.is(i, "Fire") and not Binds.down("Interact") then stop() end
 end)
 local function hook(char)
-	char.ChildAdded:Connect(function(c) if out and c:IsA("Tool") then putAway(false) end end)
+	local function held(c)
+		if not c:IsA("Tool") or c.Parent ~= char then return end
+		if c:GetAttribute("GunId") then lastGun = c end
+		putAway(false); endThrow()
+	end
+	char.ChildAdded:Connect(held)
+	for _, c in ipairs(char:GetChildren()) do held(c) end
 end
-plr.CharacterAdded:Connect(function(c) putAway(false); hook(c) end)
+plr.CharacterAdded:Connect(function(c)
+	putAway(false); endThrow(); hook(c)
+	local old = cam:FindFirstChild("ChargeViewmodel") -- a breach charge that was in your hands when you died
+	if old then old:Destroy(); plr:SetAttribute("AmmoText", "") end
+end)
 if plr.Character then hook(plr.Character) end
 
 local function hand(rig, side, cf)
@@ -141,7 +151,7 @@ end
 RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5, function()
 	if note.Text ~= "" and os.clock() > noteUntil and not out then note.Text = "" end
 	if not out then return end
-	if not myHum() or blocked() and not _G.GadgetBusy or _G.MechMenuOpen then putAway(myHum() ~= nil); return end
+	if not myHum() or blocked() then putAway(myHum() ~= nil); return end
 	local c, info = CARRY[out.kind], INFO[out.kind]
 	local view = cam.CFrame * ANG(0, 0, _G.MechLeanRoll or 0)
 	local up = 1 - ease((os.clock() - out.t0) / 0.3)
@@ -152,16 +162,17 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 	local spot, why = nil, nil
 	if h then
 		k = math.min(1, (os.clock() - h.t0) / info.Time)
-		if h.look:Dot(cam.CFrame.LookVector) < 0.8 or (h.origin - cam.CFrame.Position).Magnitude > 2 then stop(); return end
+		if h.look:Dot(cam.CFrame.LookVector) < 0.8 or (h.origin - cam.CFrame.Position).Magnitude > 2
+			or not Binds.down("Interact") and not Binds.down("Fire") then stop(); return end -- (a release can go missing when the window loses focus)
 		local go = ease((k - 0.03) / 0.35)
 		local to = h.frame * (out.kind == "Wire" and CF(0, 0.32, 0) or CFrame.identity)
 		frame = carried:Lerp(to, go) + V(0, math.sin(go * math.pi) * 0.25, 0)
 		u = ease((k - 0.36) / 0.55)
 		if k >= 1 then
+			local left = plr:GetAttribute(L.CountAttr(out.kind)) or 0
 			use:FireServer("Place", out.kind, h.origin, h.look)
 			out.hold = nil; _G.GadgetBusy = nil
-			local a = L.CountAttr(out.kind)
-			if (plr:GetAttribute(a) or 0) == 1 or out.kind == "Shield" or out.kind == "BPCam" then putAway(true); return end
+			if left == 0 or left == 1 or out.kind == "Shield" or out.kind == "BPCam" then putAway(true); return end
 			out.t0 = os.clock()
 			return
 		end
@@ -192,17 +203,15 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 end)
 
 -- ===== throwing a drone =====
-local throwing
 local function throwDrone()
 	local hum = myHum()
-	if throwing or not hum or blocked() or plr:GetAttribute("TestSide") ~= "Attack" or RS.HUD.MatchState:GetAttribute("Mode") == "Match" then return end
-	local tool = plr.Character:FindFirstChildOfClass("Tool") or _G.GadgetStow()
+	if throwing or not hum or blocked() or _G.GadgetBusy or plr:GetAttribute("ThrowAim") or plr:GetAttribute("TestSide") ~= "Attack" or RS.HUD.MatchState:GetAttribute("Mode") == "Match" then return end
 	putAway(false)
 	hum:UnequipTools()
 	local model = Instance.new("Model"); model.Name = "DroneHands"
 	local d, list = Gd.Build("Drone", true); d.Parent = model
 	model.Parent = cam
-	throwing = {t0 = os.clock(), model = model, drone = d, list = list, rig = Arms.New(model), stowed = tool}
+	throwing = {t0 = os.clock(), model = model, drone = d, list = list, rig = Arms.New(model)}
 	Sfx.Play("DroneReady", plr.Character:FindFirstChild("Head"))
 end
 UIS.InputBegan:Connect(function(i, gp) if not gp and Binds.is(i, "DroneThrow") then throwDrone() end end)
@@ -211,11 +220,7 @@ RunService:BindToRenderStep("DroneThrow", Enum.RenderPriority.Camera.Value + 5, 
 	if not t then return end
 	local e = os.clock() - t.t0
 	local hum = myHum()
-	if not hum or e > 0.85 then
-		t.model:Destroy(); throwing = nil
-		if hum and t.stowed and t.stowed.Parent == plr.Backpack and not plr.Character:FindFirstChildOfClass("Tool") and not _G.CamsOpen then hum:EquipTool(t.stowed) end
-		return
-	end
+	if not hum or e > 0.85 or blocked() and not t.gone then endThrow(); regun(); return end
 	local at
 	if e < 0.55 then -- up, back, then forward
 		at = V(0.5, -1.9, -1.1):Lerp(V(0.45, -0.55, -1.5), ease(e / 0.25)):Lerp(V(0.75, -0.35, -0.9), ease((e - 0.25) / 0.17)):Lerp(V(0.25, -0.35, -2), ease((e - 0.42) / 0.13))
@@ -235,6 +240,9 @@ end)
 local rattle = 0
 RunService.Heartbeat:Connect(function()
 	local char = plr.Character
+	-- with a gadget or breach charge in hand, F only sets that up: no prompts (nor while watching cameras), and not until F has been let go after
+	local prompts = not out and not _G.CamsOpen and not (char and char:FindFirstChild("Breach Charge") and not plr:GetAttribute("ChargePlanted")) and (PPS.Enabled or not Binds.down("Interact"))
+	if PPS.Enabled ~= prompts then PPS.Enabled = prompts end
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local slow
 	if root then

@@ -283,14 +283,17 @@ local function deploy()
 end
 local function cycle(list, now, by) return list[(table.find(list, now) - 1 + by) % #list + 1] end
 -- one card with arrows either side and a dash for every option
-local function card(y, h, title, item, name, list, turn)
+local turns = {} -- the same by keyboard: keys 1-4 step through the four cards (with Shift: backwards)
+local function card(n0, y, h, title, item, name, list, turn)
 	text(content, title, 18, 76, y, 420, 24, WHITE, FB)
 	local f = box(content, 76, y + 28, 428, h, DARK, 0.45); stroke(f, WHITE, 1, 0.75)
 	if item then picture(f, 84, 8, 260, h - 48, item) end
 	text(f, name, 20, 0, h - 40, 428, 24, item and WHITE or DIM, FB, MID)
 	local n = #list
 	for i = 1, n do box(f, 214 - n * 13 + (i - 1) * 26, h - 12, 22, 4, WHITE, list[i] == item and 0 or 0.65) end
-	if turn and n > 1 then
+	turns[n0] = turn and n > 1 and turn or nil
+	if turns[n0] then
+		text(content, "PRESS " .. n0, 14, 304, y, 200, 24, DIM, FB, RIGHT)
 		for _, d in ipairs({{12, "<", -1}, {372, ">", 1}}) do
 			local b = box(f, d[1], h / 2 - 34, 44, 68, DARK, 0.2, "TextButton"); local st = stroke(b, WHITE, 1, 0.45)
 			text(b, d[2], 26, 0, 0, 44, 66, WHITE, FB, MID)
@@ -318,12 +321,12 @@ function pages.LOADOUT()
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
 	go.MouseButton1Click:Connect(deploy)
 
-	card(92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end)
-	card(268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end)
+	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end)
+	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end)
 	local all = L.Gadgets[pick.Side]
 	for slot = 1, L.GadgetSlots do
 		local g = pick.Gadgets[slot]
-		card(424 + (slot - 1) * 160, 120, "GADGET " .. slot, g, g and L.GadgetInfo[g][1] or "EMPTY", all, g and function(by) setGadget(slot, by) end)
+		card(2 + slot, 424 + (slot - 1) * 160, 120, "GADGET " .. slot, g, g and L.GadgetInfo[g][1] or "EMPTY", all, g and function(by) setGadget(slot, by) end)
 	end
 
 	-- who, and how the guns behave
@@ -352,7 +355,8 @@ function pages.LOADOUT()
 	for slot, g in ipairs(pick.Gadgets) do
 		text(info, L.GadgetInfo[g][1], 28, 22, 12 + (slot - 1) * 94, 600, 36, WHITE, FN)
 		text(info, "KEY  " .. Binds.label(L.Keys(pick.Gadgets)[g]), 18, 600, 16 + (slot - 1) * 94, 198, 28, WHITE, FB, RIGHT)
-		 text(info, L.GadgetInfo[g][2], 18, 22, 48 + (slot - 1) * 94, 780, 26, DIM, FM)
+		local about = text(info, L.GadgetInfo[g][2], 18, 22, 48 + (slot - 1) * 94, 780, 44, DIM, FM)
+		about.TextWrapped = true; about.TextYAlignment = Enum.TextYAlignment.Top -- long ones take two lines
 	end
 end
 
@@ -388,8 +392,11 @@ if MS:GetAttribute("Mode") ~= "Match" then setOpen(true) else setOpen(false) end
 plr:GetAttributeChangedSignal("InMenu"):Connect(refresh)
 MS:GetAttributeChangedSignal("Mode"):Connect(refresh)
 
+plr.AttributeChanged:Connect(function(a) if open and a:sub(1, 5) == "Bind_" then show(page) end end) -- key labels
+local CARD_KEYS = {"One", "Two", "Three", "Four"}
 UIS.InputBegan:Connect(function(i, gp)
-	if gp then return end
+	local set = plr.PlayerGui:FindFirstChild("SettingsMenu")
+	if gp or set and set.Enabled then return end -- settings on top: its keys (rebinding) aren't ours
 	if Binds.is(i, "TestMenu") then
 		if open then remote:FireServer("Close")
 		elseif MS:GetAttribute("Mode") ~= "Match" and not _G.MechMenuOpen and not plr:GetAttribute("MatchBusy") then remote:FireServer("Open") end
@@ -398,7 +405,11 @@ UIS.InputBegan:Connect(function(i, gp)
 		if page == "SIDE" then
 			if k == Enum.KeyCode.One then choose("Attack") elseif k == Enum.KeyCode.Two then choose("Defense") end
 		elseif k == Enum.KeyCode.Return then if page == "OPERATORS" then show("LOADOUT") else deploy() end
-		elseif k == Enum.KeyCode.Backspace then show(page == "LOADOUT" and "OPERATORS" or "SIDE") end
+		elseif k == Enum.KeyCode.Backspace then show(page == "LOADOUT" and "OPERATORS" or "SIDE")
+		elseif page == "LOADOUT" then
+			local turn = turns[table.find(CARD_KEYS, k.Name) or 0]
+			if turn then turn(UIS:IsKeyDown(Enum.KeyCode.LeftShift) and -1 or 1); show("LOADOUT") end
+		end
 	end
 end)
 RunService.Heartbeat:Connect(function()

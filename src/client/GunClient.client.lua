@@ -270,7 +270,7 @@ local function restore()
 	if not t then return end
 	task.delay(0.25, function()  -- FPControls drops the hands after 0.25 s
 		local hum, char = myHum(), plr.Character
-		if stowing or not hum or hum.Health <= 0 or t.Parent ~= plr.Backpack or char:FindFirstChildOfClass("Tool") then return end
+		if stowing or _G.GadgetOut or not hum or hum.Health <= 0 or t.Parent ~= plr.Backpack or char:FindFirstChildOfClass("Tool") then return end
 		hum:EquipTool(t)
 	end)
 end
@@ -457,6 +457,7 @@ RunService:BindToRenderStep("GunSensitivity", Enum.RenderPriority.Camera.Value +
 	cam.CFrame = CFrame.new(c.Position) * CFrame.fromEulerAnglesYXZ(math.clamp(lastPitch + dp * sy, -1.39, 1.39), lastYaw + dy * sx, 0)
 end)
 RunService:BindToRenderStep("GunSensitivityEnd", Enum.RenderPriority.Last.Value, function()
+	if _G.CamsOpen then lastYaw = nil; return end
 	lastYaw, lastPitch = yawPitch(cam.CFrame)
 end)
 

@@ -177,9 +177,9 @@ end
 
 -- Windows take the same barricade as a doorway (Mark's picture, references/window-barricade-dec24-ref.png): it hangs
 -- on the wall over the opening, and its bottom buckle lines up with the sill, so the last quarter of it covers wall.
--- The sill is just under a crouched player's eyes (3.0 studs): crouched, you see out through the bottom slit.
+-- The sill is just under a crouched player's eyes (about 2.6 studs, measured in Studio): crouched, you see out through the bottom slit.
 -- Works on any window made of a Glass part with a Frame part and wall under and over it.
-local W_SILL, W_OPEN, W_JAMB = 2.75, 3.4, 0.35 -- sill height above the floor, opening width, side frame width
+local W_SILL, W_OPEN, W_JAMB = 2.4, 3.4, 0.35 -- sill height above the floor, opening width, side frame width
 local function fitWindows(map)
 	for _, g in ipairs(map:GetDescendants()) do
 		if g:IsA("BasePart") and g:GetAttribute("Glass") then
@@ -202,7 +202,7 @@ local function fitWindows(map)
 			local function post(k) return near(true, function(p, u) return p.Size.Y > 6 and math.abs(u - k * (wide / 2 + p.Size.X / 2)) < 0.1 end) end
 			local posts = {[-1] = post(-1), [1] = post(1)}
 			if under and over and posts[-1] and posts[1] and wide > W_OPEN + 0.1 then
-				local floorY, ceilY, top, headTop = edge(under, -1), edge(over, 1), edge(g, 1), edge(head, 1)
+				local floorY, ceilY, top, headTop = edge(under, -1), edge(over, 1), edge(g, 1), edge(head, 1) - 0.2 -- the barricade's top covers the frame
 				local function put(p, u, w, y0, y1)
 					p.Size = Vector3.new(w, y1 - y0, p.Size.Z)
 					p.CFrame = rot + Vector3.new(g.Position.X, (y0 + y1) / 2, g.Position.Z) + along * u

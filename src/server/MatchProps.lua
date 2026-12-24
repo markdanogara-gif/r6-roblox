@@ -1,7 +1,7 @@
 -- Models for bomb mode, built from parts: the two bombs and the attackers' defuser. Original designs.
 local M = {}
 
-local STEEL, DARK, AMBER = Color3.fromRGB(96, 100, 104), Color3.fromRGB(28, 30, 33), Color3.fromRGB(196, 146, 52)
+local STEEL, DARK = Color3.fromRGB(96, 100, 104), Color3.fromRGB(28, 30, 33)
 local function part(m, name, size, cf, color, mat, shape)
 	local p = Instance.new("Part")
 	p.Name = name; p.Anchored = true; p.Size = size; p.Color = color; p.Material = mat or Enum.Material.Metal
@@ -11,21 +11,33 @@ local function part(m, name, size, cf, color, mat, shape)
 	return p
 end
 
--- pos = floor point. Two pressure tanks strapped to a low frame, control box on the front (-Z of cf).
+-- cf = floor point, front towards -Z: a drum and three gas bottles in a yellow lifting cage, 3 x 3 studs and 4.5 tall, with
+-- a mast up to 7.8. These are the solid parts, in the sizes tools/blender/bomb.py has (metres there, 3.25 studs each).
+-- Players see the detailed mesh BombClient puts over them; without it, these show.
+M.BOMB_HALF = 1.5
 function M.bomb(cf, label)
 	local m = Instance.new("Model"); m.Name = "Bomb" .. label
-	local core = part(m, "Core", Vector3.new(2.6, 0.5, 1.6), cf * CFrame.new(0, 0.25, 0), DARK)
-	m.PrimaryPart = core
+	local YELLOW, OLIVE, BRASS = Color3.fromRGB(189, 120, 36), Color3.fromRGB(51, 52, 40), Color3.fromRGB(173, 150, 107)
+	local PAINT = Enum.Material.SmoothPlastic
 	local up = CFrame.Angles(0, 0, math.rad(90)) -- cylinders lie along X: stand them up
-	for _, x in ipairs({-0.62, 0.62}) do
-		part(m, "Tank", Vector3.new(2.5, 1.1, 1.1), cf * CFrame.new(x, 1.75, 0.1) * up, STEEL, nil, Enum.PartType.Cylinder)
-		part(m, "Cap", Vector3.new(0.3, 0.7, 0.7), cf * CFrame.new(x, 3.15, 0.1) * up, DARK, nil, Enum.PartType.Cylinder)
+	local core = part(m, "Core", Vector3.new(2.86, 2.02, 2.02), cf * CFrame.new(0, 1.755, 0) * up, OLIVE, PAINT, Enum.PartType.Cylinder)
+	m.PrimaryPart = core
+	for _, b in ipairs({{0.44, -0.2, 89, 37, 27}, {-0.41, -0.28, 55, 62, 36}, {0, 0.5, 69, 68, 66}}) do
+		part(m, "Bottle", Vector3.new(3.1, 0.81, 0.81), cf * CFrame.new(b[1], 4.72, b[2]) * up, Color3.fromRGB(b[3], b[4], b[5]), PAINT, Enum.PartType.Cylinder)
 	end
-	for _, y in ipairs({1.0, 2.5}) do part(m, "Strap", Vector3.new(2.5, 0.16, 1.24), cf * CFrame.new(0, y, 0.1), AMBER, Enum.Material.SmoothPlastic) end
-	part(m, "Box", Vector3.new(1.1, 1, 0.4), cf * CFrame.new(0, 1.75, -0.6), DARK, Enum.Material.SmoothPlastic)
-	local screen = part(m, "Screen", Vector3.new(0.8, 0.4, 0.05), cf * CFrame.new(0, 1.95, -0.82), Color3.fromRGB(150, 40, 32), Enum.Material.Neon)
-	screen.CanCollide = false
-	for i = -1, 1 do part(m, "Key", Vector3.new(0.16, 0.12, 0.05), cf * CFrame.new(i * 0.26, 1.5, -0.82), STEEL).CanCollide = false end
+	part(m, "Mast", Vector3.new(4.63, 0.11, 0.11), cf * CFrame.new(0, 5.48, 0.05) * up, BRASS, nil, Enum.PartType.Cylinder).CanCollide = false
+	for _, x in ipairs({-1.38, 1.38}) do
+		for _, z in ipairs({-1.38, 1.38}) do part(m, "Post", Vector3.new(0.23, 4.45, 0.23), cf * CFrame.new(x, 2.225, z), YELLOW, PAINT) end
+		for _, y in ipairs({0.114, 1.72, 4.34}) do
+			part(m, "Rail", Vector3.new(0.23, 0.22, 2.54), cf * CFrame.new(x, y, 0), YELLOW, PAINT)
+			part(m, "Rail", Vector3.new(2.54, 0.22, 0.23), cf * CFrame.new(0, y, x), YELLOW, PAINT)
+		end
+	end
+	-- nobody climbs in between the bars; bullets and gadgets still go through the gaps
+	local block = part(m, "Block", Vector3.new(3, 4.45, 3), cf * CFrame.new(0, 2.225, 0), OLIVE)
+	block.Transparency = 1; block.CanQuery = false; block.CastShadow = false
+	m:SetAttribute("Base", cf)
+	game:GetService("CollectionService"):AddTag(m, "BombChassis")
 	return m, core
 end
 

@@ -34,6 +34,9 @@
         "Arms": { "$path": "src/shared/Guns/Arms.lua" },
         "ArmMeshes": { "$path": "src/shared/Guns/ArmMeshes.lua" },
         "RecruitMesh": { "$path": "src/shared/Guns/RecruitMesh.lua" },
+        "BombMeshA": { "$path": "src/shared/Guns/BombMeshA.lua" },
+        "BombMeshB": { "$path": "src/shared/Guns/BombMeshB.lua" },
+        "BombMeshC": { "$path": "src/shared/Guns/BombMeshC.lua" },
         "Melee": { "$path": "src/shared/Guns/Melee.lua" },
         "Gadgets": { "$path": "src/shared/Guns/Gadgets.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
@@ -58,6 +61,7 @@
         "CameraClient": { "$path": "src/client/CameraClient.client.lua" },
         "RappelClient": { "$path": "src/client/RappelClient.client.lua" },
         "TestMenu": { "$path": "src/client/TestMenu.client.lua" },
+        "BombClient": { "$path": "src/client/BombClient.client.lua" },
         "TestGroundClient": { "$path": "src/client/TestGroundClient.client.lua" },
         "SfxClient": { "$path": "src/client/SfxClient.client.lua" }
       }

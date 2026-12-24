@@ -1,0 +1,402 @@
+-- The selection menu, the first thing you see when a playtest starts: SIDE > OPERATORS > LOADOUT, then DEPLOY into
+-- the testing ground. Laid out like references/operator-select-dec24-ref.png and loadout-dec24-ref.png, own art.
+-- What can be picked: ReplicatedStorage.Loadouts. The server side is TestGround (player attribute InMenu = open).
+-- The Menu key (L) brings it back up in the testing ground; there DEPLOY reads RESPAWN.
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local RS = game:GetService("ReplicatedStorage")
+local plr = Players.LocalPlayer
+local cam = workspace.CurrentCamera
+
+local WHITE, DIM = Color3.fromRGB(245, 245, 242), Color3.fromRGB(150, 160, 172)
+local ORANGE, DARK = Color3.fromRGB(238, 84, 44), Color3.fromRGB(16, 19, 24)
+local FAM, OSW = "rbxasset://fonts/families/BuilderSans.json", "rbxasset://fonts/families/Oswald.json"
+local FB, FM = Font.new(FAM, Enum.FontWeight.Bold), Font.new(FAM, Enum.FontWeight.Medium)
+local FN = Font.new(OSW, Enum.FontWeight.SemiBold)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "TestMenu"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 45
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+local back = Instance.new("Frame"); back.Size = UDim2.fromScale(1, 1); back.BackgroundColor3 = WHITE; back.BorderSizePixel = 0
+back.Active = true; back.Parent = gui
+do
+	local g = Instance.new("UIGradient"); g.Rotation = 65
+	g.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(38, 49, 63)), ColorSequenceKeypoint.new(0.55, Color3.fromRGB(58, 72, 90)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 30, 39))})
+	g.Parent = back
+end
+local function setMenuFlag(on) _G.TestMenuOpen = on; _G.MechMenuOpen = on end -- frees the cursor, blocks the game keys
+setMenuFlag(true) -- up before anything else has loaded, so it is the first screen
+gui.Parent = plr:WaitForChild("PlayerGui")
+
+local L = require(RS:WaitForChild("Loadouts"))
+local Guns = RS:WaitForChild("Guns")
+local C = require(Guns:WaitForChild("Config"))
+local M = require(Guns:WaitForChild("Models"))
+local Grenade = require(Guns:WaitForChild("Grenade"))
+local BC = require(Guns:WaitForChild("BreachCharge"))
+local Arms = require(Guns:WaitForChild("Arms"))
+local Binds = require(RS:WaitForChild("Binds"))
+local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
+local remote = RS:WaitForChild("MechRemotes"):WaitForChild("TestMenu")
+
+local pick = {Side = nil, Operator = "Recruit", Primary = L.Primary[1], Secondary = L.Secondary[1], Gadgets = {}}
+local page = "SIDE"
+local open = false
+
+-- ===== drawing helpers (1080p design pixels, scaled to the screen height) =====
+local root = Instance.new("Frame"); root.BackgroundTransparency = 1; root.AnchorPoint = Vector2.new(0.5, 0.5)
+root.Position = UDim2.fromScale(0.5, 0.5); root.Parent = back
+local scale = Instance.new("UIScale"); scale.Parent = root
+local function resize()
+	local v = cam.ViewportSize
+	scale.Scale = math.min(math.max(v.Y, 1) / 1080, math.max(v.X, 1) / 1680) -- narrow windows shrink it so nothing is cut off
+	root.Size = UDim2.fromOffset(v.X / scale.Scale, v.Y / scale.Scale)
+end
+resize(); cam:GetPropertyChangedSignal("ViewportSize"):Connect(resize)
+local LEFT, RIGHT, MID = Enum.TextXAlignment.Left, Enum.TextXAlignment.Right, Enum.TextXAlignment.Center
+local function box(parent, x, y, w, h, color, tr, class)
+	local f = Instance.new(class or "Frame")
+	f.BorderSizePixel = 0; f.Position = UDim2.fromOffset(x, y); f.Size = UDim2.fromOffset(w, h)
+	f.BackgroundColor3 = color or WHITE; f.BackgroundTransparency = tr or 0
+	if class == "TextButton" then f.Text = ""; f.AutoButtonColor = false end
+	f.Parent = parent
+	return f
+end
+local function text(parent, str, size, x, y, w, h, color, font, align)
+	local t = box(parent, x, y, w, h, WHITE, 1, "TextLabel")
+	t.Text = str; t.TextSize = size; t.TextColor3 = color or WHITE; t.FontFace = font or FB
+	t.TextXAlignment = align or LEFT; t.TextYAlignment = Enum.TextYAlignment.Center
+	return t
+end
+local function stroke(f, color, th, tr)
+	local s = Instance.new("UIStroke"); s.Color = color; s.Thickness = th or 1; s.Transparency = tr or 0
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = f; return s
+end
+local function round(f, r) local c = Instance.new("UICorner"); c.CornerRadius = r and UDim.new(0, r) or UDim.new(1, 0); c.Parent = f; return f end
+local function gradient(f, a, b, rot) local g = Instance.new("UIGradient"); g.Color = ColorSequence.new(a, b); g.Rotation = rot or 0; g.Parent = f; return g end
+
+local function recruitEmblem(parent, x, y, size, side)
+	local f = box(parent, x, y, size, size, L.SideColor[side])
+	gradient(f, Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 150), 90)
+	local k = size / 40
+	L.RecruitEmblem(function(rx, ry, w, h, col, r) round(box(f, rx * k, ry * k, w * k, h * k, col), r * k) end, WHITE, DARK)
+	return f
+end
+local function dots(parent, x, y, n, of, d)
+	for i = 1, of do round(box(parent, x + (i - 1) * (d + 8), y, d, d, WHITE, i <= n and 0 or 0.72)) end
+end
+
+-- ===== 3D pictures of guns and gadgets =====
+local function picture(parent, x, y, w, h, what)
+	local v = box(parent, x, y, w, h, WHITE, 1, "ViewportFrame")
+	v.Ambient = Color3.fromRGB(225, 230, 240); v.LightColor = Color3.fromRGB(255, 250, 240); v.LightDirection = Vector3.new(-1, -1.4, -0.8)
+	local model
+	if C.Guns[what] then
+		local list; model, list = M.Build(what, true)
+		for _, e in ipairs(list) do e[1].CFrame = e[2] end
+	elseif what == "Breach" then
+		local list; model, list = BC.Build(true)
+		BC.Pose(list, CFrame.identity, 0)
+	else
+		local list; model, list = Grenade.Build(true, what)
+		Grenade.Place(list, CFrame.identity)
+	end
+	for _, p in ipairs(model:GetDescendants()) do -- near-black parts vanish on the dark cards: lift them to grey
+		if p:IsA("BasePart") then
+			local h, sat, val = p.Color:ToHSV()
+			if val < 0.45 then p.Color = Color3.fromHSV(h, sat * 0.6, 0.34 + val * 0.4) end
+		end
+	end
+	model.Parent = v
+	local cf, size = model:GetBoundingBox()
+	local c = Instance.new("Camera"); c.FieldOfView = 20; c.Parent = v; v.CurrentCamera = c
+	local gun = C.Guns[what] ~= nil
+	-- guns side on, muzzle left; gadgets three-quarter
+	local dir = gun and Vector3.new(-1, 0.12, 0.12).Unit or Vector3.new(-0.7, 0.35, what == "Breach" and 1 or -1).Unit
+	local wide = gun and size.Z or math.max(size.X, size.Z) * 1.1
+	local need = math.max(size.Y, wide * h / w) * 1.12
+	c.CFrame = CFrame.lookAt(cf.Position + dir * (need / 2 / math.tan(math.rad(10)) + size.Magnitude / 2), cf.Position)
+	return v
+end
+
+-- ===== the figure on the right =====
+local figure = Instance.new("ViewportFrame"); figure.BackgroundTransparency = 1; figure.AnchorPoint = Vector2.new(1, 1)
+figure.Position = UDim2.new(1, 0, 1, 0); figure.Size = UDim2.fromOffset(620, 1010); figure.Parent = root
+figure.Ambient = Color3.fromRGB(120, 128, 142); figure.LightColor = Color3.fromRGB(255, 244, 230); figure.LightDirection = Vector3.new(-0.6, -1, 1)
+local fcam = Instance.new("Camera"); fcam.FieldOfView = 24; fcam.Parent = figure; figure.CurrentCamera = fcam
+fcam.CFrame = CFrame.lookAt(Vector3.new(-3.4, 4.7, -11), Vector3.new(0.1, 3.75, 0))
+local patches
+local LOOK = {Cloth = {58, 64, 72}, Vest = {36, 39, 44}, Boots = {28, 27, 26}, Head = {24, 25, 28}, Helmet = {46, 51, 57}, Goggles = {176, 104, 44}, Gloves = {168, 130, 82}, Patches = {232, 92, 44}}
+task.spawn(function()
+	local ok, err = pcall(function()
+		local data = require(Guns:WaitForChild("RecruitMesh"))
+		for name, d in pairs(data) do
+			local p = Arms.BuildMesh(d)
+			p.Name = name; p.Anchored = true; p.Color = Color3.fromRGB(unpack(LOOK[name]))
+			p.Material = name == "Goggles" and Enum.Material.Glass or name == "Cloth" and Enum.Material.Fabric or Enum.Material.SmoothPlastic
+			p.CFrame = CFrame.new(d.c); p.Parent = figure
+			if name == "Patches" then patches = p; p.Color = L.SideColor[pick.Side or "Attack"] end
+		end
+	end)
+	if not ok then warn("TestMenu: no operator figure: " .. tostring(err)) end
+end)
+
+-- ===== top bar =====
+local bar = box(root, 0, 0, 0, 62, Color3.new(0, 0, 0), 0.45); bar.Size = UDim2.new(1, 0, 0, 62)
+local topMid = box(bar, 0, 0, 200, 62, WHITE, 1); topMid.AnchorPoint = Vector2.new(0.5, 0); topMid.Position = UDim2.fromScale(0.5, 0)
+local topEmblem = box(topMid, 26, 0, 46, 62, WHITE, 1)
+local timer = text(topMid, "60:00", 36, 82, 0, 140, 62, WHITE, FN)
+local topRight = box(bar, 0, 0, 320, 62, WHITE, 1); topRight.AnchorPoint = Vector2.new(1, 0); topRight.Position = UDim2.new(1, -56, 0, 0)
+text(topRight, "TESTING GROUND", 16, 0, 8, 246, 22, DIM, FM, RIGHT); text(topRight, "CLEAR THE HOUSE", 20, 0, 28, 246, 24, WHITE, FB, RIGHT)
+local gear = box(topRight, 264, 6, 50, 50, DARK, 0.4, "TextButton"); stroke(gear, WHITE, 1, 0.6)
+do
+	for i = 0, 3 do local t = box(gear, 22, 11, 6, 28, WHITE); t.Rotation = i * 45 end
+	round(box(gear, 14, 14, 22, 22, WHITE)); round(box(gear, 20, 20, 10, 10, DARK))
+end
+gear.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
+
+-- ===== tabs =====
+local TABS = {"SIDE", "OPERATORS", "LOADOUT"}
+local tabBar = box(root, 100, 132, 560, 60, WHITE, 1)
+local content = box(root, 0, 200, 0, 0, WHITE, 1); content.Size = UDim2.new(1, 0, 1, -200)
+local show
+local function drawTabs()
+	for _, c in ipairs(tabBar:GetChildren()) do c:Destroy() end
+	local at = table.find(TABS, page)
+	for i, name in ipairs(TABS) do
+		local x = (i - 1) * 180
+		local on = i == at
+		local b = box(tabBar, x, 0, 180, 36, WHITE, 1, "TextButton")
+		text(b, name, on and 28 or 22, 0, 0, 180, 36, WHITE, FN, MID)
+		b.MouseButton1Click:Connect(function() if i == 1 or pick.Side then show(name) end end)
+		if i < #TABS then box(tabBar, x + 98, 46, 164, 2, WHITE, i < at and 0 or 0.6) end
+	end
+	box(tabBar, (at - 1) * 180, 44, 180, 5, ORANGE)
+	for i = 1, #TABS do
+		local d = round(box(tabBar, (i - 1) * 180 + 82, 39, 16, 16, i == at and ORANGE or Color3.fromRGB(46, 57, 71)))
+		stroke(d, WHITE, 2, i == at and 0 or 0.35)
+	end
+end
+
+-- ===== SIDE =====
+local function sideIcon(parent, side, x, y)
+	local c = box(parent, x, y, 120, 120, WHITE, 1)
+	if side == "Defense" then
+		round(box(c, 18, 6, 84, 62, WHITE), 6); local d = round(box(c, 30, 30, 60, 60, WHITE), 6); d.Rotation = 45
+		box(c, 18, 40, 84, 22, WHITE); round(box(c, 55, 20, 10, 66, DARK), 2); round(box(c, 34, 40, 52, 10, DARK), 2)
+	else
+		for _, s in ipairs({1, -1}) do
+			local holder = box(c, 54, 0, 12, 120, WHITE, 1); holder.Rotation = 45 * s
+			round(box(holder, 0, 0, 12, 82, WHITE), 5); round(box(holder, -14, 82, 40, 9, WHITE), 3); round(box(holder, 1, 92, 10, 26, WHITE), 3)
+		end
+	end
+end
+local pages = {}
+local function choose(side)
+	if pick.Side ~= side then pick.Gadgets = L.Check({Side = side}).Gadgets end
+	pick.Side = side
+	if patches then patches.Color = L.SideColor[side] end
+	show("OPERATORS")
+end
+function pages.SIDE()
+	text(content, "CHOOSE YOUR SIDE", 44, 100, 34, 700, 50, WHITE, FN)
+	for i, side in ipairs(L.Sides) do
+		local col = L.SideColor[side]
+		local card = box(content, 100 + (i - 1) * 520, 116, 490, 560, DARK, 0.35, "TextButton")
+		local edge = stroke(card, WHITE, 1, 0.7)
+		local glow = box(card, 0, 0, 490, 560, col, 0)
+		local g = gradient(glow, Color3.new(1, 1, 1), Color3.new(1, 1, 1), 90)
+		g.Transparency = NumberSequence.new(1, 0.35)
+		local lift = box(card, 0, 0, 490, 560, WHITE, 1)
+		sideIcon(lift, side, 185, 120)
+		text(lift, L.SideName[side], 54, 0, 300, 490, 60, WHITE, FN, MID)
+		text(lift, L.SideText[side], 20, 20, 366, 450, 30, WHITE, FM, MID)
+		local bottom = box(card, 0, 552, 490, 8, col)
+		local key = text(lift, "PRESS " .. i, 18, 0, 476, 490, 24, WHITE, FB, MID); key.TextTransparency = 0.35
+		card.MouseEnter:Connect(function() edge.Transparency = 0; edge.Thickness = 2; bottom.BackgroundColor3 = WHITE; g.Transparency = NumberSequence.new(0.8, 0) end)
+		card.MouseLeave:Connect(function() edge.Transparency = 0.7; edge.Thickness = 1; bottom.BackgroundColor3 = col; g.Transparency = NumberSequence.new(1, 0.35) end)
+		card.MouseButton1Click:Connect(function() choose(side) end)
+	end
+end
+
+-- ===== OPERATORS =====
+local function panel(x, y, w, h, tr) return box(content, x, y, w, h, DARK, tr or 0.55) end
+function pages.OPERATORS()
+	local ops = L.Operators[pick.Side]
+	for i = 0, 48 do -- 7 x 7 like the reference; free slots wait for more operators
+		local x, y = 102 + (i % 7) * 100, 18 + (i // 7) * 92
+		local op = ops[i + 1]
+		if op then
+			local on = pick.Operator == op.Id
+			local b = box(content, x - (on and 16 or 0), y - (on and 14 or 0), on and 104 or 72, on and 126 or 72, Color3.fromRGB(80, 34, 34), on and 0 or 1, "TextButton")
+			b.ZIndex = 3
+			if on then
+				gradient(b, Color3.fromRGB(150, 150, 170), Color3.fromRGB(255, 255, 255), 90); box(b, 0, 121, 104, 5, ORANGE)
+				text(b, op.Name, 17, 0, 96, 104, 24, WHITE, FB, MID)
+			end
+			recruitEmblem(b, on and 11 or 0, on and 10 or 0, on and 82 or 72, pick.Side)
+			b.MouseButton1Click:Connect(function() pick.Operator = op.Id; show("LOADOUT") end)
+		else
+			local e = box(content, x, y, 72, 72, DARK, 0.62)
+			round(box(e, 29, 18, 14, 14, WHITE, 0.86)); round(box(e, 23, 35, 26, 20, WHITE, 0.86), 6)
+		end
+	end
+	local op = ops[1]; for _, o in ipairs(ops) do if o.Id == pick.Operator then op = o end end
+	local px = 830
+	recruitEmblem(content, px, 6, 122, pick.Side)
+	text(content, op.Name, 60, px + 146, 8, 500, 64, WHITE, FN); text(content, op.Unit, 20, px + 148, 74, 400, 26, DIM, FB)
+	text(content, "SPECIALTIES", 20, px, 152, 240, 24, WHITE, FB)
+	local s = text(content, op.Specialties, 18, px, 178, 240, 46, DIM, FM); s.TextYAlignment = Enum.TextYAlignment.Top
+	for i, d in ipairs({{"DIFFICULTY", op.Difficulty}, {"SPEED", op.Speed}, {"HEALTH", op.Health}}) do
+		text(content, d[1], 20, px + 290 + (i - 1) * 144, 152, 140, 24, WHITE, FB); dots(content, px + 290 + (i - 1) * 144, 186, d[2], 3, 14)
+	end
+	text(content, "WEAPONS", 30, px, 250, 400, 36, WHITE, FN)
+	local all = {}
+	for _, id in ipairs(L.Primary) do table.insert(all, id) end
+	for _, id in ipairs(L.Secondary) do table.insert(all, id) end
+	for i, id in ipairs(all) do
+		local x, y = px + ((i - 1) % 2) * 300, 294 + ((i - 1) // 2) * 134
+		text(content, string.upper(C.Guns[id].Class), 18, x, y, 280, 22, WHITE, FB); text(content, C.Guns[id].Name, 18, x, y + 22, 280, 22, DIM, FM)
+		picture(content, x, y + 46, 220, 74, id)
+	end
+	local gy = 294 + math.ceil(#all / 2) * 134 + 10
+	text(content, "GADGETS", 30, px, gy, 400, 36, WHITE, FN)
+	local gs = L.Gadgets[pick.Side]
+	if #gs == 0 then text(content, "None yet", 18, px, gy + 40, 400, 26, DIM, FM) end
+	for i, g in ipairs(gs) do
+		local x = px + (i - 1) * 200
+		text(content, L.GadgetInfo[g][1], 18, x, gy + 40, 190, 22, DIM, FB); picture(content, x, gy + 66, 110, 84, g)
+	end
+end
+
+-- ===== LOADOUT =====
+local function deploy()
+	remote:FireServer("Deploy", pick)
+end
+local function cycle(list, now, by) return list[(table.find(list, now) - 1 + by) % #list + 1] end
+-- one card with arrows either side and a dash for every option
+local function card(y, h, title, item, name, list, turn)
+	text(content, title, 18, 76, y, 420, 24, WHITE, FB)
+	local f = box(content, 76, y + 28, 428, h, DARK, 0.45); stroke(f, WHITE, 1, 0.75)
+	if item then picture(f, 84, 8, 260, h - 48, item) end
+	text(f, name, 20, 0, h - 40, 428, 24, item and WHITE or DIM, FB, MID)
+	local n = #list
+	for i = 1, n do box(f, 214 - n * 13 + (i - 1) * 26, h - 12, 22, 4, WHITE, list[i] == item and 0 or 0.65) end
+	if turn and n > 1 then
+		for _, d in ipairs({{12, "<", -1}, {372, ">", 1}}) do
+			local b = box(f, d[1], h / 2 - 34, 44, 68, DARK, 0.2, "TextButton"); local st = stroke(b, WHITE, 1, 0.45)
+			text(b, d[2], 26, 0, 0, 44, 66, WHITE, FB, MID)
+			b.MouseEnter:Connect(function() st.Transparency = 0; b.BackgroundColor3 = ORANGE end)
+			b.MouseLeave:Connect(function() st.Transparency = 0.45; b.BackgroundColor3 = DARK end)
+			b.MouseButton1Click:Connect(function() turn(d[3]); show("LOADOUT") end)
+		end
+	end
+end
+local function setGadget(slot, by)
+	local all = L.Gadgets[pick.Side]
+	local g = pick.Gadgets[slot]
+	for _ = 1, #all do -- skip the one in the other slot
+		g = cycle(all, g, by)
+		if g ~= pick.Gadgets[3 - slot] then break end
+	end
+	pick.Gadgets[slot] = g
+end
+function pages.LOADOUT()
+	local was = plr:GetAttribute("TestSide") ~= nil
+	local go = box(content, 68, 4, 444, 72, ORANGE, 0, "TextButton")
+	gradient(go, Color3.fromRGB(170, 170, 170), Color3.new(1, 1, 1), 90); box(go, 0, 66, 444, 6, Color3.fromRGB(255, 120, 74)).ZIndex = 2
+	text(go, was and "RESPAWN" or "DEPLOY", 36, 0, 0, 444, 66, WHITE, FN, MID)
+	local st = stroke(go, WHITE, 2, 1)
+	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
+	go.MouseButton1Click:Connect(deploy)
+
+	card(92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end)
+	card(268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end)
+	local all = L.Gadgets[pick.Side]
+	for slot = 1, L.GadgetSlots do
+		local g = pick.Gadgets[slot]
+		card(424 + (slot - 1) * 160, 120, "GADGET " .. slot, g, g and L.GadgetInfo[g][1] or "EMPTY", all, g and function(by) setGadget(slot, by) end)
+	end
+
+	-- who, and how the guns behave
+	local head = panel(664, 4, 820, 74)
+	recruitEmblem(head, 12, 7, 60, pick.Side); text(head, "RECRUIT", 30, 88, 6, 400, 36, WHITE, FN); text(head, L.SideName[pick.Side], 18, 88, 42, 400, 22, DIM, FM)
+	local stats = panel(664, 128, 820, 302)
+	for i, id in ipairs({pick.Primary, pick.Secondary}) do
+		local g, info, y = C.Guns[id], L.GunInfo[id], 12 + (i - 1) * 148
+		local function meter(label, value, k, yy)
+			text(stats, label, 18, 22, yy, 210, 22, DIM, FB); text(stats, value, 22, 22, yy + 22, 210, 26, WHITE, FN)
+			box(stats, 22, yy + 50, 214, 5, WHITE, 0.75); box(stats, 22, yy + 50, 214 * math.clamp(k, 0, 1), 5, WHITE)
+		end
+		meter("DAMAGE", tostring(g.Damage), g.Damage / 100, y)
+		meter("FIRE RATE", table.find(g.Modes, "Auto") and math.floor(60 / g.Rate / 10 + 0.5) * 10 .. " RPM" or "SINGLE SHOT", 60 / g.Rate / 1200, y + 68)
+		text(stats, "DESTRUCTION", 18, 268, y, 220, 22, DIM, FB)
+		local ic = box(stats, 268, y + 26, 30, 30, WHITE)
+		for n, p in ipairs({{5, 5, 8}, {17, 9, 7}, {8, 18, 7}, {20, 20, 5}}) do if n <= (info.Destruction == "Low" and 2 or 4) then round(box(ic, p[1], p[2], p[3], p[3], DARK)) end end
+		text(stats, info.Destruction, 22, 310, y + 26, 180, 30, WHITE, FB)
+		text(stats, "CONTROL DIFFICULTY", 18, 268, y + 68, 240, 22, DIM, FB); dots(stats, 268, y + 98, info.Control, 5, 14)
+		for n, a in ipairs(info.Attachments) do
+			round(box(stats, 540, y + 6 + (n - 1) * 32, 12, 12, WHITE, 0.1)); text(stats, a, 18, 564, y + (n - 1) * 32, 250, 24, WHITE, FB)
+		end
+		if i == 1 then box(stats, 22, 148, 776, 1, WHITE, 0.85) end
+	end
+	local info = panel(664, 446, 820, #all == 0 and 100 or 206)
+	if #all == 0 then text(info, "GADGETS", 30, 22, 10, 500, 40, WHITE, FN); text(info, "Defender gadgets aren't in the game yet.", 19, 22, 52, 770, 28, DIM, FM) end
+	for slot, g in ipairs(pick.Gadgets) do
+		text(info, L.GadgetInfo[g][1], 28, 22, 12 + (slot - 1) * 94, 600, 36, WHITE, FN); text(info, L.GadgetInfo[g][2], 18, 22, 48 + (slot - 1) * 94, 780, 26, DIM, FM)
+	end
+end
+
+function show(name)
+	page = name
+	content:ClearAllChildren()
+	for _, c in ipairs(topEmblem:GetChildren()) do c:Destroy() end
+	topMid.Visible = pick.Side ~= nil
+	if pick.Side then recruitEmblem(topEmblem, 0, 0, 46, pick.Side); box(topEmblem, 0, 46, 46, 16, Color3.fromRGB(170, 30, 32)) end
+	drawTabs()
+	pages[name]()
+	-- the way back out, once you've been in
+	if plr:GetAttribute("TestSide") then
+		local b = box(content, 0, 0, 300, 30, WHITE, 1, "TextButton"); b.AnchorPoint = Vector2.new(0, 1); b.Position = UDim2.new(0, 100, 1, -34)
+		text(b, "[" .. Binds.label("TestMenu") .. "]  BACK TO THE TESTING GROUND", 17, 0, 0, 420, 30, WHITE, FB)
+		b.MouseButton1Click:Connect(function() remote:FireServer("Close") end)
+	end
+	figure.Position = UDim2.new(1, name == "SIDE" and 0 or 70, 1, 0)
+	figure.ImageTransparency = name == "OPERATORS" and 0.45 or 0
+end
+
+-- ===== open / close =====
+local function setOpen(on)
+	open = on; gui.Enabled = on
+	setMenuFlag(on)
+	if on then show(plr:GetAttribute("TestSide") and "LOADOUT" or "SIDE") else content:ClearAllChildren() end
+end
+local function refresh()
+	local want = MS:GetAttribute("Mode") ~= "Match" and plr:GetAttribute("InMenu") == true
+	if want ~= open then setOpen(want) end
+end
+if MS:GetAttribute("Mode") ~= "Match" then setOpen(true) else setOpen(false) end
+plr:GetAttributeChangedSignal("InMenu"):Connect(refresh)
+MS:GetAttributeChangedSignal("Mode"):Connect(refresh)
+
+UIS.InputBegan:Connect(function(i, gp)
+	if gp then return end
+	if Binds.is(i, "TestMenu") then
+		if open then remote:FireServer("Close")
+		elseif MS:GetAttribute("Mode") ~= "Match" and not _G.MechMenuOpen and not plr:GetAttribute("MatchBusy") then remote:FireServer("Open") end
+	elseif open and _G.MechMenuOpen then
+		local k = i.KeyCode
+		if page == "SIDE" then
+			if k == Enum.KeyCode.One then choose("Attack") elseif k == Enum.KeyCode.Two then choose("Defense") end
+		elseif k == Enum.KeyCode.Return then if page == "OPERATORS" then show("LOADOUT") else deploy() end
+		elseif k == Enum.KeyCode.Backspace then show(page == "LOADOUT" and "OPERATORS" or "SIDE") end
+	end
+end)
+RunService.Heartbeat:Connect(function()
+	if not open then return end
+	local ends = MS:GetAttribute("HouseEnds")
+	local t = ends and math.max(0, math.ceil(ends - workspace:GetServerTimeNow())) or 3600
+	timer.Text = string.format("%d:%02d", t // 60, t % 60)
+end)

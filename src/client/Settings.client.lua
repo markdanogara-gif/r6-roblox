@@ -191,8 +191,9 @@ reset.Position = UDim2.new(0, 20, 1, -44)
 reset.MouseButton1Click:Connect(function() for _, s in ipairs(sliders) do s.set(s.def) end end)
 label(Binds.label("Settings") .. " to close", 400, H - 40, 140, 13, DIM, Enum.TextXAlignment.Right)
 
-local function setOpen(open) gui.Enabled = open; _G.MechMenuOpen = open; if not open then capturing = nil; refreshBinds() end end
+local function setOpen(open) gui.Enabled = open; _G.MechMenuOpen = open or _G.TestMenuOpen == true; if not open then capturing = nil; refreshBinds() end end
 close.MouseButton1Click:Connect(function() setOpen(false) end)
+_G.OpenSettings = function() setOpen(true) end -- the gear on the selection menu
 UIS.InputBegan:Connect(function(i, gp)
 	if capturing then
 		local name

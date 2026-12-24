@@ -8,6 +8,8 @@ local SoundService = game:GetService("SoundService")
 local Debris = game:GetService("Debris")
 local C = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local M = require(RS.Guns:WaitForChild("Models"))
+local Arms = require(RS.Guns:WaitForChild("Arms"))
+local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Binds = require(RS:WaitForChild("Binds"))
 local R = RS.Guns:WaitForChild("Remotes")
 local mech = RS:WaitForChild("MechRemotes")
@@ -16,12 +18,12 @@ local cam = workspace.CurrentCamera
 
 -- ===== state =====
 local ammo = {}  -- ammo[id] = {mag, reserve}
-for _, id in ipairs(C.Order) do
+for id in pairs(C.Guns) do
 	local g = C.Guns[id]; ammo[id] = {g.Mag + (g.Chamber and 1 or 0), g.Reserve}
 end
 local modeIdx = {}
 local cur, curTool, g, spec           -- equipped gun id, tool, config, model spec
-local vm, vmParts, arms                -- viewmodel
+local vm, vmParts, arms, magAt         -- viewmodel, its arms, where its magazine sits
 local equipT, reloading, reloadT0, reloadDur, reloadEmpty = 0, false, 0, 0, false
 local trigger, aiming, adsK = false, false, 0
 local nextShot, lastShot, shotIdx = 0, 0, 0
@@ -119,22 +121,13 @@ mech.Hit.OnClientEvent:Connect(function(head)
 end)
 
 -- ===== viewmodel =====
-local SLEEVE, GLOVE = Color3.fromRGB(52, 58, 64), Color3.fromRGB(28, 30, 32)
-local function armPart(size, color, mat)
-	local p = Instance.new("Part"); p.Size = size; p.Color = color; p.Material = mat
-	p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-	return p
-end
 local function buildViewmodel(id)
 	if vm then vm:Destroy() end
 	vm, vmParts = M.Build(id, true)
 	vm.Name = "GunViewmodel"
-	arms = {}
-	for _, side in ipairs({"L", "R"}) do
-		local s = armPart(Vector3.new(.26, .26, 1), SLEEVE, Enum.Material.Fabric); s.Parent = vm
-		local h = armPart(Vector3.new(.24, .2, .34), GLOVE, Enum.Material.Fabric); h.Parent = vm
-		arms[side] = {s, h}
-	end
+	arms = Arms.New(vm)
+	magAt = CFrame.new(0, -0.4, -0.55)
+	for _, e in ipairs(vmParts) do if e[1].Name == spec.Mag then magAt = CFrame.new(e[2].Position) end end
 	vm.Parent = cam
 end
 
@@ -190,6 +183,9 @@ local function vmRoot()
 	a = 1 - 0.85 * adsK -- mouse sway below keeps its old strength
 	off = off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a)
 	off = off * CFrame.new(0, 0, kick * g.KickBack) * CFrame.Angles(math.rad(kick * g.KickRot * (1 - 0.6 * adsK)), 0, 0)
+	-- melee: swung about where the hand is
+	local swing = Melee.Gun()
+	off = CFrame.new(swing.Position) * CFrame.new(off.Position) * swing.Rotation * off.Rotation
 	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * off
 end
 
@@ -204,25 +200,20 @@ local function poseViewmodel(root)
 		elseif p.Name == spec.Mag then p.Transparency = 0 end
 		p.CFrame = root * o
 	end
-	-- arms: gloves on the grips, sleeves back to the shoulders
-	local rHand = root * CFrame.new(0, -0.05, 0.06)
-	local lHand = root * CFrame.new(spec.LeftHand)
+	-- arms: right hand on the grip, left on the handguard (or on the magazine while reloading)
+	local view = cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0)
+	Arms.Pose(arms, 1, "Grip", root * spec.RightHand, Arms.Shoulder(view, 1))
+	if Melee.Knife() then Arms.Hide(arms, -1); return end -- that arm is stabbing (MeleeClient)
+	local pose, lHand = spec.LeftPose, root * spec.LeftHand
 	if reloading then
 		local k = (os.clock() - reloadT0) / reloadDur
-		local out = ease((k - 0.2) / 0.2) * (1 - ease((k - 0.55) / 0.15))
-		local magCf = root * CFrame.new(0, -0.4, -0.55)
-		lHand = lHand:Lerp(magCf * CFrame.new(0, -0.9 * out, 0), ease(k / 0.2) * (1 - ease((k - 0.7) / 0.15)))
+		local out = ease((k - 0.15) / 0.15) * (1 - ease((k - 0.5) / 0.15)) -- same as the magazine
+		local onMag = root * CFrame.new(0, -1.2 * out, 0.2 * out) * magAt * CFrame.new(0, -0.04, -0.08)
+		local reach = ease(k / 0.14) * (1 - ease((k - 0.68) / 0.16))
+		if reach > 0.5 then pose = "Hold" end
+		lHand = lHand:Lerp(onMag, reach)
 	end
-	local view = cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0)
-	local shoulders = {L = view * Vector3.new(-0.8, -1.6, 0.5), R = view * Vector3.new(0.8, -1.6, 0.7)}
-	for side, hand in pairs({L = lHand, R = rHand}) do
-		local s, h = arms[side][1], arms[side][2]
-		h.CFrame = hand
-		local a, b = shoulders[side], hand.Position
-		local len = (b - a).Magnitude
-		s.Size = Vector3.new(.26, .26, len)
-		s.CFrame = CFrame.lookAt((a + b) / 2, b)
-	end
+	Arms.Pose(arms, -1, pose, lHand, Arms.Shoulder(view, -1))
 end
 
 -- ===== equip / unequip =====
@@ -288,7 +279,7 @@ PPS.PromptTriggered:Connect(function(pr) if stowPrompt(pr) then restore() end en
 
 plr.CharacterAdded:Connect(function(char)
 	unequip(); stowing = false; stowed = nil
-	for _, id in ipairs(C.Order) do local gg = C.Guns[id]; ammo[id] = {gg.Mag + (gg.Chamber and 1 or 0), gg.Reserve} end
+	for id in pairs(C.Guns) do local gg = C.Guns[id]; ammo[id] = {gg.Mag + (gg.Chamber and 1 or 0), gg.Reserve} end
 	hookChar(char)
 end)
 if plr.Character then hookChar(plr.Character) end
@@ -319,6 +310,14 @@ local function reload()
 		reloading = false
 		showAmmo()
 	end)
+end
+
+-- a melee drops the reload where it is: no rounds go in, start again with R (MeleeClient calls this)
+_G.GunMelee = function()
+	inspectT = nil
+	if not reloading then return end
+	reloading = false
+	showAmmo()
 end
 
 -- ===== shooting =====
@@ -463,12 +462,12 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 	if cur then
 		local now = os.clock()
 		local free = cursorFree()
-		if trigger and not free and not reloading and now >= nextShot then
+		if trigger and not free and not reloading and not Melee.State() and now >= nextShot then
 			shoot()
 			nextShot = (now - nextShot > g.Rate) and (now + g.Rate) or (nextShot + g.Rate)
 			if mode() == "Single" then trigger = false end
 		end
-		local want = (aiming and not reloading and not free) and 1 or 0
+		local want = (aiming and not reloading and not Melee.State() and not free) and 1 or 0
 		-- coming straight out of a sprint (or right-clicking during one) the sights come up ~1.8x slower
 		local slow = (want == 1 and (sprintK > 0.15 or os.clock() - lastSprintT < 0.35)) and 1.8 or 1
 		adsK = math.clamp(adsK + (want == 1 and 1 or -1) * dt / (g.AdsTime * slow), 0, 1)

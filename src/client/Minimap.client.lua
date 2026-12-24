@@ -339,4 +339,10 @@ gui.Destroying:Connect(function()
 	table.clear(connections)
 end)
 
+-- the testing ground's objective box sits above the map
+task.spawn(function()
+	local MS = game:GetService("ReplicatedStorage"):WaitForChild("HUD"):WaitForChild("MatchState")
+	local function place() vpf.Position = UDim2.fromOffset(MAP_POS, MS:GetAttribute("HouseFloor") and MAP_POS + 94 or MAP_POS) end
+	connect(MS:GetAttributeChangedSignal("HouseFloor"), place); place()
+end)
 gui.Parent = plr:WaitForChild("PlayerGui")

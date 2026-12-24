@@ -219,7 +219,7 @@ UIS.InputBegan:Connect(function(input, gp)
 	-- grenade / flashbang live in GrenadeClient: hold to take out, release to throw
 	if isL then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
 	elseif isR then lean = (lean == 1) and 0 or 1; updateStatus(); remotes.Lean:FireServer(lean)
-	elseif Binds.is(input, "Melee") then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
+	end -- (melee is in MeleeClient)
 end)
 
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -302,29 +302,20 @@ plr:GetAttributeChangedSignal("ReinforcementsLeft"):Connect(function()
 end)
 
 local hands
-local function makeHands()
-	local m = Instance.new("Model"); m.Name = "ReinforceHands"
-	local glove = Color3.fromRGB(28,30,32)
-	local sleeve = Color3.fromRGB(52,58,64)
-	local function part(n, size, color)
-		local p = Instance.new("Part"); p.Name = n; p.Size = size; p.Color = color; p.Anchored = true
-		p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-		p.Material = Enum.Material.Fabric; p.Parent = m; return p
-	end
-	local parts = {}
-	for _, side in ipairs({-1, 1}) do
-		table.insert(parts, {part("Sleeve", Vector3.new(0.22,0.22,1.1), sleeve), side, Vector3.new(0,0,0.55)})
-		table.insert(parts, {part("Glove", Vector3.new(0.26,0.1,0.32), glove), side, Vector3.new(0,0,-0.3)})
-	end
-	return m, parts
+local Arms = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Arms"))
+local handRig
+-- an open hand pushing on what's in front, its palm where the old glove's middle was
+local function pressHand(side, pos)
+	Arms.Pose(handRig, side, "Press", cam.CFrame * CFrame.new(pos + Vector3.new(0, -0.25, -0.35)) * CFrame.Angles(0, side * math.rad(-10), side * math.rad(-8)),
+		Arms.Shoulder(cam.CFrame, side))
 end
-local handParts
 local holdT0, holdDur, handMode, stapler
 PPS.PromptButtonHoldBegan:Connect(function(pr)
 	local bar = pr.Name == "BarricadePrompt"
 	if not bar and (pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0) then return end
 	if hands then hands:Destroy() end
-	hands, handParts = makeHands(); hands.Parent = cam
+	hands = Instance.new("Model"); hands.Name = "ReinforceHands"; hands.Parent = cam
+	handRig = Arms.New(hands)
 	handMode = bar and "Barricade" or "Reinforce"
 	stapler = nil
 	if bar then -- placeholder staple gun: dark body, grip and orange nose
@@ -346,7 +337,7 @@ end
 PPS.PromptButtonHoldEnded:Connect(function() dropHands() end)
 PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt" then dropHands() end end)
 RunService.RenderStepped:Connect(function()
-	if not hands or not handParts then return end
+	if not hands or not handRig then return end
 	local k = math.clamp((os.clock() - holdT0) / holdDur, 0, 1)
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 	if handMode == "Barricade" then
@@ -374,11 +365,11 @@ RunService.RenderStepped:Connect(function()
 		local kick = (since >= 0 and since < 0.1) and (1 - since / 0.1) * 0.1 or 0 -- recoil on each staple
 		R = R:Lerp(aim + Vector3.new(0, 0, kick), st)
 		L = L:Lerp(Vector3.new(-0.55, -1.2, -1.4), st) -- left hand steadies the slats
-		local pitch = math.rad(30 - 30 * lift)
-		for _, e in ipairs(handParts) do
-			local p, side, off = e[1], e[2], e[3]
-			p.CFrame = cam.CFrame * CFrame.new(side < 0 and L or R) * CFrame.Angles(pitch, side * math.rad(-10), 0) * CFrame.new(off)
-		end
+		pressHand(-1, L)
+		if st > 0.5 then -- fist round the staple gun's grip
+			Arms.Pose(handRig, 1, "Hold", cam.CFrame * CFrame.new(R) * CFrame.new(0, -0.08, -0.05) * CFrame.Angles(math.rad(-15), 0, 0)
+				* CFrame.new(0, 0.1, -0.08), Arms.Shoulder(cam.CFrame, 1))
+		else pressHand(1, R) end
 		if stapler then
 			for _, e in ipairs(stapler) do
 				e[1].Transparency = (st > 0.05) and 0 or 1
@@ -406,12 +397,11 @@ RunService.RenderStepped:Connect(function()
 	local lever = ease((T - 3.6) / 1.0)
 	local th = math.rad(20 + 70 * lever)
 	R = R:Lerp(Vector3.new(0.25 + math.cos(th) * 0.9, -0.3 + math.sin(th) * 0.9, -1.75), ease((T - 3.4) / 0.3))
-	local pitch = math.rad(40 - 30 * up)
-	for _, e in ipairs(handParts) do
-		local p, side, off = e[1], e[2], e[3]
-		local pos = side < 0 and L or R
-		p.CFrame = cam.CFrame * CFrame.new(pos) * CFrame.Angles(pitch, side * math.rad(-10), 0) * CFrame.new(off)
-	end
+	pressHand(-1, L)
+	if T > 3.5 then -- fist round the lever
+		Arms.Pose(handRig, 1, "Hold", cam.CFrame * CFrame.new(R + Vector3.new(0, 0, -0.35)) * CFrame.Angles(0, 0, th - math.pi / 2)
+			* CFrame.new(0, 0.1, -0.08), Arms.Shoulder(cam.CFrame, 1))
+	else pressHand(1, R) end
 end)
 -- ===== VAULT =====
 -- Space vaults over anything in front of you whose top is MIN_H..MAX_H above your feet: low cover, half walls,

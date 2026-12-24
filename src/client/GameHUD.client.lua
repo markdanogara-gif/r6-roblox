@@ -19,6 +19,7 @@ local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local GunRemotes = RS.Guns:WaitForChild("Remotes")
 local Binds = require(RS:WaitForChild("Binds"))
 local PPS = game:GetService("ProximityPromptService")
+local Loadouts = require(RS:WaitForChild("Loadouts"))
 
 -- ===== palette / fonts =====
 local WHITE = Color3.fromRGB(245, 245, 240)
@@ -235,13 +236,14 @@ local OPS = {
 	Halo = {"ring", Color3.fromRGB(240, 244, 236)},
 	Volt = {"bolt", Color3.fromRGB(150, 210, 90)}, Mako = {"fin", Color3.fromRGB(245, 245, 245)},
 	Spur = {"star", Color3.fromRGB(235, 235, 235)}, Talon = {"claw", Color3.fromRGB(230, 230, 230)},
-	Orbit = {"orbit", Color3.fromRGB(225, 232, 240)},
+	Orbit = {"orbit", Color3.fromRGB(225, 232, 240)}, Recruit = {"helmet", Color3.fromRGB(235, 236, 232)},
 }
 local function emblem(c, op, dim)
 	local e = OPS[op] or {"square", WHITE}
 	local col = e[2]
 	local s = e[1]
-	if s == "square" then rect(c, 8, 8, 24, 24, col, nil, 4); rect(c, 14, 14, 12, 12, NAVY, nil, 2)
+	if s == "helmet" then Loadouts.RecruitEmblem(function(x, y, w, h, color, r) rect(c, x, y, w, h, color, nil, r) end, col, NAVY)
+	elseif s == "square" then rect(c, 8, 8, 24, 24, col, nil, 4); rect(c, 14, 14, 12, 12, NAVY, nil, 2)
 	elseif s == "diamond" then rect(c, 9, 9, 22, 22, col, 45); rect(c, 15, 15, 10, 10, NAVY, 45)
 	elseif s == "grid" then for i = 0, 2 do for j = 0, 2 do rect(c, 6 + i * 10, 6 + j * 10, 8, 8, col, nil, 1) end end
 	elseif s == "flame" then rect(c, 10, 12, 20, 20, col, 45, 10); rect(c, 16, 6, 8, 14, col, 20, 4)
@@ -425,7 +427,12 @@ local function refreshTimer()
 		opBox.Position = UDim2.fromOffset(TOP_X, TOP_Y); opBox.Size = UDim2.fromOffset(OPC_W, OPC_H)
 		timerBg.Position = UDim2.fromOffset(TOP_X + OPC_W, TOP_Y + 1); timerBg.Size = UDim2.fromOffset(TIMER_W, TIMER_H)
 		timerBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10); timerBg.BackgroundTransparency = 0.45
-		timer.TextColor3 = WHITE; timer.Text = "\u{221E}"; timer.FontFace = FB; timer.TextSize = 54
+		timer.TextColor3 = WHITE
+		local ends = MS:GetAttribute("HouseEnds") -- the clear-the-house drill has a clock; without one it's unlimited
+		if ends then
+			local t = math.max(0, math.ceil(ends - workspace:GetServerTimeNow()))
+			timer.Text = string.format("%d:%02d", t // 60, t % 60); timer.FontFace = FNM; timer.TextSize = 36
+		else timer.Text = "\u{221E}"; timer.FontFace = FB; timer.TextSize = 54 end
 		timer.Position = UDim2.fromOffset(TOP_X + OPC_W, TOP_Y - 2); timer.Size = UDim2.fromOffset(TIMER_W, TIMER_H)
 		return
 	end
@@ -457,6 +464,7 @@ for _, d in ipairs(MS:GetDescendants()) do
 end
 plr:GetAttributeChangedSignal("HUDTeam"):Connect(function() refreshRoles(); refreshScores(); refreshRosters() end)
 refreshRoles(); refreshScores(); refreshRosters(); applyMode()
+task.spawn(function() while true do if training() then refreshTimer() end; task.wait(0.25) end end)
 
 -- ============================================================
 -- BOTTOM LEFT: health + stance
@@ -777,10 +785,11 @@ local function refreshCharge()
 	if plr:GetAttribute("ChargePlanted") then
 		chargeTxt.Text = "SET \u{00B7} " .. Binds.label("Detonate"); chargeTxt.TextColor3 = WHITE; chargeTxt.TextSize = 16; chargeTxt.FontFace = FX
 	else
-		chargeTxt.Text = "1"; chargeTxt.TextColor3 = WHITE; chargeTxt.TextSize = 30; chargeTxt.FontFace = FNS
+		chargeTxt.Text = plr:GetAttribute("Gadget_Breach") == false and "0" or "1"; chargeTxt.TextColor3 = WHITE; chargeTxt.TextSize = 30; chargeTxt.FontFace = FNS
 	end
 end
 plr:GetAttributeChangedSignal("ChargePlanted"):Connect(refreshCharge); refreshCharge()
+plr:GetAttributeChangedSignal("Gadget_Breach"):Connect(refreshCharge)
 
 -- RELOAD: red word with the reload key badge, under the crosshair, when the equipped gun has under 5 rounds
 local reloadUI = box(root, UDim2.new(0.5, -50, 0.5, 64), UDim2.fromOffset(100, 22), WHITE, 1, "ReloadHint")
@@ -1024,7 +1033,7 @@ task.spawn(function()
 				t.Visible = false                                  -- old ammo text (now in the weapon panel)
 			elseif t.AnchorPoint == Vector2.new(0, 1) then
 				-- controls help: top-left, small
-				t.AnchorPoint = Vector2.new(0, 0); t.Position = UDim2.fromOffset(16, 300); t.TextSize = 12
+				t.AnchorPoint = Vector2.new(0, 0); t.Position = UDim2.new(0, 16, 0.37, 0); t.TextSize = 12
 				t.TextTransparency = 0.25; t.TextYAlignment = Enum.TextYAlignment.Top; t.TextWrapped = true; t.Size = UDim2.fromOffset(340, 80)
 			elseif t.AnchorPoint == Vector2.new(0.5, 0) then
 				t.Position = UDim2.new(0.5, 0, 0, 104); t.TextSize = 14  -- cursor / lean status, below the top bar

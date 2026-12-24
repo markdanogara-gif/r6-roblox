@@ -2,9 +2,8 @@
 --   Hold Vault (Space) facing the outside of a tall wall, or at the edge of its roof, to hook on.
 --   W / S up and down, A / D along the wall, hold Sprint to go faster, Crouch (C) turns you upside down and back.
 --   Vault (Space) at a window or door swings you in, through the glass and any barricade. At the top it takes you onto
---   the roof, near the ground it drops you. The body leans out from the wall with its feet on it. Turning
---   upside down swings the view over; you end up head down, so your eyes are lower and your legs are above you, and the
---   picture settles level again so aiming stays normal.
+--   the roof, near the ground it drops you. The body leans out from the wall with its feet on it. Upside
+--   down the view is upside down too, for as long as you hang that way: the mouse, A / D and leaning follow the picture.
 -- _G.Rappelling = true while on the rope. FPControls passes the Vault key on through _G.RappelKey(down), which returns
 -- true when it was used here. The rope everyone sees is made by RappelServer.
 local Players = game:GetService("Players")
@@ -25,7 +24,6 @@ local OUT = 2.3          -- how far the body hangs from the wall
 local MIN_WALL = 8       -- only walls at least this tall
 local SPEED, FAST, SIDE, SIDE_FAST = 6.5, 11, 5.5, 8.5
 local TURN = 1.6         -- how quickly you flip over (1 = a second)
-local ROLL = rad(80)     -- how far the view swings over on the way
 local HOLD = 0.35        -- how long to hold the key to hook on
 
 local gui = Instance.new("ScreenGui"); gui.Name = "RappelHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 4; gui.Parent = plr:WaitForChild("PlayerGui")
@@ -232,7 +230,7 @@ local function swingIn()
 	local at, floor, smash = opening()
 	if not at then return false end
 	local char, hum, root = body()
-	o.busy = true
+	o.busy = true; o.wantInv = 0
 	local w = o.w
 	local face = function(p) return CFrame.lookAt(p, p - w.n) end
 	Sfx.Play("RappelSwing", root)
@@ -336,9 +334,9 @@ RunService:BindToRenderStep("RappelLean", Enum.RenderPriority.Camera.Value + 2, 
 	local _, hum, root = body()
 	if not on or not hum or _G.CamsOpen then return end
 	local off = hum.CameraOffset
-	hum.CameraOffset = root.CFrame:VectorToObjectSpace(cam.CFrame.RightVector * off.X) + V(0, off.Y, 0)
+	hum.CameraOffset = root.CFrame:VectorToObjectSpace(cam.CFrame.RightVector * off.X * (on.wantInv == 1 and -1 or 1)) + V(0, off.Y, 0)
 end)
--- upside down: the view swings over with you, and looking up you see your own legs on the wall
+-- upside down: the view turns over with you, and you can see your own legs on the wall above
 local legs
 local function showLegs(char)
 	if legs and (not char or legs[1] ~= char) then
@@ -352,12 +350,23 @@ local function showLegs(char)
 	end
 	for i = 2, #legs do legs[i].LocalTransparencyModifier = 0 end
 end
-RunService:BindToRenderStep("RappelFlip", Enum.RenderPriority.Camera.Value + 3, function()
+local flip, lastYaw, lastPitch = 0, nil, nil -- how far over the view is: 0 upright, 1 upside down
+RunService:BindToRenderStep("RappelFlip", Enum.RenderPriority.Camera.Value + 3, function(dt)
 	local o = on
-	if _G.CamsOpen then return end -- (your whole body shows while you watch cameras)
-	showLegs(o and o.inv > 0.5 and plr.Character or nil)
-	if o and o.inv > 0 and o.inv < 1 then
-		local side = cam.CFrame.LookVector:Dot(o.w.n) > 0 and -1 or 1 -- facing away from the wall you go over the other way
-		cam.CFrame *= ANG(0, 0, math.sin(math.pi * o.inv) * ROLL * side)
+	if _G.CamsOpen then lastYaw = nil; return end -- (your whole body shows while you watch cameras)
+	showLegs(o and flip > 0.5 and plr.Character or nil)
+	local want = o and o.wantInv or 0
+	local speed = (o and not o.busy and TURN or TURN * 2) * math.min(dt, 0.1) -- quicker when you swing in or let go
+	flip += math.clamp(want - flip, -speed, speed)
+	local pitch, yaw = cam.CFrame:ToEulerAnglesYXZ()
+	if flip > 0.5 and lastYaw then -- the picture is turned over, so the mouse (and recoil) has to turn with it
+		local dy, dp = (yaw - lastYaw + math.pi) % (2 * math.pi) - math.pi, pitch - lastPitch
+		if math.abs(dy) < 0.6 and math.abs(dp) < 0.6 then
+			yaw, pitch = lastYaw - dy, math.clamp(lastPitch - dp, -1.39, 1.39)
+		end
 	end
+	if flip > 0 then
+		cam.CFrame = CF(cam.CFrame.Position) * CFrame.fromEulerAnglesYXZ(pitch, yaw, math.pi * flip * flip * (3 - 2 * flip))
+		lastYaw, lastPitch = yaw, pitch
+	else lastYaw = nil end
 end)

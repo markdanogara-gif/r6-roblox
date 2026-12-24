@@ -434,6 +434,9 @@ UIS.InputEnded:Connect(function(i)
 	if Binds.is(i, "Fire") then trigger = false
 	elseif Binds.is(i, "Aim") then aiming = false end
 end)
+plr:GetAttributeChangedSignal("Stance"):Connect(function() -- going prone takes you out of your sights; aim again once you're down
+	if plr:GetAttribute("Stance") == "Prone" then aiming = false end
+end)
 
 -- ===== per frame =====
 -- shooting + camera recoil run after FPControls' lean (Camera+1)

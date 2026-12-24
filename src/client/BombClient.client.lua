@@ -7,6 +7,27 @@ local Arms = require(Guns:WaitForChild("Arms"))
 local SCALE = 3.25 -- studs in a metre
 local LAMP = Color3.fromRGB(255, 40, 28)
 
+-- Red smoke that leaks out round the drum and hangs low about the cage, with thin wisps off the bottles. Thin enough to see
+-- through, so it's no cover.
+local function smoke(model)
+	local function vent(size, at, rate, big, life, speed, clear)
+		local p = Instance.new("Part"); p.Name = "Vent"; p.Size = size; p.CFrame = CFrame.new(at); p.Transparency = 1
+		p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false; p.Parent = model
+		local e = Instance.new("ParticleEmitter"); e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		e.Shape = Enum.ParticleEmitterShape.Box; e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+		e.Color = ColorSequence.new(Color3.fromRGB(150, 34, 26), Color3.fromRGB(84, 30, 28)); e.LightEmission = 0.1; e.LightInfluence = 0.7
+		e.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, big * 0.35), NumberSequenceKeypoint.new(1, big)})
+		e.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, clear), NumberSequenceKeypoint.new(0.6, clear + 0.1), NumberSequenceKeypoint.new(1, 1)})
+		e.Lifetime = NumberRange.new(life * 0.7, life); e.Rate = rate; e.Speed = NumberRange.new(speed * 0.4, speed); e.SpreadAngle = Vector2.new(70, 70)
+		e.Rotation = NumberRange.new(0, 360); e.RotSpeed = NumberRange.new(-18, 18); e.Drag = 0.6
+		e.Parent = p
+		return e
+	end
+	vent(Vector3.new(3, 0.5, 3), Vector3.new(0, 0.6, 0), 9, 3.6, 4, 0.9, 0.66) -- low round the base
+	vent(Vector3.new(1.6, 0.2, 1.6), Vector3.new(0, 3.3, 0), 4, 2.2, 2.6, 0.7, 0.74) -- off the drum's lid
+	vent(Vector3.new(0.9, 0.1, 0.8), Vector3.new(0, 6.4, 0.05), 3, 1.3, 2, 1, 0.78) -- off the bottles
+end
+
 local template
 local function build()
 	local model = Instance.new("Model"); model.Name = "BombMesh"
@@ -29,6 +50,7 @@ local function build()
 		lamp.Color = LAMP
 		local l = Instance.new("PointLight"); l.Color = LAMP; l.Range = 9; l.Brightness = 0.7; l.Parent = lamp
 	end
+	smoke(model)
 	model.WorldPivot = CFrame.identity
 	return model
 end

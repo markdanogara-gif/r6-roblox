@@ -591,6 +591,7 @@ end
 local function flash(pos)
 	Sfx.Play("FlashBang", pos)
 	flashRemote:FireAllClients(pos)
+	if _G.MatchBots then _G.MatchBots.flashed(pos) end
 end
 local function handPos(char)
 	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("Head")

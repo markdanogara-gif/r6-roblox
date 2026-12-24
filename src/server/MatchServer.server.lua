@@ -9,8 +9,9 @@
 --   player attributes  HUDTeam, MatchRole, HasDefuser, MatchFrozen (attackers during prep: can't move or use
 --     anything), MatchBusy (planting / disabling: can't move)
 --   MechRemotes.Match  one-off events for the client's banners and effects (MatchClient)
--- A team with no players gets a few stand-in bots, so one person can try both sides. They don't shoot;
--- attacking bots go for a plant after a while, so there's something to stop or disable.
+-- A team with no players gets a few bots, so one person can try both sides. They shoot back; attacking bots
+-- carry, plant and pick up the defuser, defending bots hold the site and go to disable it. How they see, aim
+-- and walk is in MatchBots; how good they are is Rules.BOT.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local PPS = game:GetService("ProximityPromptService")
@@ -18,6 +19,7 @@ local CS = game:GetService("CollectionService")
 local Rules = require(script.Parent:WaitForChild("MatchRules"))
 local Maps = require(script.Parent:WaitForChild("MatchMap"))
 local Props = require(script.Parent:WaitForChild("MatchProps"))
+local Bots = require(script.Parent:WaitForChild("MatchBots"))
 local Sfx = require(RS:WaitForChild("Sfx"))
 local CFG = Rules.CFG
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
@@ -244,6 +246,7 @@ end
 local function botOut(bot)
 	local r = round
 	if not r then return end
+	if r.botDisable and r.botDisable.bot == bot then Sfx.Stop(r.botDisable.snd); r.botDisable = nil end
 	if r.botPlant and r.botPlant.bot == bot then Sfx.Stop(r.botPlant.snd); r.botPlant = nil; r.planting = nil end
 	if r.carrier == bot then dropDefuser(rootOf(bot).Position) end
 	publishRosters()
@@ -288,6 +291,7 @@ local function spawnBots(team, spots)
 		bot:SetAttribute("HUDTeam", team)
 		bot:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3, 0)) * cf.Rotation)
 		bot.Parent = round.folder
+		Bots.add(bot, roleOf(team))
 		table.insert(round.bots, bot)
 		humOf(bot).Died:Connect(function()
 			for _, p in ipairs(bot:GetChildren()) do
@@ -299,35 +303,109 @@ local function spawnBots(team, spots)
 	end
 end
 
--- Attacking bots: after a while the carrier walks up to a bomb (it just appears there) and plants
-local function botAttackers(r)
-	if r.planted or r.over then return end
-	local now = os.clock()
-	local bp = r.botPlant
-	if bp then
-		if now - bp.t0 >= CFG.Plant then
-			r.botPlant = nil; r.planting = nil
-			Sfx.Stop(bp.snd)
-			defuserPlanted(bp.bomb, rootOf(bp.bot).Position, nil)
-			bp.bot:PivotTo(bp.bot:GetPivot() * CFrame.new(0, 0, 3.5)) -- steps off it, so it can be seen and reached
+-- ===== what the bots are up to =====
+local rng = Random.new()
+local function pick(range) return rng:NextNumber(range[1], range[2]) end
+local function nearestBot(r, pos)
+	local best, bestD
+	for _, b in ipairs(r.bots) do
+		if isAlive(b) then
+			local d = (rootOf(b).Position - pos).Magnitude
+			if not bestD or d < bestD then best, bestD = b, d end
 		end
-		return
 	end
-	if now < r.nextBotPlant then return end
-	r.nextBotPlant = now + CFG.BotRetry + CFG.Plant
-	local bot
-	for _, b in ipairs(r.bots) do if isAlive(b) then bot = b; break end end
-	if not bot then return end
-	giveDefuser(bot)
-	local bomb = r.bombs[math.random(#r.bombs)]
+	return best
+end
+local function eyeLevel(pos) return pos + Vector3.new(0, 3, 0) end
+
+-- where a bot stands to plant: beside the bomb, on the side that faces the middle of its room
+local function plantSpot(bomb)
 	local mid = bomb.core:GetAttribute("ZonePos")
 	local dir = Vector3.new(mid.X - bomb.pos.X, 0, mid.Z - bomb.pos.Z)
-	dir = dir.Magnitude > 0.5 and dir.Unit or Vector3.xAxis
-	local at = bomb.pos + dir * 3
-	bot:PivotTo(CFrame.lookAt(at + Vector3.new(0, 3, 0), bomb.pos + Vector3.new(0, 3, 0)))
-	r.planting = {plr = bot}
-	r.botPlant = {bot = bot, bomb = bomb, t0 = now, snd = Sfx.Play("DefuserWork", rootOf(bot))}
-	event:FireAllClients("BotPlanting", bomb.label)
+	return bomb.pos + (dir.Magnitude > 0.5 and dir.Unit or Vector3.xAxis) * 3.2
+end
+
+-- attackers: walk to the site one after another, the defuser last. After the plant they guard it.
+local function botAttackers(r)
+	local now = os.clock()
+	if not r.botSpots then
+		r.botSpots, r.botGo = {}, {}
+		for i, b in ipairs(r.bots) do
+			r.botSpots[b] = r.site.defend[(i - 1) % #r.site.defend + 1].Position
+			r.botGo[b] = now + CFG.BotSetOff[1] + (CFG.BotSetOff[2] - CFG.BotSetOff[1]) * (i - 1) / math.max(1, #r.bots - 1)
+		end
+		r.botBomb = r.bombs[rng:NextInteger(1, #r.bombs)]
+		giveDefuser(r.bots[#r.bots])
+	end
+	local bp = r.botPlant
+	if bp and now - bp.t0 >= CFG.Plant then
+		r.botPlant = nil; r.planting = nil
+		Sfx.Stop(bp.snd); Bots.busy(bp.bot, false)
+		local at = bp.bomb.pos:Lerp(rootOf(bp.bot).Position, 0.6)
+		defuserPlanted(bp.bomb, Vector3.new(at.X, bp.bomb.pos.Y + 1, at.Z), nil)
+	end
+	local fetcher = r.dropped and not r.planted and nearestBot(r, r.dropped.PrimaryPart.Position)
+	for _, b in ipairs(r.bots) do
+		if isAlive(b) and now >= r.botGo[b] and not (r.botPlant and r.botPlant.bot == b) then
+			if r.planted then
+				Bots.goal(b, r.botSpots[b], 2, eyeLevel(r.device.PrimaryPart.Position))
+			elseif b == fetcher then
+				local at = r.dropped.PrimaryPart.Position
+				Bots.goal(b, at, 3.5, eyeLevel(at))
+				if Bots.there(b) then giveDefuser(b) end
+			elseif b == r.carrier then
+				Bots.goal(b, plantSpot(r.botBomb), 1.8, eyeLevel(r.botBomb.pos))
+				if Bots.there(b) and not r.planting then
+					r.planting = {plr = b}
+					r.botPlant = {bot = b, bomb = r.botBomb, t0 = now, snd = Sfx.Play("DefuserWork", rootOf(b))}
+					Bots.busy(b, true, eyeLevel(r.botBomb.pos))
+					event:FireAllClients("BotPlanting", r.botBomb.label)
+				end
+			else
+				Bots.goal(b, r.botSpots[b], 2, eyeLevel(r.botBomb.pos))
+			end
+		end
+	end
+end
+
+-- defenders: hold posts around the bombs and change them now and then. Once it's planted the nearest one goes
+-- to disable it and the others watch it.
+local function botDefenders(r)
+	local now, posts = os.clock(), r.site.defend
+	if not r.botPost then
+		r.botPost, r.botMove = {}, {}
+		for i, b in ipairs(r.bots) do r.botPost[b] = (i - 1) % #posts + 1; r.botMove[b] = now + pick(CFG.BotMoveSpot) end
+	end
+	local device = r.planted and r.device.PrimaryPart.Position
+	local bd = r.botDisable
+	if bd and now - bd.t0 >= CFG.Disable then
+		r.botDisable = nil; r.disabled = true
+		Sfx.Stop(bd.snd); Bots.busy(bd.bot, false)
+		return
+	end
+	if device and not (r.botRunner and isAlive(r.botRunner)) then r.botRunner = nearestBot(r, device) end
+	for _, b in ipairs(r.bots) do
+		if isAlive(b) then
+			if device and b == r.botRunner then
+				Bots.goal(b, device, 4, eyeLevel(device), r.deadline - now < 20) -- short of time: stops for nobody
+				if not r.botDisable and Bots.there(b) then
+					r.botDisable = {bot = b, t0 = now, snd = Sfx.Play("DefuserWork", r.device.PrimaryPart)}
+					Bots.busy(b, true, eyeLevel(device))
+					event:FireAllClients("Disabling")
+				end
+			else
+				if now >= r.botMove[b] then
+					r.botMove[b] = now + pick(CFG.BotMoveSpot)
+					local used, free = {}, {}
+					for o, i in pairs(r.botPost) do if isAlive(o) then used[i] = true end end
+					for i = 1, #posts do if not used[i] then table.insert(free, i) end end
+					if #free > 0 then r.botPost[b] = free[rng:NextInteger(1, #free)] end
+				end
+				local cf = posts[r.botPost[b]]
+				Bots.goal(b, cf.Position, 2, eyeLevel(device or cf.Position + cf.LookVector * 10))
+			end
+		end
+	end
 end
 
 -- ===== a round =====
@@ -353,7 +431,7 @@ local function playRound()
 	end
 	local site = match.map.sites[(match.round - 1) % #match.map.sites + 1]
 	local folder = Instance.new("Folder"); folder.Name = "MatchRound"; folder.Parent = workspace
-	round = {folder = folder, living = {}, bots = {}, attackSpot = match.map.attack[1].Position}
+	round = {folder = folder, site = site, living = {}, bots = {}, attackSpot = match.map.attack[1].Position}
 	local r = round
 	_G.MechRange.reset(false) -- walls, windows, barricades and charges back to new; no practice dummies
 	buildBombs(site)
@@ -373,6 +451,14 @@ local function playRound()
 		if #list > 0 then giveDefuser(list[math.random(#list)]) end
 	end
 	event:FireAllClients("RoundStart", match.round)
+	if not humanDefend then for _, b in ipairs(r.bots) do Bots.release(b) end end
+	Bots.run(function() return round == r and not r.over end, function(team)
+		local list = {}
+		if MS:GetAttribute("Phase") ~= "Prep" then
+			for p in pairs(r.living) do if p:GetAttribute("HUDTeam") ~= team and p.Character then table.insert(list, p.Character) end end
+		end
+		return list
+	end)
 
 	runClock(r, humanDefend and CFG.Prep or CFG.PrepAttackVsBots, function(left)
 		return left <= 0 or countAlive("Attack") == 0 or countAlive("Defense") == 0
@@ -388,11 +474,12 @@ local function playRound()
 	end
 	setPhase("Action", CFG.Action)
 	event:FireAllClients("ActionStart")
-	r.nextBotPlant = os.clock() + CFG.BotPlantAfter
+	if not humanAttack then for _, b in ipairs(r.bots) do Bots.release(b) end end
 
 	local winRole, reason
 	runClock(r, CFG.Action, function(left)
 		if not humanAttack then botAttackers(r) end
+		if not humanDefend then botDefenders(r) end
 		winRole, reason = Rules.winner({
 			planted = r.planted, disabled = r.disabled, planting = r.planting ~= nil,
 			timeLeft = r.planted and r.deadline - os.clock() or left,
@@ -405,6 +492,7 @@ local function playRound()
 	r.over = true
 	for p in pairs(r.living) do r.stopPlant(p); if r.stopDisable then r.stopDisable(p) end end
 	if r.botPlant then Sfx.Stop(r.botPlant.snd); r.botPlant = nil end
+	if r.botDisable then Sfx.Stop(r.botDisable.snd); r.botDisable = nil end
 	for _, d in ipairs(folder:GetDescendants()) do if d:IsA("ProximityPrompt") then d:Destroy() end end
 	local winTeam = teamOf(winRole)
 	match.score[winTeam] += 1
@@ -426,6 +514,7 @@ local function endRound()
 	if not round then return end
 	round.over = true
 	round.folder:Destroy()
+	Bots.clear()
 	round = nil
 end
 
@@ -483,7 +572,7 @@ do
 	top.Color = Color3.fromRGB(230, 228, 220); top.Material = Enum.Material.SmoothPlastic; top.Parent = m
 	startPrompt = prompt(top, "MatchStart", "Start bomb match", 0.8)
 	CS:RemoveTag(startPrompt, "MatchPrompt")
-	startPrompt.MaxActivationDistance = 7
+	startPrompt.MaxActivationDistance = 9
 	local sign = Instance.new("BillboardGui"); sign.Name = "Sign"; sign.Size = UDim2.fromScale(5, 0.9)
 	sign.StudsOffset = Vector3.new(0, 2.2, 0); sign.LightInfluence = 0; sign.MaxDistance = 60; sign.Parent = top
 	local t = Instance.new("TextLabel"); t.Size = UDim2.fromScale(1, 1); t.BackgroundColor3 = Color3.fromRGB(16, 16, 18)

@@ -13,7 +13,21 @@ M.CFG = {
 	Reinforcements = 10,              -- shared by the defending team each round
 	Frags = 2, Flashes = 2,           -- per player each round
 	Bots = 3,                         -- stand-ins for a team with no players
-	BotPlantAfter = 40, BotRetry = 15, -- when bot attackers go for the plant, and again after a failed one
+	BotSetOff = {4, 16},              -- bot attackers leave their spawn this long after prep; the defuser goes last
+	BotMoveSpot = {12, 24},           -- bot defenders change post this often
+}
+
+-- How good the bots are. Angles in degrees, times in seconds.
+M.BOT = {
+	React = {0.7, 1.2},               -- between seeing you and the first shot
+	SpreadFirst = 9, SpreadSettled = 3.5, SettleTime = 3, -- aim error, shrinking while it keeps seeing you
+	SpreadPerSpeed = 0.12,            -- extra error per stud/s you (or it) are moving
+	Damage = 14, HeadMult = 1.5,      -- lower than a player's rifle, and no one-shot headshots
+	Burst = {3, 5}, Pause = {0.5, 1}, RateMult = 1.4, Reload = 2.8,
+	ViewAngle = 120, ViewRange = 75, HearRange = 70,
+	WalkSpeed = 10,
+	SmashEvery = 0.8,                 -- hits on a barricade in the way (3 clear it)
+	Blind = 3.5,                      -- after a flashbang
 }
 
 function M.other(team) return team == "Blue" and "Orange" or "Blue" end

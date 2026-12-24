@@ -154,6 +154,28 @@ RunService.RenderStepped:Connect(function()
 	spectate()
 end)
 
+-- ===== match bots' legs (they have no animations) =====
+RunService.RenderStepped:Connect(function()
+	for _, bot in ipairs(CS:GetTagged("MatchBot")) do
+		local root = bot:FindFirstChild("HumanoidRootPart")
+		local hum = bot:FindFirstChildOfClass("Humanoid")
+		if root and hum and hum.Health > 0 then
+			local v = root.AssemblyLinearVelocity
+			local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+			for _, n in ipairs({"Left Leg", "Right Leg"}) do
+				local leg = bot:FindFirstChild(n)
+				local w = leg and leg:FindFirstChild("Joint")
+				if w then
+					local rest = w:GetAttribute("Rest")
+					if not rest then rest = w.C0; w:SetAttribute("Rest", rest) end
+					local a = math.sin(os.clock() * 9) * math.clamp(speed / 10, 0, 1) * 0.6 * (n == "Left Leg" and 1 or -1)
+					w.C0 = rest * CFrame.new(0, 1, 0) * CFrame.Angles(a, 0, 0) * CFrame.new(0, -1, 0)
+				end
+			end
+		end
+	end
+end)
+
 -- ===== the bomb going off (looks only) =====
 local function explode(at)
 	local e = Instance.new("Explosion")

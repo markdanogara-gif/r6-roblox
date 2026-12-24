@@ -26,8 +26,10 @@ local function hook(h)
 		local vTeam, vName = teamOf(model)
 		local head = h:GetAttribute("LastHitHead") == true
 		local kTeam = killer and (killer:GetAttribute("HUDTeam") or "Blue") or nil
+		local bot = not killer and h:GetAttribute("LastHitName") or nil -- a match bot got them
+		if bot then kTeam = h:GetAttribute("LastHitTeam") end
 		KillFeed:FireAllClients({
-			killer = killer and killer.DisplayName or nil, killerTeam = kTeam,
+			killer = killer and killer.DisplayName or bot, killerTeam = kTeam,
 			victim = vName, victimTeam = vTeam,
 			gun = h:GetAttribute("LastHitGun"), head = head,
 		})

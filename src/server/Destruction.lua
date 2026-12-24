@@ -1192,7 +1192,7 @@ end
 -- Bullets on anything solid (brick, beams, floors, steel plates): a small chip that goes when the part goes.
 local hardHoles = {}
 function D.HardMark(part, pos, normal, dir, seed)
-	if not part.Anchored or part.Transparency > 0.9 or part:GetAttribute("Glass") then return end
+	if not part.Anchored or part.Transparency > 0.9 or part:GetAttribute("Glass") or part:GetAttribute("GadgetPart") then return end
 	for i = #hardHoles, 1, -1 do if not hardHoles[i].Parent then table.remove(hardHoles, i) end end
 	local folder = workspace:FindFirstChild("BulletHoles")
 	if not folder then folder = Instance.new("Folder"); folder.Name = "BulletHoles"; folder.Parent = workspace end
@@ -1272,6 +1272,10 @@ local function isSoft(p) return (p:GetAttribute("SoftPanel") or p:GetAttribute("
 -- seed: the shooter's own number for this shot (see HoleArt.place)
 function D.Damage(part, pos, kind, dir, seed)
 	if not part or not part.Parent then return false end
+	if part:GetAttribute("GadgetPart") then -- placed gadgets (GadgetServer). Always false: a shot that went on would skip the 1.1 studs behind, wall included
+		if D.GadgetHit then D.GadgetHit(part, pos, kind, dir) end
+		return false
+	end
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then
@@ -1422,7 +1426,8 @@ local function scorchFloor(pos, radius)
 	end
 end
 
--- opts.noHatch: grenades don't open hatches (charges do). opts.normal: the way the charged face looks
+-- opts.noHatch: grenades don't open hatches (charges do). opts.normal: the way the charged face looks.
+-- opts.noHurt: the caller deals with people itself (D.Hurt)
 function D.Blast(pos, radius, opts)
 	local hit = {}
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, radius)) do
@@ -1447,9 +1452,10 @@ function D.Blast(pos, radius, opts)
 		end
 	end
 	scorchFloor(pos, radius)
+	if D.GadgetBlast then D.GadgetBlast(pos, radius) end
 	-- people
 	local seen = {}
-	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, radius * 2)) do
+	for _, p in ipairs(opts and opts.noHurt and {} or workspace:GetPartBoundsInRadius(pos, radius * 2)) do
 		local m = p:FindFirstAncestorOfClass("Model")
 		local h = m and m:FindFirstChildOfClass("Humanoid")
 		if h and not seen[h] then
@@ -1462,6 +1468,32 @@ function D.Blast(pos, radius, opts)
 	local e = Instance.new("Explosion")
 	e.Position = pos; e.BlastRadius = 0; e.BlastPressure = 0; e.DestroyJointRadiusPercent = 0
 	e.Parent = workspace
+end
+
+-- Hurts everyone in reach of a blast: e.Damage out to e.Full, falling to nothing at e.Max, stopped by solid cover.
+-- ahead (optional): a direction; behind it only the first stud or so is dangerous (claymores)
+function D.Hurt(pos, e, by, gun, ahead)
+	local chars = {}
+	for _, h in ipairs(workspace:GetDescendants()) do
+		if h:IsA("Humanoid") and h.Health > 0 and h.Parent then table.insert(chars, h.Parent) end
+	end
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = chars; rp.RespectCanCollide = true
+	for _, ch in ipairs(chars) do
+		local h, root = ch:FindFirstChildOfClass("Humanoid"), ch:FindFirstChild("HumanoidRootPart")
+		local to = root and root.Position - pos
+		local d = to and to.Magnitude or math.huge
+		if d < e.Max and not (ahead and d > 3.25 and to.Unit:Dot(ahead) < 0) then
+			local head = ch:FindFirstChild("Head")
+			if not workspace:Raycast(pos, to, rp) or head and not workspace:Raycast(pos, head.Position - pos, rp) then
+				local x = math.clamp((d - e.Full) / (e.Max - e.Full), 0, 1)
+				local dmg = e.Damage * (1 - x) ^ 2
+				if dmg >= 1 then
+					if by then h:SetAttribute("LastHitBy", by.UserId); h:SetAttribute("LastHitGun", gun); h:SetAttribute("LastHitHead", false) end
+					h:TakeDamage(dmg)
+				end
+			end
+		end
+	end
 end
 
 -- ===== barricades =====
@@ -2237,6 +2269,72 @@ function D.LockPlate(m, cf, part, w, h)
 	D.Pose(m, cf, w, h, isHatch, 1)
 	for _, p in ipairs(m:GetChildren()) do if p:IsA("BasePart") then p.Transparency = 0; p.CanCollide = (p.Name == "Sheet") end end
 	if part and w then D.BuildFarSide(m, part, cf, w, h) end
+	m:SetAttribute("Frame", cf)
+end
+
+-- Hard breach: a round hole through a reinforced wall, steel, plywood and all (a reinforced hatch goes completely).
+-- The rest of the wall stays reinforced. Returns true if there was a reinforced wall at pos.
+local plateOf = {} -- plate model -> its wall
+local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own frame
+	local frame = m:GetAttribute("Frame")
+	for _, p in ipairs(m:GetChildren()) do
+		if p:IsA("BasePart") then
+			local L = frame:ToObjectSpace(p.CFrame)
+			local s, R, U = p.Size, L.XVector, L.YVector
+			local Z = L.ZVector
+			local w = math.abs(R.X) * s.X + math.abs(U.X) * s.Y + math.abs(Z.X) * s.Z
+			local h = math.abs(R.Y) * s.X + math.abs(U.Y) * s.Y + math.abs(Z.Y) * s.Z
+			local x, y = L.X - c.X, L.Y - c.Y
+			local near = Vector2.new(math.max(0, math.abs(x) - w / 2), math.max(0, math.abs(y) - h / 2))
+			if near.Magnitude < r then
+				local plain = math.max(math.abs(R.X), math.abs(R.Y)) > 0.99 and math.max(math.abs(U.X), math.abs(U.Y)) > 0.99 and p.Shape == Enum.PartType.Block
+				if plain and (w > 1.5 or h > 1.5 or p.Name == "Sheet") then -- long pieces keep their ends
+					local n = math.max(1, math.ceil(h / 0.17))
+					for i = 1, n do
+						local y0, hh = y - h / 2 + (i - 0.5) * h / n, h / n
+						local half = math.abs(y0) < r and math.sqrt(r * r - y0 * y0) + math.random() * 0.07 or 0
+						for _, side in ipairs(half > 0 and {{x - w / 2, math.min(x + w / 2, -half)}, {math.max(x - w / 2, half), x + w / 2}} or {{x - w / 2, x + w / 2}}) do
+							if side[2] - side[1] > 0.04 then
+								local q = p:Clone()
+								q.Size = Vector3.new(side[2] - side[1], hh, math.abs(Z.Z) * s.Z)
+								q.CFrame = frame * CFrame.new(c.X + (side[1] + side[2]) / 2, c.Y + y0, L.Z)
+								if half > 0 and p.Name == "Sheet" then q.Color = p.Color:Lerp(Color3.fromRGB(16, 14, 13), 0.45) end
+								q.Parent = m
+							end
+						end
+					end
+				end
+				p:Destroy()
+			end
+		end
+	end
+end
+function D.HardBreach(pos, normal, r)
+	local seen, any = {}, false
+	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, r)) do
+		local m = p.Parent
+		local wall = m and plateOf[m]
+		if wall and not seen[m] then
+			seen[m] = true; any = true
+			if wall:GetAttribute("Hatch") then breakWhole(wall, -normal)
+			elseif m:GetAttribute("Frame") then
+				local c = m:GetAttribute("Frame"):PointToObjectSpace(pos)
+				cutPlate(m, c, r)
+				if isSoft(wall) then blastWall(D.Prepare(wall), pos, r, normal) end
+				-- the cut edge stays hot for a moment
+				local at = m:GetAttribute("Frame") * CFrame.new(c.X, c.Y, 0.08)
+				for i = 0, 27 do
+					local a = i / 28 * 2 * math.pi
+					local e = Instance.new("Part"); e.Name = "HotEdge"; e.Anchored = true; e.CanCollide = false; e.CanQuery = false; e.CanTouch = false; e.CastShadow = false
+					e.Size = Vector3.new(0.05, 2 * math.pi * r / 28, 0.16); e.CFrame = at * CFrame.new(math.cos(a) * r, math.sin(a) * r, 0) * CFrame.Angles(0, 0, a)
+					e.Material = Enum.Material.Neon; e.Color = Color3.fromRGB(255, 122, 40); e.Parent = workspace
+					game:GetService("TweenService"):Create(e, TweenInfo.new(5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Color = Color3.fromRGB(40, 14, 8), Transparency = 1}):Play()
+					Debris:AddItem(e, 5.1)
+				end
+			end
+		end
+	end
+	return any
 end
 
 -- Start pose for an animated hold.
@@ -2258,7 +2356,8 @@ end
 
 function D.Attach(part, m)
 	part:SetAttribute("Reinforced", true)
-	part.AncestryChanged:Connect(function() if not part.Parent then m:Destroy() end end)
+	plateOf[m] = part
+	part.AncestryChanged:Connect(function() if not part.Parent then plateOf[m] = nil; m:Destroy() end end)
 end
 
 return D

@@ -219,6 +219,48 @@ function Icons.charge(c, col)     -- 26 x 18, folded breach pad
 	local w = rect(c, 10, 6, 6, 9, DARK, nil, 1); w.ZIndex = 2
 	rect(c, 18, 0, 6, 4, col, nil, 1)
 end
+-- the other gadgets, each on a 26 x 24 canvas
+function Icons.Smoke(c, col)
+	rect(c, 8, 7, 10, 17, col, nil, 2); rect(c, 8, 13, 10, 3, DARK).ZIndex = 2; rect(c, 11, 2, 5, 5, col, nil, 1); rect(c, 17, 3, 3, 12, col, 8, 1)
+end
+function Icons.EMP(c, col)
+	corner(rect(c, 5, 6, 17, 17, col)); rect(c, 9, 1, 9, 5, col, nil, 1)
+	rect(c, 14, 8, 3, 7, DARK, 25).ZIndex = 2; rect(c, 11, 13, 6, 2, DARK).ZIndex = 2; rect(c, 11, 14, 3, 7, DARK, 25).ZIndex = 2
+end
+function Icons.Impact(c, col)
+	corner(rect(c, 5, 6, 17, 17, col)); rect(c, 9, 1, 9, 5, col, nil, 1)
+	for i = 0, 2 do rect(c, 6, 10 + i * 4, 15, 1, DARK).ZIndex = 2 end
+end
+function Icons.HardBreach(c, col)
+	rect(c, 2, 1, 22, 22, col, nil, 3); local h = rect(c, 7, 6, 12, 12, DARK); corner(h); h.ZIndex = 2
+end
+function Icons.Claymore(c, col)
+	rect(c, 3, 6, 20, 11, col, nil, 3); rect(c, 10, 2, 6, 5, col, nil, 1); rect(c, 6, 16, 2, 7, col, 12); rect(c, 18, 16, 2, 7, col, -12)
+end
+function Icons.Shield(c, col)
+	rect(c, 3, 2, 20, 21, col, nil, 2); rect(c, 12, 2, 2, 21, DARK).ZIndex = 2
+	rect(c, 5, 8, 6, 3, DARK, -30).ZIndex = 2; rect(c, 15, 8, 6, 3, DARK, 30).ZIndex = 2
+end
+function Icons.C4(c, col)
+	rect(c, 5, 3, 16, 20, col, nil, 2); rect(c, 10, 3, 1, 20, DARK).ZIndex = 2; rect(c, 15, 3, 1, 20, DARK).ZIndex = 2; rect(c, 3, 9, 20, 3, DARK).ZIndex = 2; rect(c, 17, 0, 2, 5, col)
+end
+function Icons.Wire(c, col)
+	for i = 0, 2 do ring(c, i * 7, 6, 12, col, 2) end
+	for i = 0, 2 do rect(c, 5 + i * 7, 2, 2, 6, col, 35); rect(c, 5 + i * 7, 16, 2, 6, col, -35) end
+end
+function Icons.Alarm(c, col)
+	corner(rect(c, 8, 8, 10, 10, col)); ring(c, 3, 3, 20, col, 2); local d = rect(c, 12, 12, 2, 2, DARK); d.ZIndex = 2
+end
+function Icons.BPCam(c, col)
+	rect(c, 1, 3, 3, 18, col, nil, 1); rect(c, 22, 3, 3, 18, col, nil, 1); rect(c, 4, 4, 18, 2, col); rect(c, 4, 18, 18, 2, col)
+	corner(rect(c, 8, 7, 10, 10, col)); local l = rect(c, 11, 10, 4, 4, DARK); corner(l); l.ZIndex = 2
+end
+function Icons.Drone(c, col)
+	col = col or WHITE
+	rect(c, 1, 3, 6, 18, col, nil, 2); rect(c, 19, 3, 6, 18, col, nil, 2); rect(c, 7, 8, 12, 8, col); local l = rect(c, 11, 10, 4, 4, DARK); corner(l); l.ZIndex = 2
+end
+Icons.Frag, Icons.Flash, Icons.Breach = Icons.frag, Icons.flash, Icons.charge
+local ICON_SIZE = {Frag = {18, 24}, Flash = {14, 24}, Breach = {26, 18}} -- the rest are 26 x 24
 function Icons.mouseMid(c)        -- 16 x 24, mouse with the middle button / wheel marked
 	rect(c, 0, 0, 16, 24, BADGE_COL, nil, 8)
 	rect(c, 0, 10, 16, 1, DARK).ZIndex = 2
@@ -657,10 +699,17 @@ local function actionIcon(xOff, iconFn, iw, ih, bind, attr, default)
 		t.TextStrokeTransparency = 0.6
 		local function upd() local v = plr:GetAttribute(attr); t.Text = tostring(v == nil and default or v) end
 		plr:GetAttributeChangedSignal(attr):Connect(upd); upd()
+		return ic, key, t
 	end
+	return ic, key
 end
 actionIcon(-268, Icons.swap, 32, 32, "Interact")
-actionIcon(-210, Icons.camera, 30, 20, "Drone", "HUD_Drones", 5)
+actionIcon(-210, Icons.camera, 30, 20, "Drone", "HUD_Cams", 0)
+do
+local droneParts = {actionIcon(-326, Icons.Drone, 26, 24, "DroneThrow", "HUD_Drones", 2)} -- attackers only
+local function refreshDrone() for _, d in ipairs(droneParts) do d.Visible = plr:GetAttribute("TestSide") == "Attack" and MS:GetAttribute("Mode") ~= "Match" end end
+plr:GetAttributeChangedSignal("TestSide"):Connect(refreshDrone); MS:GetAttributeChangedSignal("Mode"):Connect(refreshDrone); refreshDrone()
+end
 actionIcon(-152, Icons.pin, 20, 28, "Ping", "HUD_Pings", 4)
 
 -- world objective markers (diamond with letter + chevron)
@@ -705,6 +754,8 @@ end
 -- flashbang row (dark), current weapon (light card, dark condensed mag + smaller reserve), other weapon
 -- (dark). Left column, 150 wide, 64 px left of it: frag row and breach charge row, level with the lower
 -- rows. Rows are see-through dark grey with 4 px gaps; each has its round key badge just to its left.
+local drawGun -- also used by the kill feed
+do -- (scoped: this file is close to Luau's limit of 200 locals)
 local RC_X, RC_W = -312, 250              -- right column: offset from the right edge, width
 local LC_X, LC_W = -526, 150              -- left column
 local ROW_DARK, ROW_DARK_T = Color3.fromRGB(26, 28, 32), 0.35
@@ -733,20 +784,6 @@ local function rowKey(x, y, h, bind, mouseIcon)
 	plr.AttributeChanged:Connect(function(a) if string.sub(a, 1, 5) == "Bind_" then draw() end end)
 	return k, draw
 end
--- flashbang row
-local gadPanel = box(root, UDim2.new(1, RC_X, 1, Y_FLASH), UDim2.fromOffset(RC_W, H_FLASH), ROW_DARK, ROW_DARK_T, "FlashRow")
-rowKey(RC_X, Y_FLASH, H_FLASH, "Flash", true)
-local gadIcon = canvas(gadPanel, UDim2.fromOffset(ICON_X, H_FLASH / 2), 14, 24); Icons.flash(gadIcon)
-local gadCount = text(gadPanel, "0", 30, WHITE, FNS, UDim2.fromOffset(NUM_X, 0), UDim2.fromOffset(60, H_FLASH), Enum.TextXAlignment.Left)
-local function refreshSpecial()
-	local v = plr:GetAttribute("HUD_Special"); v = v == nil and 0 or v
-	gadCount.Text = v < 0 and "\u{221E}" or tostring(v)
-	gadCount.FontFace = v < 0 and FB or FNS
-	local tr = (v == 0) and 0.55 or 0
-	gadCount.TextTransparency = tr
-	for _, d in ipairs(gadIcon:GetChildren()) do if d.BackgroundColor3 ~= DARK then d.BackgroundTransparency = tr end end
-end
-plr:GetAttributeChangedSignal("HUD_Special"):Connect(refreshSpecial); refreshSpecial()
 -- current weapon card
 local wPanel = box(root, UDim2.new(1, RC_X, 1, Y_MAIN), UDim2.fromOffset(RC_W, H_MAIN), CARD, CARD_T, "WeaponRow")
 local wIcon = canvas(wPanel, UDim2.fromOffset(ICON_X + 2, H_MAIN / 2), 64, 22)
@@ -764,32 +801,43 @@ local sIconScale = Instance.new("UIScale"); sIconScale.Scale = 0.62; sIconScale.
 local sMag = text(oPanel, "", 30, WHITE, FNS, UDim2.fromOffset(NUM_X, 0), UDim2.fromOffset(30, H_OTHER), Enum.TextXAlignment.Left)
 sMag.AutomaticSize = Enum.AutomaticSize.X
 local sRes = text(oPanel, "", 18, WHITE, FNS, UDim2.fromOffset(110, 11), UDim2.fromOffset(60, 20), Enum.TextXAlignment.Left)
--- left column: frag (Grenade bind) + breach charge (Breach bind)
-local function sideRow(y, iconFn, iw, ih, bind, name)
-	local f = box(root, UDim2.new(1, LC_X, 1, y), UDim2.fromOffset(LC_W, H_SIDE), ROW_DARK, ROW_DARK_T, name)
-	rowKey(LC_X, y, H_SIDE, bind)
-	local ic = canvas(f, UDim2.fromOffset(ICON_X, H_SIDE / 2), iw, ih); iconFn(ic)
-	local cnt = text(f, "", 30, WHITE, FNS, UDim2.fromOffset(NUM_X, 0), UDim2.fromOffset(LC_W - NUM_X, H_SIDE), Enum.TextXAlignment.Left)
-	return f, cnt
+-- gadget rows: one for each key a gadget can be on. Flash sits above the gun, Grenade and Breach in the left column.
+-- Which gadget is on which key, and so what each row shows, comes from Loadouts.Keys; a row with nothing on it hides.
+local gadgetRows = {}
+for bind, r in pairs({Flash = {RC_X, Y_FLASH, RC_W, H_FLASH}, Grenade = {LC_X, Y_FRAG, LC_W, H_SIDE}, Breach = {LC_X, Y_CHARGE, LC_W, H_SIDE}}) do
+	local f = box(root, UDim2.new(1, r[1], 1, r[2]), UDim2.fromOffset(r[3], r[4]), ROW_DARK, ROW_DARK_T, bind .. "Row")
+	gadgetRows[bind] = {frame = f, key = rowKey(r[1], r[2], r[4], bind, bind == "Flash"), h = r[4],
+		count = text(f, "", 30, WHITE, FNS, UDim2.fromOffset(NUM_X, 0), UDim2.fromOffset(r[3] - NUM_X, r[4]), Enum.TextXAlignment.Left)}
 end
-local _, fragCount = sideRow(Y_FRAG, Icons.frag, 18, 24, "Grenade", "FragRow")
-local function refreshGadget()
-	local v = plr:GetAttribute("HUD_Gadget")
-	local inf = v ~= nil and v < 0
-	fragCount.Text = inf and "\u{221E}" or tostring(v == nil and 1 or v)
-	fragCount.FontFace = inf and FB or FNS
-end
-plr:GetAttributeChangedSignal("HUD_Gadget"):Connect(refreshGadget); refreshGadget()
-local _, chargeTxt = sideRow(Y_CHARGE, Icons.charge, 26, 18, "Breach", "ChargeRow")
-local function refreshCharge()
-	if plr:GetAttribute("ChargePlanted") then
-		chargeTxt.Text = "SET \u{00B7} " .. Binds.label("Detonate"); chargeTxt.TextColor3 = WHITE; chargeTxt.TextSize = 16; chargeTxt.FontFace = FX
-	else
-		chargeTxt.Text = plr:GetAttribute("Gadget_Breach") == false and "0" or "1"; chargeTxt.TextColor3 = WHITE; chargeTxt.TextSize = 30; chargeTxt.FontFace = FNS
+local function refreshGadgets()
+	local on = {}
+	for g, bind in pairs(Loadouts.Keys(Loadouts.Kit(plr))) do on[bind] = g end
+	for bind, r in pairs(gadgetRows) do
+		local g = on[bind]
+		r.frame.Visible = g ~= nil; r.key.Visible = g ~= nil
+		if g then
+			if r.shows ~= g then
+				r.shows = g
+				if r.icon then r.icon:Destroy() end
+				local s = ICON_SIZE[g] or {26, 24}
+				r.icon = canvas(r.frame, UDim2.fromOffset(ICON_X, r.h / 2), s[1], s[2]); Icons[g](r.icon, WHITE)
+			end
+			local n = plr:GetAttribute(Loadouts.CountAttr(g))
+			if n == nil then n = g == "Flash" and 0 or 1 end
+			local set = g == "Breach" and plr:GetAttribute("ChargePlanted") or g == "C4" and plr:GetAttribute("C4Planted")
+			r.count.Text = set and "SET \u{00B7} " .. Binds.label("Detonate") or n < 0 and "\u{221E}" or tostring(n)
+			r.count.TextSize = set and 16 or 30; r.count.FontFace = set and FX or n < 0 and FB or FNS
+			local tr = n == 0 and not set and 0.55 or 0
+			r.count.TextTransparency = tr
+			for _, d in ipairs(r.icon:GetChildren()) do if d:IsA("Frame") and d.BackgroundColor3 == WHITE and d.BackgroundTransparency < 1 then d.BackgroundTransparency = tr end end
+			for _, d in ipairs(r.icon:GetDescendants()) do if d:IsA("UIStroke") then d.Transparency = tr end end -- rings (wire, alarm, frag pin)
+		end
 	end
 end
-plr:GetAttributeChangedSignal("ChargePlanted"):Connect(refreshCharge); refreshCharge()
-plr:GetAttributeChangedSignal("Gadget_Breach"):Connect(refreshCharge)
+plr.AttributeChanged:Connect(function(a)
+	if a == "Kit" or a == "ChargePlanted" or a == "C4Planted" or a == "HUD_Gadget" or a == "HUD_Special" or a:sub(1, 4) == "Has_" or a == "Bind_Detonate" then refreshGadgets() end
+end)
+refreshGadgets()
 
 -- RELOAD: red word with the reload key badge, under the crosshair, when the equipped gun has under 5 rounds
 local reloadUI = box(root, UDim2.new(0.5, -50, 0.5, 64), UDim2.fromOffset(100, 22), WHITE, 1, "ReloadHint")
@@ -814,7 +862,7 @@ for _, id in ipairs(GunCfg.Order) do local g = GunCfg.Guns[id]; ammo[id] = {g.Ma
 local equipped, lastPrimary = nil, nil
 local loadout = {}
 local function isSecondary(id) local g = GunCfg.Guns[id]; return g and g.Class == "Pistol" end
-local function drawGun(c, id, col)
+function drawGun(c, id, col)
 	for _, d in ipairs(c:GetChildren()) do if d:IsA("GuiObject") then d:Destroy() end end -- keep the icon's UIScale
 	local fn = Icons[id] or Icons.rifle
 	fn(c, col)
@@ -911,10 +959,12 @@ if plr.Character then hookChar(plr.Character) end
 local bp0 = plr:WaitForChild("Backpack", 5)
 if bp0 then bp0.ChildAdded:Connect(function() scanLoadout(); refreshWeapons() end) end
 scanLoadout(); refreshWeapons()
+end
 
 -- ============================================================
 -- RIGHT SIDE: kill feed + score popups
 -- ============================================================
+do -- (scoped: this file is close to Luau's limit of 200 locals)
 local feed = box(root, UDim2.new(1, -1105, 0, 289), UDim2.fromOffset(1000, 200), WHITE, 1, "KillFeed")
 local feedLayout = Instance.new("UIListLayout"); feedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 feedLayout.SortOrder = Enum.SortOrder.LayoutOrder; feedLayout.Padding = UDim.new(0, 4); feedLayout.Parent = feed
@@ -939,7 +989,11 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 	mid.LayoutOrder = 2
 	local gi = canvas(mid, UDim2.fromOffset(52, 12), 64, 22); gi.Size = UDim2.fromOffset(64, 22)
 	local sc = Instance.new("UIScale"); sc.Scale = 1.05; sc.Parent = gi
-	drawGun(gi, e.gun or "Ridgeback", WHITE)
+	if ICON_SIZE[e.gun] or e.gun and Loadouts.GadgetInfo[e.gun] then -- a gadget did it
+		local s = ICON_SIZE[e.gun] or {26, 24}
+		local gc = canvas(gi, UDim2.fromOffset(32, 11), s[1], s[2]); Icons[e.gun](gc, WHITE)
+		local gs = Instance.new("UIScale"); gs.Scale = 0.8; gs.Parent = gc -- 24 px art in a 23 px row
+	else drawGun(gi, e.gun or "Ridgeback", WHITE) end
 	if e.head then local hs = canvas(mid, UDim2.fromOffset(120, 12), 24, 24); local s2 = Instance.new("UIScale"); s2.Scale = 0.85; s2.Parent = hs; Icons.headshot(hs) end
 	nameBox(row, e.victim or "?", col(e.victimTeam), 3)
 	task.delay(6, function()
@@ -953,7 +1007,9 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 	for _, r in ipairs(feed:GetChildren()) do if r:IsA("Frame") then table.insert(rows, r) end end
 	if #rows > 5 then table.sort(rows, function(a, b) return a.LayoutOrder > b.LayoutOrder end); rows[1]:Destroy() end
 end)
+end
 
+do
 local pops = box(root, UDim2.new(1, -420, 0, 574), UDim2.fromOffset(310, 220), WHITE, 1, "ScorePopups")
 local popLayout = Instance.new("UIListLayout"); popLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 popLayout.SortOrder = Enum.SortOrder.LayoutOrder; popLayout.Padding = UDim.new(0, 6); popLayout.Parent = pops
@@ -972,6 +1028,7 @@ HUD.Score.OnClientEvent:Connect(function(points, label)
 		task.wait(0.45); p:Destroy()
 	end)
 end)
+end
 
 -- ============================================================
 -- per frame: compass + room

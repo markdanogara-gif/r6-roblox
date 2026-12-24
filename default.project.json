@@ -13,6 +13,8 @@
       "MatchMap": { "$path": "src/server/MatchMap.lua" },
       "MatchProps": { "$path": "src/server/MatchProps.lua" },
       "MatchBots": { "$path": "src/server/MatchBots.lua" },
+      "GadgetServer": { "$path": "src/server/GadgetServer.server.lua" },
+      "RappelServer": { "$path": "src/server/RappelServer.server.lua" },
       "TestGround": { "$path": "src/server/TestGround.server.lua" },
       "MatchServer": { "$path": "src/server/MatchServer.server.lua" }
     },
@@ -33,6 +35,7 @@
         "ArmMeshes": { "$path": "src/shared/Guns/ArmMeshes.lua" },
         "RecruitMesh": { "$path": "src/shared/Guns/RecruitMesh.lua" },
         "Melee": { "$path": "src/shared/Guns/Melee.lua" },
+        "Gadgets": { "$path": "src/shared/Guns/Gadgets.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
       }
     },
@@ -51,6 +54,9 @@
         "MatchClient": { "$path": "src/client/MatchClient.client.lua" },
         "HoleClient": { "$path": "src/client/HoleClient.client.lua" },
         "GlassClient": { "$path": "src/client/GlassClient.client.lua" },
+        "GadgetClient": { "$path": "src/client/GadgetClient.client.lua" },
+        "CameraClient": { "$path": "src/client/CameraClient.client.lua" },
+        "RappelClient": { "$path": "src/client/RappelClient.client.lua" },
         "TestMenu": { "$path": "src/client/TestMenu.client.lua" },
         "TestGroundClient": { "$path": "src/client/TestGroundClient.client.lua" },
         "SfxClient": { "$path": "src/client/SfxClient.client.lua" }
@@ -66,3 +72,4 @@
     }
   }
 }
+

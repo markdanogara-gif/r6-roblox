@@ -14,11 +14,11 @@ B.List = { -- action, label, default (shown in Settings in this order)
 	{"Inspect", "Inspect weapon", "I"},
 	{"Primary", "Primary weapon", "One"},
 	{"Secondary", "Secondary weapon", "Two"},
-	{"Breach", "Breach charge (equip / detonate)", "Three"},
-	{"Detonate", "Detonate breach charge", "Four"},
+	{"Breach", "Placed gadget (take out / detonate)", "Three"},
+	{"Detonate", "Detonate", "Four"},
 	{"Grenade", "Grenade (hold, release to throw)", "X"},
-	{"Flash", "Flashbang (hold, release to throw)", "MouseButton3"},
-	{"Interact", "Interact / place charge (hold)", "F"},
+	{"Flash", "Flashbang / second gadget", "MouseButton3"},
+	{"Interact", "Interact / set up gadget (hold)", "F"},
 	{"LeanLeft", "Lean left", "Q"},
 	{"LeanRight", "Lean right", "E"},
 	{"Crouch", "Crouch", "C"},
@@ -26,9 +26,10 @@ B.List = { -- action, label, default (shown in Settings in this order)
 	{"Melee", "Melee", "V"},
 	{"Sprint", "Sprint (tap while moving forward)", "LeftShift"},
 	{"SlowWalk", "Slow walk (hold)", "LeftAlt"},
-	{"Vault", "Vault", "Space"},
+	{"Vault", "Vault / rappel (hold) / drone hop", "Space"},
 	{"Ping", "Ping", "Z"},
-	{"Drone", "Drone (shown on the HUD; drones not built yet)", "Five"},
+	{"Drone", "Cameras / drones", "Five"},
+	{"DroneThrow", "Throw a drone (attackers)", "Six"},
 	{"Cursor", "Free cursor", "M"},
 	{"TestMenu", "Side / loadout menu (testing ground)", "L"},
 	{"TargetPing", "Show / hide target markers (testing ground)", "T"},
@@ -65,8 +66,12 @@ function B.keyCode(action) -- KeyCode or nil for mouse buttons
 end
 local SHORT = {MouseButton1 = "LMB", MouseButton2 = "RMB", MouseButton3 = "MMB", LeftShift = "SHIFT", RightShift = "RSHIFT",
 	LeftControl = "CTRL", RightControl = "RCTRL", LeftAlt = "ALT", RightAlt = "RALT", Space = "SPACE",
-	One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0"}
-function B.label(action) local b = B.get(action); return SHORT[b] or b:upper() end
+	One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9", Zero = "0",
+	-- long key names, kept short enough for the HUD's key badges
+	Return = "ENTER", Backspace = "BKSP", CapsLock = "CAPS", PageUp = "PGUP", PageDown = "PGDN", Insert = "INS", Delete = "DEL",
+	LeftBracket = "[", RightBracket = "]", BackSlash = "\\", Slash = "/", Comma = ",", Period = ".", Semicolon = ";", Quote = "'",
+	Minus = "-", Equals = "=", Backquote = "`"}
+function B.label(action) local b = B.get(action); return SHORT[b] or b:gsub("^Keypad", "KP"):upper():sub(1, 6) end
 -- valid binding name? (server uses this to validate saved binds)
 function B.valid(name)
 	if type(name) ~= "string" or #name > 24 then return false end

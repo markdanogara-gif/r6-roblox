@@ -2,7 +2,7 @@
 -- You start on the selection menu (TestMenu: side, operator, loadout) and only enter once you deploy. The house
 -- then has to be cleared of targets, one floor at a time; when it's empty the drill starts again.
 -- Only runs while MatchState.Mode is "Training"; a match closes the menu and hands everyone the full kit as before.
--- Player attributes: InMenu, TestSide, Operator, TestSecondary, Gadget_<Id>. Drill state: MatchState HouseFloor /
+-- Player attributes: InMenu, TestSide, Operator, TestSecondary, Kit ("Frag,Claymore"). Drill state: MatchState HouseFloor /
 -- HouseLeft / HouseTotal / HouseEnds. Targets are tagged HouseTarget (TestGroundClient draws their markers).
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -101,8 +101,7 @@ local function applyKit(plr, char)
 	end
 	local extra = L.Tool[kit.Secondary] and ServerStorage:FindFirstChild(L.Tool[kit.Secondary])
 	if extra then extra:Clone().Parent = pack end
-	plr:SetAttribute("HUD_Gadget", table.find(kit.Gadgets, "Frag") and -1 or 0)
-	plr:SetAttribute("HUD_Special", table.find(kit.Gadgets, "Flash") and -1 or 0)
+	for g in pairs(L.GadgetInfo) do plr:SetAttribute(L.CountAttr(g), table.find(kit.Gadgets, g) and -1 or 0) end
 end
 local function onCharacter(plr, char)
 	char:WaitForChild("HumanoidRootPart", 10)
@@ -133,7 +132,7 @@ remote.OnServerEvent:Connect(function(plr, what, choice)
 		chosen[plr] = kit
 		plr:SetAttribute("TestSide", kit.Side); plr:SetAttribute("Operator", kit.Operator)
 		plr:SetAttribute("TestSecondary", kit.Secondary)
-		for g in pairs(L.GadgetInfo) do plr:SetAttribute("Gadget_" .. g, table.find(kit.Gadgets, g) ~= nil) end
+		plr:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
 		plr:SetAttribute("InMenu", nil)
 		if floorNo == 0 then startDrill() end
 		plr:LoadCharacter()
@@ -151,7 +150,7 @@ MS:GetAttributeChangedSignal("Mode"):Connect(function()
 	if training() then
 		for _, p in ipairs(Players:GetPlayers()) do
 			local kit = chosen[p]
-			if kit then for g in pairs(L.GadgetInfo) do p:SetAttribute("Gadget_" .. g, table.find(kit.Gadgets, g) ~= nil) end
+			if kit then p:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
 			else p:SetAttribute("InMenu", true) end -- joined during the match
 		end
 		startDrill()
@@ -159,7 +158,11 @@ MS:GetAttributeChangedSignal("Mode"):Connect(function()
 		clearTargets()
 		for _, p in ipairs(Players:GetPlayers()) do
 			p:SetAttribute("InMenu", nil); hold(p, false)
-			for g in pairs(L.GadgetInfo) do p:SetAttribute("Gadget_" .. g, nil) end
+			p:SetAttribute("Kit", nil)
+			for g in pairs(L.GadgetInfo) do -- the match kit isn't counted by these (frags and flashbangs are)
+				local a = L.CountAttr(g)
+				if a:sub(1, 4) == "Has_" then p:SetAttribute(a, nil) end
+			end
 		end
 	end
 end)

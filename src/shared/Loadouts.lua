@@ -20,14 +20,50 @@ L.GunInfo = {
 	Hornet = {Destruction = "Low", Control = 4, Attachments = {"HOLO SIGHT", "FOLDING STOCK"}},
 	Warden = {Destruction = "Low", Control = 1, Attachments = {"IRON SIGHTS"}},
 }
--- gadgets by side. Defenders' stay blank until Mark introduces them
-L.Gadgets = {Attack = {"Breach", "Frag", "Flash"}, Defense = {}}
+-- gadgets by side: models and numbers in Guns/Gadgets, Guns/Grenade and Guns/BreachCharge
+L.Gadgets = {
+	Attack = {"Breach", "Frag", "Flash", "Smoke", "HardBreach", "Claymore", "EMP"},
+	Defense = {"Shield", "C4", "Impact", "Wire", "Alarm", "BPCam"},
+}
 L.GadgetSlots = 2
 L.GadgetInfo = {
 	Breach = {"BREACH CHARGE", "Sticks to walls and hatches and blows them open when you set it off."},
 	Frag = {"FRAG GRENADE", "Hold it to cook it, let go to throw. Explodes on a timer."},
 	Flash = {"FLASHBANG", "Blinds and deafens anyone looking at it when it goes off."},
+	Smoke = {"SMOKE GRENADE", "Pours out a thick cloud you can't see through for 12 seconds."},
+	HardBreach = {"HARD BREACH CHARGE", "Burns a crouch-sized hole through reinforced walls. Goes off by itself."},
+	Claymore = {"CLAYMORE", "Stands on the floor and explodes when a defender crosses its lasers."},
+	EMP = {"IMPACT EMP GRENADE", "Goes off where it lands and switches off defender electronics for 9 seconds, even through walls."},
+	Shield = {"DEPLOYABLE SHIELD", "Bulletproof cover with viewing slits. Explosives destroy it."},
+	C4 = {"NITRO CELL", "Throw it, it sticks where it lands, then set it off when you like."},
+	Impact = {"IMPACT GRENADE", "Explodes on contact. Opens soft walls and hatches."},
+	Wire = {"BARBED WIRE", "Slows attackers to half speed and rattles when they move. Two hits clear it."},
+	Alarm = {"PROXIMITY ALARM", "Sticks where you throw it and beeps when an attacker comes within 3 metres."},
+	BPCam = {"BULLETPROOF CAMERA", "An extra camera. The front stops bullets and it sees through smoke."},
 }
+
+-- ===== which key a gadget is on =====
+-- Grenades are on Grenade (X), a flashbang on Flash (middle mouse), things you place on Breach (3). If both of
+-- your gadgets want the same key, the second one takes Flash.
+local PLACED = {Breach = true, HardBreach = true, Claymore = true, Shield = true, C4 = true, Wire = true, Alarm = true, BPCam = true}
+L.FULL = {"Frag", "Flash", "Breach"} -- everyone's kit in a live match
+function L.Keys(kit)
+	local keys, taken = {}, {}
+	for _, g in ipairs(kit) do
+		local want = g == "Flash" and "Flash" or PLACED[g] and "Breach" or "Grenade"
+		if taken[want] then want = "Flash" end
+		keys[g] = want; taken[want] = true
+	end
+	return keys
+end
+function L.Kit(plr) -- what this player carries now (attribute Kit, set by TestGround; no attribute = the match kit)
+	local k = plr:GetAttribute("Kit")
+	return type(k) == "string" and (k == "" and {} or string.split(k, ",")) or L.FULL
+end
+function L.BindFor(plr, gadget) return L.Keys(L.Kit(plr))[gadget] end -- an action name for Binds, or nil if they don't carry it
+function L.CountAttr(gadget) -- the player attribute with how many are left (-1 = endless)
+	return gadget == "Frag" and "HUD_Gadget" or gadget == "Flash" and "HUD_Special" or "Has_" .. gadget
+end
 
 local function pick(list, want) return table.find(list, want) and want or list[1] end
 -- turns whatever a client sent into a loadout that's allowed (or nil if it isn't a side)

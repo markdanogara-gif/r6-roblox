@@ -26,7 +26,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	if gp or not Binds.is(i, "Melee") then return end
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 or _G.MechMenuOpen or plr:GetAttribute("MatchFrozen") then return end
+	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("MatchFrozen") then return end
 	if os.clock() - lastSwing < Melee.COOLDOWN then return end
 	lastSwing = os.clock()
 	local kind = targetKind()

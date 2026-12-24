@@ -44,6 +44,13 @@ local function blocked() return _G.MechMenuOpen == true or plr:GetAttribute("Mat
 plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() -- prep phase over: rifle out
 	if not plr:GetAttribute("MatchFrozen") and plr:GetAttribute("MatchRole") then equip(gunTool(GUNS[1])) end
 end)
+task.spawn(function() -- defenders aren't held in prep: rifle out as soon as the round starts
+	remotes:WaitForChild("Match").OnClientEvent:Connect(function(what)
+		if what ~= "RoundStart" or plr:GetAttribute("MatchRole") ~= "Defense" then return end
+		task.wait(0.3)
+		if not currentGun() then equip(gunTool(GUNS[1])) end
+	end)
+end)
 local Sfx = require(RS:WaitForChild("Sfx"))
 local function detonate()
 	Sfx.Play("BreachClick", plr.Character and plr.Character:FindFirstChild("Head")) -- the blast itself comes from the server

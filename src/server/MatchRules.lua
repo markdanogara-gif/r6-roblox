@@ -19,10 +19,10 @@ M.CFG = {
 
 -- How good the bots are. Angles in degrees, times in seconds.
 M.BOT = {
-	React = {0.55, 0.95},             -- between seeing you and the first shot
-	SpreadFirst = 7, SpreadSettled = 2.6, SettleTime = 2, -- aim error, shrinking while it keeps seeing you
+	React = {0.7, 1.2},               -- between seeing you and the first shot
+	SpreadFirst = 9, SpreadSettled = 3.5, SettleTime = 3, -- aim error, shrinking while it keeps seeing you
 	SpreadPerSpeed = 0.12,            -- extra error per stud/s you (or it) are moving
-	Damage = 18, HeadMult = 1.5,      -- lower than a player's rifle, and no one-shot headshots
+	Damage = 14, HeadMult = 1.5,      -- lower than a player's rifle, and no one-shot headshots
 	Burst = {3, 5}, Pause = {0.5, 1}, RateMult = 1.4, Reload = 2.8,
 	ViewAngle = 120, ViewRange = 75, HearRange = 70,
 	WalkSpeed = 10,

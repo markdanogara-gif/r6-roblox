@@ -243,6 +243,10 @@ local function shatter(b)
 			local side = rng:NextNumber() < 0.2 and -0.6 or 1 -- some always comes back at you
 			local vel = n * side * (rng:NextNumber(1.2, 3.2) + near * b.power * rng:NextNumber(0.5, 1.1))
 				+ b.cf:VectorToWorldSpace(dist > 0.01 and out.Unit or Vector3.zero) * (near * b.power * 0.35 + rng:NextNumber(0, 0.8))
+			-- barricade slats still in the way: it bounces off them and drops on its own side
+			local flat = Vector3.new(vel.X, 0, vel.Z)
+			local wall = workspace:Raycast(cf.Position, flat.Unit * (flat.Magnitude * 0.45 + 0.6), ray)
+			if wall and wall.Instance:GetAttribute("BarricadePlank") then vel -= flat * 1.35 end
 			-- where it will come down
 			local floor, at = cf.Position.Y - 60, cf.Position
 			local fall = 0.45

@@ -1772,9 +1772,24 @@ local function planksOf(m)
 	return t
 end
 
+-- A hit on a window's barricade carries on into the pane behind it: a punch shatters it, a bullet counts as a hit on
+-- the glass. Only where there is glass behind that spot, not where the barricade hangs over the frame or the wall.
+local function glassBehind(pos, kind, push)
+	if push.Magnitude < 0.1 then return end
+	local list = {}
+	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, 3)) do if p:GetAttribute("Glass") then table.insert(list, p) end end
+	if #list == 0 then return end
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Include; rp.FilterDescendantsInstances = list
+	-- (bullets: GunServer picks the shot up again 1.1 studs on, so anything past that it hits by itself)
+	local res = workspace:Raycast(pos, push.Unit * (kind == "melee" and 3 or 1.1), rp)
+	if not res then return end
+	if kind == "melee" then breakGlass(res.Instance, res.Position, push, 12) else shootGlass(res.Instance, res.Position, push) end
+end
+
 function D.HitBarricade(part, pos, kind, push)
 	local B = D.BARRICADE
 	local m = part.Parent
+	glassBehind(pos, kind, push)
 	local up = m:GetAttribute("Up") or Vector3.yAxis
 	if kind == "melee" then
 		local fx = sfx(pos, "BarricadeMelee"); dust(fx, Color3.fromRGB(170,150,110), 14, 0.6, 8)

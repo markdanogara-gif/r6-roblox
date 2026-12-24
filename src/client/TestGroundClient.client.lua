@@ -36,7 +36,7 @@ local function frame(parent, color, tr, pos, size)
 end
 
 -- objective: light box with a tick square
-local goal = frame(root, Color3.fromRGB(226, 227, 225), 0.08, UDim2.fromOffset(40, 36), UDim2.fromOffset(396, 48))
+local goal = frame(root, Color3.fromRGB(226, 227, 225), 0.08, UDim2.fromOffset(40, 72), UDim2.fromOffset(396, 48))
 local tick = frame(goal, WHITE, 1, UDim2.fromOffset(14, 14), UDim2.fromOffset(20, 20))
 local ts = Instance.new("UIStroke"); ts.Color = Color3.fromRGB(30, 32, 36); ts.Thickness = 2; ts.Parent = tick
 local tickFill = frame(tick, ORANGE, 0, UDim2.fromOffset(4, 4), UDim2.fromOffset(12, 12))

@@ -91,7 +91,7 @@ end
 -- ===== 3D pictures of guns and gadgets =====
 local function picture(parent, x, y, w, h, what)
 	local v = box(parent, x, y, w, h, WHITE, 1, "ViewportFrame")
-	v.Ambient = Color3.fromRGB(150, 155, 165); v.LightColor = Color3.fromRGB(255, 250, 240); v.LightDirection = Vector3.new(-1, -1.4, -0.8)
+	v.Ambient = Color3.fromRGB(225, 230, 240); v.LightColor = Color3.fromRGB(255, 250, 240); v.LightDirection = Vector3.new(-1, -1.4, -0.8)
 	local model
 	if C.Guns[what] then
 		local list; model, list = M.Build(what, true)

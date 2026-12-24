@@ -17,7 +17,7 @@ local templates = {} -- ["1Grip"] -> MeshPart
 A.Ready = false      -- true once every mesh is built
 
 local function dress(p, name, color)
-	p.Name = name; p.Color = color; p.Material = Enum.Material.Fabric
+	p.Name = name; p.Color = color; p.Material = color == A.GLOVE and Enum.Material.SmoothPlastic or Enum.Material.Fabric -- fabric is too coarse on fingers
 	p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
 	return p
 end

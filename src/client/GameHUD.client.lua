@@ -1033,7 +1033,7 @@ task.spawn(function()
 				t.Visible = false                                  -- old ammo text (now in the weapon panel)
 			elseif t.AnchorPoint == Vector2.new(0, 1) then
 				-- controls help: top-left, small
-				t.AnchorPoint = Vector2.new(0, 0); t.Position = UDim2.new(0, 16, 0.33, 0); t.TextSize = 12
+				t.AnchorPoint = Vector2.new(0, 0); t.Position = UDim2.new(0, 16, 0.37, 0); t.TextSize = 12
 				t.TextTransparency = 0.25; t.TextYAlignment = Enum.TextYAlignment.Top; t.TextWrapped = true; t.Size = UDim2.fromOffset(340, 80)
 			elseif t.AnchorPoint == Vector2.new(0.5, 0) then
 				t.Position = UDim2.new(0.5, 0, 0, 104); t.TextSize = 14  -- cursor / lean status, below the top bar

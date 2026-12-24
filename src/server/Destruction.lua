@@ -25,6 +25,8 @@ D.WOOD = WOOD
 -- clear it, while hammering one spot only breaks that slat. Melee: each hit breaks MeleeSlats slats,
 -- and hit number MeleeHitsToClear smashes whatever is left.
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
+	Buckles = {5, 9}, -- the rails' joint plates sit under these slats (counted from the top)
+	WindowW = 4.3, WindowH = 6, WallFace = 0.5, -- a doorway barricade's size; WallFace = half the window frame's depth
 	Thick = 0.22, Color = Color3.fromRGB(100,104,58), Paint = Color3.fromRGB(212,146,50), Stroke = 0.2, MarkSize = 0.5,
 	Rail = Color3.fromRGB(186,124,46), RailT = 0.05, Bolt = Color3.fromRGB(118,96,72), BoltD = 0.1, Peg = Color3.fromRGB(150,148,140)}
 -- Barricade timelines, in seconds of the hold (MechanicsServer hold = Done). Mark (Dec 21): build ~2.5 s,
@@ -46,6 +48,7 @@ D.SOFT = {BulletsPerHole = 12, WearRadius = 0.55, BulletHole = 0.42}
 -- impact effects + sounds. Sounds are Sfx cues (ReplicatedStorage.Sfx), preloaded on every client:
 -- WallPunch / WallBullet are cut from Mark's recordings (several variants each, picked at random).
 local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
+local Art = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("HoleArt")) -- where bullet holes sit
 -- Soft-wall BULLET impact sound, picked in the test map's Settings -> Sound (preview buttons there).
 -- 0 = Mark's recording (WallBullet), 1-5 = the earlier candidates. Same order as SOFT_HIT in Settings.client.lua.
 D.SOFT_HIT_OPTIONS = {[0] = "WallBullet", "SoftHit1", "SoftHit2", "SoftHit3", "SoftHit4", "SoftHit5"}
@@ -476,7 +479,6 @@ D.WALL = {
 	TornEdge = Color3.fromRGB(236,231,219), -- raw plaster showing along a torn edge
 	LathH = 0.2, LathGap = 0.08, -- lath strip height and gap between strips
 	StudW = 0.28, StudPitch = 1.6,
-	BulletMark = 0.36,       -- width of a bullet hole's torn crater (the black core is just under half of it)
 	MaxBulletMarks = 160,    -- bullet holes kept per wall (oldest go first)
 	MaxMarks = 1500,         -- torn edges / chips kept per panel (oldest go first)
 }
@@ -797,7 +799,9 @@ local function tornEdge(data, L, pts)
 		end
 	end
 	while #data.marks > W.MaxMarks do
-		local m = table.remove(data.marks, 1); m.part:Destroy()
+		local i = 1
+		while data.marks[i] and data.marks[i].bullet do i += 1 end -- bullet holes have a limit of their own
+		table.remove(data.marks, i).part:Destroy()
 	end
 end
 
@@ -1126,41 +1130,56 @@ local function punchRim(data, u, v, r, side)
 		end
 	end
 	while #data.marks > W.MaxMarks do
-		local m = table.remove(data.marks, 1); m.part:Destroy()
+		local i = 1
+		while data.marks[i] and data.marks[i].bullet do i += 1 end -- bullet holes have a limit of their own
+		table.remove(data.marks, i).part:Destroy()
 	end
+end
+
+local function holePart(pos, n, d, seed, hard)
+	seed = seed or math.random(1, 2 ^ 30)
+	local p = Instance.new("Part")
+	p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	p.Transparency = 1
+	local cf, size, look = Art.place(pos, n, d, seed, hard)
+	p.Size = size; p.CFrame = cf
+	p:SetAttribute("Look", look); p:SetAttribute("Shot", seed)
+	return p
 end
 
 -- One bullet hole: a see-through square just off the plaster. The picture (torn paper, raw plaster, black core)
 -- is drawn on it by each player's own client (HoleClient, HoleArt). d = the way the bullet travels, wall-local.
-local function bulletMark(data, u, v, side, d)
+local function bulletMark(data, u, v, side, d, seed)
 	if data.built and not onSkin(data, side, u, v) then return end
-	local W = D.WALL
 	local n = data.tA * side
-	local flat = d - n * d:Dot(n)
-	local glancing = flat.Magnitude > 0.5 -- 30 degrees or more off straight-on: the crater trails back towards the shooter
-	local a = math.random() * math.pi * 2
-	local x = glancing and flat.Unit or data.uA * math.cos(a) + data.vA * math.sin(a)
-	local size = W.BulletMark / 0.8 * (0.88 + math.random() * 0.24)
-	local p = Instance.new("Part")
-	p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-	p.Transparency = 1; p.Size = Vector3.new(size, size, 0.02)
-	data.markN = (data.markN or 0) + 1 -- a hair apart so overlapping holes don't flicker
-	local at = data.uA * u + data.vA * v + n * (data.thick / 2 + 0.002 + (data.markN % 12) * 0.0006 - 0.01)
-	p.CFrame = data.cf * CFrame.fromMatrix(at, -x, (-n):Cross(-x), -n)
-	p:SetAttribute("Look", glancing and math.random(5, 6) or math.random(1, 4))
+	local p = holePart(data.cf * (data.uA * u + data.vA * v + n * (data.thick / 2)), data.cf:VectorToWorldSpace(n), data.cf:VectorToWorldSpace(d), seed, false)
 	p.Parent = decorOf(data)
 	CS:AddTag(p, "BulletHole")
-	table.insert(data.marks, {part = p, u = u, v = v, side = side, r = W.BulletMark * 0.3, bullet = true})
-	data.bullets = (data.bullets or 0) + 1
-	if data.bullets > W.MaxBulletMarks then
-		for i, m in ipairs(data.marks) do
-			if m.bullet then m.part:Destroy(); table.remove(data.marks, i); break end
-		end
+	table.insert(data.marks, {part = p, u = u, v = v, side = side, r = Art.WIDTH * 0.3, bullet = true})
+	local count, oldest = 0, nil
+	for i, m in ipairs(data.marks) do
+		if m.bullet then count += 1; oldest = oldest or i end
 	end
+	if count > D.WALL.MaxBulletMarks then table.remove(data.marks, oldest).part:Destroy() end
+end
+
+-- Bullets on anything solid (brick, beams, floors, steel plates): a small chip that goes when the part goes.
+local hardHoles = {}
+function D.HardMark(part, pos, normal, dir, seed)
+	if not part.Anchored or part.Transparency > 0.9 or part:GetAttribute("Glass") then return end
+	for i = #hardHoles, 1, -1 do if not hardHoles[i].Parent then table.remove(hardHoles, i) end end
+	local folder = workspace:FindFirstChild("BulletHoles")
+	if not folder then folder = Instance.new("Folder"); folder.Name = "BulletHoles"; folder.Parent = workspace end
+	local p = holePart(pos, normal, dir, seed, true)
+	p.Parent = folder
+	CS:AddTag(p, "BulletHole")
+	table.insert(hardHoles, p)
+	if #hardHoles > 200 then table.remove(hardHoles, 1):Destroy() end
+	part.Destroying:Once(function() p:Destroy() end)
 end
 
 -- Bullets on soft walls: a bullet hole on both faces, dust, and wear. Only enough hits on one spot open the wall.
-local function softBullet(data, pos, push)
+local function softBullet(data, pos, push, seed)
 	local S, W = D.SOFT, D.WALL
 	if data.floor then build(data) end
 	local lp = data.cf:PointToObjectSpace(pos)
@@ -1184,7 +1203,7 @@ local function softBullet(data, pos, push)
 		table.insert(data.marks, {part = mk, u = u, v = v})
 	else
 		local d = data.cf:VectorToObjectSpace(push)
-		bulletMark(data, u, v, -dirT, d)
+		bulletMark(data, u, v, -dirT, d, seed)
 		-- a slanted shot comes out a little further along
 		local k = math.abs(d:Dot(data.tA)) > 0.2 and data.thick / math.abs(d:Dot(data.tA)) or 0
 		bulletMark(data, u + d:Dot(data.uA) * k, v + d:Dot(data.vA) * k, dirT, d)
@@ -1224,7 +1243,8 @@ local function isSoft(p) return (p:GetAttribute("SoftPanel") or p:GetAttribute("
 
 -- kind: "bullet" | "melee". Returns true if the hit was on something breakable (for penetration).
 
-function D.Damage(part, pos, kind, dir)
+-- seed: the shooter's own number for this shot (see HoleArt.place)
+function D.Damage(part, pos, kind, dir, seed)
 	if not part or not part.Parent then return false end
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
@@ -1264,7 +1284,7 @@ function D.Damage(part, pos, kind, dir)
 				chunks(CFrame.new(pos), D.WALL.Plaster, 8, push)
 			end
 		else
-			softBullet(data, pos, push)
+			softBullet(data, pos, push, seed)
 		end
 		return true
 	end
@@ -1450,7 +1470,7 @@ end
 -- which of the 4 staples (D.BARRICADE_TIME.Staples index) fastens rail segment seg (1 = top) on side (-1 left,
 -- 1 right): the top staples fix the top + middle segments, the bottom staples the bottom one
 local function stapleIndex(seg, side) return (seg <= 2 and 0 or 2) + (side < 0 and 1 or 2) end
-local function segOfRow(row, planks) return math.clamp(math.ceil(row / (planks / 3) - 1e-6), 1, 3) end
+local function segOfRow(row) local b = D.BARRICADE.Buckles; return row <= b[1] and 1 or row <= b[2] and 2 or 3 end
 
 -- The brushed X with drips, in "mark" coordinates (studs, origin = centre of the X, x = builder's right, y up).
 -- GUI clipping can't cut rotated frames at a slat's edge (they either spill over the next slat or vanish),
@@ -1577,7 +1597,13 @@ function D.BarricadeStart(slot, fromPos)
 	local B = D.BARRICADE
 	local T = D.BARRICADE_TIME
 	local centre, uW, vW, tW, W, H = frameFor(slot, fromPos)
-	-- doorways leave one slat-height open along the bottom (drones / grenades); windows go all the way down
+	if slot:GetAttribute("Window") then
+		-- same barricade as a doorway's, hung on the face of the wall: its bottom buckle is level with the sill
+		local sill = slot.Position - vW * (H / 2)
+		W, H = B.WindowW, B.WindowH
+		centre = sill + vW * (H / 2 - H * (B.Planks - B.Buckles[2]) / B.Planks) + tW * (B.WallFace + B.Thick / 2 + 0.01)
+	end
+	-- doorways leave one slat-height open along the bottom (drones / grenades); windows have no gap
 	local gap = slot:GetAttribute("DoorSlot") and 1 or 0
 	local pitch = H / (B.Planks + gap)
 	local bottom = centre - vW * (H/2) + vW * (pitch * gap)
@@ -1613,7 +1639,7 @@ function D.BarricadeStart(slot, fromPos)
 			paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Front)
 		end
 		-- rails, bolts, joints, pegs (builder's side only)
-		local seg = segOfRow(row, B.Planks)
+		local seg = segOfRow(row)
 		local zF = B.Thick / 2
 		for _, sx in ipairs({-1, 1}) do
 			local at = T.Staples[stapleIndex(seg, sx)]
@@ -1624,8 +1650,7 @@ function D.BarricadeStart(slot, fromPos)
 					p.CFrame * CFrame.new(sx * railX, 0, zF + B.RailT + 0.0175) * FACING, B.Bolt, Enum.Material.Metal, Enum.PartType.Cylinder)
 				bolt:SetAttribute("At", at)
 			end
-			local last = math.floor(B.Planks / 3 + 0.5)
-			if row % last == 0 and row < B.Planks then -- joint plate where two rail segments meet
+			if row == B.Buckles[1] or row == B.Buckles[2] then -- joint plate where two rail segments meet
 				local j = deco(p, "Joint", Vector3.new(railW + 0.05, 0.07, B.RailT + 0.02),
 					p.CFrame * CFrame.new(sx * railX, -pitch / 2, zF + B.RailT / 2), B.Rail:Lerp(Color3.new(0,0,0), 0.3), Enum.Material.Metal)
 				j:SetAttribute("At", at)
@@ -1698,7 +1723,7 @@ function D.BarricadeStaplePos(m, i)
 	local top, bottom, vW, uW, tW, W = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("T"), m:GetAttribute("W")
 	local seg, sx = (i <= 2) and 1 or 3, (i % 2 == 1) and -1 or 1
 	local h = (top - bottom):Dot(vW)
-	return top - vW * (h * (seg - 0.5) / 3) + uW * sx * ((W - 0.3) / 2 - 0.17) + tW * (B.Thick / 2 + B.RailT + 0.05)
+	return top - vW * (h * (seg == 1 and B.Buckles[1] / 2 or (B.Buckles[2] + B.Planks) / 2) / B.Planks) + uW * sx * ((W - 0.3) / 2 - 0.17) + tW * (B.Thick / 2 + B.RailT + 0.05)
 end
 
 function D.BarricadeFinish(m)

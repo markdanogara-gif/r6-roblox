@@ -25,6 +25,8 @@ D.WOOD = WOOD
 -- clear it, while hammering one spot only breaks that slat. Melee: each hit breaks MeleeSlats slats,
 -- and hit number MeleeHitsToClear smashes whatever is left.
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
+	Buckles = {5, 9}, -- the rails' joint plates sit under these slats (counted from the top)
+	WindowW = 4.3, WindowH = 6, WallFace = 0.5, -- a doorway barricade's size; WallFace = half the window frame's depth
 	Thick = 0.22, Color = Color3.fromRGB(100,104,58), Paint = Color3.fromRGB(212,146,50), Stroke = 0.2, MarkSize = 0.5,
 	Rail = Color3.fromRGB(186,124,46), RailT = 0.05, Bolt = Color3.fromRGB(118,96,72), BoltD = 0.1, Peg = Color3.fromRGB(150,148,140)}
 -- Barricade timelines, in seconds of the hold (MechanicsServer hold = Done). Mark (Dec 21): build ~2.5 s,
@@ -1468,7 +1470,7 @@ end
 -- which of the 4 staples (D.BARRICADE_TIME.Staples index) fastens rail segment seg (1 = top) on side (-1 left,
 -- 1 right): the top staples fix the top + middle segments, the bottom staples the bottom one
 local function stapleIndex(seg, side) return (seg <= 2 and 0 or 2) + (side < 0 and 1 or 2) end
-local function segOfRow(row, planks) return math.clamp(math.ceil(row / (planks / 3) - 1e-6), 1, 3) end
+local function segOfRow(row) local b = D.BARRICADE.Buckles; return row <= b[1] and 1 or row <= b[2] and 2 or 3 end
 
 -- The brushed X with drips, in "mark" coordinates (studs, origin = centre of the X, x = builder's right, y up).
 -- GUI clipping can't cut rotated frames at a slat's edge (they either spill over the next slat or vanish),
@@ -1595,7 +1597,13 @@ function D.BarricadeStart(slot, fromPos)
 	local B = D.BARRICADE
 	local T = D.BARRICADE_TIME
 	local centre, uW, vW, tW, W, H = frameFor(slot, fromPos)
-	-- doorways leave one slat-height open along the bottom (drones / grenades); windows go all the way down
+	if slot:GetAttribute("Window") then
+		-- same barricade as a doorway's, hung on the face of the wall: its bottom buckle is level with the sill
+		local sill = slot.Position - vW * (H / 2)
+		W, H = B.WindowW, B.WindowH
+		centre = sill + vW * (H / 2 - H * (B.Planks - B.Buckles[2]) / B.Planks) + tW * (B.WallFace + B.Thick / 2 + 0.01)
+	end
+	-- doorways leave one slat-height open along the bottom (drones / grenades); windows have no gap
 	local gap = slot:GetAttribute("DoorSlot") and 1 or 0
 	local pitch = H / (B.Planks + gap)
 	local bottom = centre - vW * (H/2) + vW * (pitch * gap)
@@ -1631,7 +1639,7 @@ function D.BarricadeStart(slot, fromPos)
 			paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Front)
 		end
 		-- rails, bolts, joints, pegs (builder's side only)
-		local seg = segOfRow(row, B.Planks)
+		local seg = segOfRow(row)
 		local zF = B.Thick / 2
 		for _, sx in ipairs({-1, 1}) do
 			local at = T.Staples[stapleIndex(seg, sx)]
@@ -1642,8 +1650,7 @@ function D.BarricadeStart(slot, fromPos)
 					p.CFrame * CFrame.new(sx * railX, 0, zF + B.RailT + 0.0175) * FACING, B.Bolt, Enum.Material.Metal, Enum.PartType.Cylinder)
 				bolt:SetAttribute("At", at)
 			end
-			local last = math.floor(B.Planks / 3 + 0.5)
-			if row % last == 0 and row < B.Planks then -- joint plate where two rail segments meet
+			if row == B.Buckles[1] or row == B.Buckles[2] then -- joint plate where two rail segments meet
 				local j = deco(p, "Joint", Vector3.new(railW + 0.05, 0.07, B.RailT + 0.02),
 					p.CFrame * CFrame.new(sx * railX, -pitch / 2, zF + B.RailT / 2), B.Rail:Lerp(Color3.new(0,0,0), 0.3), Enum.Material.Metal)
 				j:SetAttribute("At", at)
@@ -1716,7 +1723,7 @@ function D.BarricadeStaplePos(m, i)
 	local top, bottom, vW, uW, tW, W = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("Up"), m:GetAttribute("U"), m:GetAttribute("T"), m:GetAttribute("W")
 	local seg, sx = (i <= 2) and 1 or 3, (i % 2 == 1) and -1 or 1
 	local h = (top - bottom):Dot(vW)
-	return top - vW * (h * (seg - 0.5) / 3) + uW * sx * ((W - 0.3) / 2 - 0.17) + tW * (B.Thick / 2 + B.RailT + 0.05)
+	return top - vW * (h * (seg == 1 and B.Buckles[1] / 2 or (B.Buckles[2] + B.Planks) / 2) / B.Planks) + uW * sx * ((W - 0.3) / 2 - 0.17) + tW * (B.Thick / 2 + B.RailT + 0.05)
 end
 
 function D.BarricadeFinish(m)

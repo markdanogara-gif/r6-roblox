@@ -175,31 +175,55 @@ local function addBarricadePrompt(slot, label)
 	end)
 end
 
--- Windows sit low, like the barricaded window in references/barricade-window-dec24-ref.png: the opening starts
--- SILL studs above the floor and its top stays where it is. Works on any window made of a Glass part with a
--- Frame part under it and wall below that.
-local SILL = 1.3
-local function lowerWindows(map)
+-- Windows take the same barricade as a doorway (Mark's picture, references/window-barricade-dec24-ref.png): it hangs
+-- on the wall over the opening, and its bottom buckle lines up with the sill, so the last quarter of it covers wall.
+-- The sill is just under a crouched player's eyes (3.0 studs): crouched, you see out through the bottom slit.
+-- Works on any window made of a Glass part with a Frame part and wall under and over it.
+local W_SILL, W_OPEN, W_JAMB = 2.75, 3.4, 0.35 -- sill height above the floor, opening width, side frame width
+local function fitWindows(map)
 	for _, g in ipairs(map:GetDescendants()) do
 		if g:IsA("BasePart") and g:GetAttribute("Glass") then
-			local function under(y, frame) -- the part directly below the glass whose top is at height y
-				for _, p in ipairs(g.Parent:GetChildren()) do
-					if p:IsA("BasePart") and p ~= g and (p:GetAttribute("Frame") == true) == frame
-						and math.abs(p.Position.Y + p.Size.Y / 2 - y) < 0.1
-						and math.abs(p.Position.X - g.Position.X) < 0.3 and math.abs(p.Position.Z - g.Position.Z) < 0.3 then return p end
+			local parent, rot = g.Parent, g.CFrame.Rotation
+			local along = rot.XVector -- the wall's direction
+			local function near(frame, test) -- a part in the glass's own column, or beside it
+				for _, p in ipairs(parent:GetChildren()) do
+					if p:IsA("BasePart") and p ~= g and (p:GetAttribute("Frame") == true) == frame then
+						local d = p.Position - g.Position
+						local u = d:Dot(along)
+						if (d - along * u - Vector3.new(0, d.Y, 0)).Magnitude < 0.3 and test(p, u) then return p end
+					end
 				end
 			end
-			local top, bottom = g.Position.Y + g.Size.Y / 2, g.Position.Y - g.Size.Y / 2
-			local sill = under(bottom, true)
-			local wall = sill and under(sill.Position.Y - sill.Size.Y / 2, false)
-			local floorY = wall and wall.Position.Y - wall.Size.Y / 2
-			if wall and bottom - floorY > SILL + 0.1 then
-				local h = SILL - sill.Size.Y
-				local function set(p, y0, y1)
-					p.Size = Vector3.new(p.Size.X, y1 - y0, p.Size.Z)
-					p.CFrame = CFrame.new(p.Position.X, (y0 + y1) / 2, p.Position.Z) * p.CFrame.Rotation
+			local function edge(p, k) return p.Position.Y + k * p.Size.Y / 2 end
+			local function column(frame, k, y) return near(frame, function(p, u) return math.abs(u) < 0.3 and math.abs(edge(p, -k) - y) < 0.1 end) end
+			local wide = g.Size.X
+			local sill, head = column(true, -1, edge(g, -1)), column(true, 1, edge(g, 1))
+			local under, over = sill and column(false, -1, edge(sill, -1)), head and column(false, 1, edge(head, 1))
+			local function post(k) return near(true, function(p, u) return p.Size.Y > 6 and math.abs(u - k * (wide / 2 + p.Size.X / 2)) < 0.1 end) end
+			local posts = {[-1] = post(-1), [1] = post(1)}
+			if under and over and posts[-1] and posts[1] and wide > W_OPEN + 0.1 then
+				local floorY, ceilY, top, headTop = edge(under, -1), edge(over, 1), edge(g, 1), edge(head, 1)
+				local function put(p, u, w, y0, y1)
+					p.Size = Vector3.new(w, y1 - y0, p.Size.Z)
+					p.CFrame = rot + Vector3.new(g.Position.X, (y0 + y1) / 2, g.Position.Z) + along * u
 				end
-				set(wall, floorY, floorY + h); set(sill, floorY + h, floorY + SILL); set(g, floorY + SILL, top)
+				local outer = W_OPEN + 2 * W_JAMB
+				local s0, s1 = floorY + W_SILL - 0.4, floorY + W_SILL
+				local bay = wide > 6 -- a test bay keeps its posts and gets soft wall beside the window; a house wall gets brick
+				local brick = near(false, function(p) return p.Name == "Brick" end)
+				for _, k in ipairs({-1, 1}) do
+					local p = posts[k]
+					local out = bay and wide / 2 or wide / 2 + p.Size.X
+					local fill = (bay and under or brick or under):Clone()
+					put(fill, k * (out + outer / 2) / 2, out - outer / 2, floorY, ceilY)
+					fill.Parent = parent
+					local jamb = bay and p:Clone() or p
+					put(jamb, k * (outer / 2 - W_JAMB / 2), W_JAMB, s0, headTop)
+					jamb.Parent = parent
+				end
+				put(under, 0, outer, floorY, s0); put(over, 0, outer, headTop, ceilY)
+				put(sill, 0, W_OPEN, s0, s1); put(head, 0, W_OPEN, top, headTop)
+				put(g, 0, W_OPEN, s1, top)
 			end
 		end
 	end
@@ -213,7 +237,7 @@ local function setupMap(map)
 			slot.Name = "WindowSlot"; slot.Anchored = true; slot.Transparency = 1
 			slot.CanCollide = false; slot.CanQuery = false; slot.CanTouch = false
 			slot.Size = g.Size; slot.CFrame = g.CFrame
-			slot:SetAttribute("BarricadeSlot", true)
+			slot:SetAttribute("BarricadeSlot", true); slot:SetAttribute("Window", true)
 			slot.Parent = g.Parent
 		end
 	end
@@ -320,7 +344,7 @@ local function spawnDummies(map)
 end
 
 local map = workspace:WaitForChild("MechanicsRange")
-lowerWindows(map)
+fitWindows(map)
 backup = map:Clone()
 setupMap(map)
 spawnDummies(map)

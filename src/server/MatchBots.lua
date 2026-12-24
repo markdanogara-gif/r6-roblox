@@ -65,6 +65,7 @@ function M.add(model, role)
 	local al = Instance.new("AlignOrientation"); al.Mode = Enum.OrientationAlignmentMode.OneAttachment
 	al.Attachment0 = att; al.MaxTorque = 1e6; al.Responsiveness = 22; al.CFrame = root.CFrame.Rotation; al.Parent = root
 	root.Anchored = true
+	local safe = Instance.new("ForceField"); safe.Name = "PrepSafe"; safe.Visible = false; safe.Parent = model -- can't be hurt while held
 	CS:AddTag(model, "MatchBot") -- MatchClient swings their legs
 	local b = {
 		model = model, hum = hum, root = root, turn = al, role = role, team = model:GetAttribute("HUDTeam"),
@@ -88,6 +89,8 @@ function M.release(model)
 	local b = brains[model]
 	if not b or not b.root.Anchored then return end
 	b.root.Anchored = false
+	local safe = model:FindFirstChild("PrepSafe")
+	if safe then safe:Destroy() end
 	b.root:SetNetworkOwner(nil)
 	b.moveT = os.clock(); b.movePos = b.root.Position
 end

@@ -572,7 +572,7 @@ do
 	top.Color = Color3.fromRGB(230, 228, 220); top.Material = Enum.Material.SmoothPlastic; top.Parent = m
 	startPrompt = prompt(top, "MatchStart", "Start bomb match", 0.8)
 	CS:RemoveTag(startPrompt, "MatchPrompt")
-	startPrompt.MaxActivationDistance = 7
+	startPrompt.MaxActivationDistance = 9
 	local sign = Instance.new("BillboardGui"); sign.Name = "Sign"; sign.Size = UDim2.fromScale(5, 0.9)
 	sign.StudsOffset = Vector3.new(0, 2.2, 0); sign.LightInfluence = 0; sign.MaxDistance = 60; sign.Parent = top
 	local t = Instance.new("TextLabel"); t.Size = UDim2.fromScale(1, 1); t.BackgroundColor3 = Color3.fromRGB(16, 16, 18)

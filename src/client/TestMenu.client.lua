@@ -103,6 +103,12 @@ local function picture(parent, x, y, w, h, what)
 		local list; model, list = Grenade.Build(true, what)
 		Grenade.Place(list, CFrame.identity)
 	end
+	for _, p in ipairs(model:GetDescendants()) do -- near-black parts vanish on the dark cards: lift them to grey
+		if p:IsA("BasePart") then
+			local h, sat, val = p.Color:ToHSV()
+			if val < 0.45 then p.Color = Color3.fromHSV(h, sat * 0.6, 0.34 + val * 0.4) end
+		end
+	end
 	model.Parent = v
 	local cf, size = model:GetBoundingBox()
 	local c = Instance.new("Camera"); c.FieldOfView = 20; c.Parent = v; v.CurrentCamera = c

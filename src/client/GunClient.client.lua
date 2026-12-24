@@ -260,11 +260,13 @@ end
 -- FPControls shows gloved hands pushing the plate; the held tool is unequipped for the hold
 -- (so no second pair of arms, and other players see it put away), then re-equipped after.
 local PPS = game:GetService("ProximityPromptService")
+local STOW = {ReinforcePrompt = true, BarricadePrompt = true, BarricadeRemovePrompt = true, DefuserPlant = true, DefuserDisable = true}
+local function stowPrompt(pr) return STOW[pr.Name] == true end
 local function myHum() local c = plr.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 PPS.PromptButtonHoldBegan:Connect(function(pr)
 	-- same conditions FPControls uses to show the reinforce hands
-	local barricade = pr.Name == "BarricadePrompt" or pr.Name == "BarricadeRemovePrompt"
-	if not barricade and (pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0) then return end
+	local other = stowPrompt(pr) and pr.Name ~= "ReinforcePrompt"
+	if not other and (pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0) then return end
 	local char, hum = plr.Character, myHum()
 	local tool = char and char:FindFirstChildOfClass("Tool")
 	stowing = true
@@ -281,7 +283,6 @@ local function restore()
 		hum:EquipTool(t)
 	end)
 end
-local function stowPrompt(pr) return pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt" or pr.Name == "BarricadeRemovePrompt" end
 PPS.PromptButtonHoldEnded:Connect(function(pr) if stowPrompt(pr) then restore() end end)
 PPS.PromptTriggered:Connect(function(pr) if stowPrompt(pr) then restore() end end)
 

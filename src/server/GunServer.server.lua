@@ -45,7 +45,7 @@ local LIMBS = {
 
 R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
 	local held, char = heldGun(plr)
-	if held ~= id or not alive(char) then return end
+	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
 	local g = C.Guns[id]
 	local s = gunState(plr, id)

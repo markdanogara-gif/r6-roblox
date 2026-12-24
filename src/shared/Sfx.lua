@@ -76,6 +76,10 @@ S.CUES = {
 		segments = {{1.72, 2.04}, {2.20, 2.46}, {3.26, 3.60}, {3.90, 4.40}}}, -- (0-1.3 s = footsteps, cut; 4 staples: Mark)
 	BarricadeRemove = {files = {"barricade-remove"}, vol = 1.0, roll = MID,  -- Barricade Removal.wav, 2.57 s -> 1.50 s
 		segments = {{0.28, 0.40}, {0.50, 1.88}}},
+	-- ===== bomb mode: placeholders until there are recordings for the defuser =====
+	DefuserWork = {fallback = {9118047781}, vol = 0.7, pitch = 0.9, roll = MID},          -- hands working while planting / disabling
+	DefuserSet  = {fallback = {9116673771}, vol = 1.0, pitch = 1.1, roll = MID},          -- planted
+	DefuserBeep = {fallback = {94132381437254}, vol = 0.8, pitch = 1.8, roll = {12, 120}}, -- ticking once planted
 	-- ===== not built yet: cues ready for when they are (Mark: use his clips for these items) =====
 	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true},
 	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.9, roll = NEAR, client = true},

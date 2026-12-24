@@ -252,6 +252,7 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 		local want = walk * ((stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1)
 		if sprinting then want = setting("SprintSpeed", MOVE.Sprint)
 		elseif Binds.down("SlowWalk") and not free then want *= MOVE.Slow end
+		if plr:GetAttribute("MatchBusy") then want = 0; sprinting = false end -- planting / disabling the defuser
 		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
 		-- footsteps follow how fast you're actually moving: Roblox's step loop is tuned for 16 studs/s
 		-- at PlaybackSpeed 1.85, so scale its rate by speed and make slow movement quieter
@@ -292,7 +293,7 @@ local PPS = game:GetService("ProximityPromptService")
 local function leftText(pr)
 	if pr.Name == "ReinforcePrompt" then
 		local n = plr:GetAttribute("ReinforcementsLeft") or 0
-		pr.ActionText = (n < 0) and "Reinforce (unlimited)" or ("Reinforce (" .. n .. " left)")
+		pr.ActionText = (n < 0) and "Reinforce (unlimited)" or plr:GetAttribute("MatchRole") == "Attack" and "Defenders only" or ("Reinforce (" .. n .. " left)")
 	end
 end
 PPS.PromptShown:Connect(leftText)
@@ -517,7 +518,7 @@ local function doVault()
 	local char = plr.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 then return end
+	if not root or not hum or hum.Health <= 0 or root.Anchored or plr:GetAttribute("MatchBusy") then return end
 	local pts, fwd, smash, clear = findVault(char, root)
 	if not pts then return end
 	vaulting = true

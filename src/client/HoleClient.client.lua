@@ -59,7 +59,8 @@ end
 _G.BulletHole = function(res, dir, seed)
 	local part, n = res.Instance, res.Normal
 	if not part.Anchored or part.Transparency > 0.9 then return end
-	for _, a in ipairs({"Glass", "BarricadePlank", "Barricade"}) do if part:GetAttribute(a) then return end end
+	if part:GetAttribute("Glass") then if _G.GlassHit then _G.GlassHit(part, res.Position, seed) end; return end
+	for _, a in ipairs({"BarricadePlank", "Barricade"}) do if part:GetAttribute(a) then return end end
 	local m = part:FindFirstAncestorOfClass("Model")
 	if m and m:FindFirstChildOfClass("Humanoid") then return end
 	local soft = part.Name == "Wallskin" or part:GetAttribute("SoftPanel")

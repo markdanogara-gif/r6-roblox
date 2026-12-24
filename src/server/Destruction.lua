@@ -4,7 +4,7 @@
 -- edges come out ragged, plus torn flaps bent away from the shot. Bullets wear an area (D.SOFT) into a small hole,
 -- melee a ~1 stud punch hole, charges a big hole. Broken wood throws thin splinters, not blocks.
 -- The original panel part stays hidden (no collide/query) and keeps the reinforce prompt; reinforcing patches it.
--- Glass shatters on any hit.
+-- Glass cracks on the first bullets and breaks after a few (D.GLASS); one punch, vault or blast breaks it at once.
 -- Hatch: charges and melee only.
 -- Barricades: 12 horizontal planks; each plank breaks on its own (see BARRICADE below).
 -- Anything with attribute Reinforced = true never breaks. Frames / Brick / Floor never break.
@@ -114,8 +114,34 @@ end
 
 local function breakWhole(part, push)
 	if not part.Parent then return end
-	debrisFrom(part, part:GetAttribute("Glass") and 6 or 4, push)
+	debrisFrom(part, 4, push)
 	part:Destroy()
+end
+
+-- ===== glass =====
+-- The pane keeps its hits as "x,y,seed;..." in the attribute Cracks and every client draws them. When it goes, the
+-- pane is removed here and the clients drop the shards (GlassClient, shapes in Guns/GlassArt).
+D.GLASS = {Bullets = 4} -- the shot that breaks it; the ones before it crack it
+local glassRemote = game:GetService("ReplicatedStorage"):FindFirstChild("GlassRemote")
+if not glassRemote then glassRemote = Instance.new("RemoteEvent"); glassRemote.Name = "GlassRemote"; glassRemote.Parent = game:GetService("ReplicatedStorage") end
+-- power: how hard the pieces near the hit are thrown (studs/s)
+local function breakGlass(part, pos, push, power, seed)
+	if not part.Parent then return end
+	local l, s = part.CFrame:PointToObjectSpace(pos), part.Size
+	glassRemote:FireAllClients({parent = part.Parent, cf = part.CFrame, size = s, color = part.Color,
+		x = math.clamp(l.X, -s.X / 2, s.X / 2), y = math.clamp(l.Y, -s.Y / 2, s.Y / 2),
+		dir = push or Vector3.zero, power = power, seed = seed or math.random(1, 2 ^ 30)})
+	Sfx.Play("GlassBreak", part.Position)
+	part:Destroy()
+end
+local function shootGlass(part, pos, push, seed)
+	local hits = (part:GetAttribute("Hits") or 0) + 1
+	seed = seed or math.random(1, 2 ^ 30)
+	if hits >= D.GLASS.Bullets then breakGlass(part, pos, push, 9, seed); return end
+	part:SetAttribute("Hits", hits)
+	local l = part.CFrame:PointToObjectSpace(pos)
+	part:SetAttribute("Cracks", (part:GetAttribute("Cracks") or "") .. string.format("%.3f,%.3f,%d;", l.X, l.Y, seed))
+	Sfx.Play("GlassCrack", pos)
 end
 
 -- ===== flying + falling debris =====
@@ -1248,7 +1274,10 @@ function D.Damage(part, pos, kind, dir, seed)
 	if not part or not part.Parent then return false end
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
-	if part:GetAttribute("Glass") then breakWhole(part, push); return true end
+	if part:GetAttribute("Glass") then
+		if kind == "bullet" then shootGlass(part, pos, push, seed) else breakGlass(part, pos, push, 12) end
+		return true
+	end
 	if part:GetAttribute("BarricadePlank") then
 		D.HitBarricade(part, pos, kind, push)
 		return true
@@ -1402,7 +1431,8 @@ function D.Blast(pos, radius, opts)
 			if info then hit[info.data] = true
 			elseif isSoft(p) then hit[D.Prepare(p)] = true
 			elseif p:GetAttribute("BarricadePlank") then D.HurtPlank(p, math.huge, (p.Position - pos).Unit)
-			elseif p:GetAttribute("Glass") or p:GetAttribute("Barricade") or (p:GetAttribute("Hatch") and not (opts and opts.noHatch)) then
+			elseif p:GetAttribute("Glass") then breakGlass(p, pos, p.Position - pos, 26)
+			elseif p:GetAttribute("Barricade") or (p:GetAttribute("Hatch") and not (opts and opts.noHatch)) then
 				breakWhole(p, (p.Position - pos).Unit)
 			end
 		end

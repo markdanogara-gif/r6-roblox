@@ -60,6 +60,9 @@ S.CUES = {
 		fallback = {126645609816652}},
 	WallBullet = {files = {"wall-bullet-1", "wall-bullet-2", "wall-bullet-3", "wall-bullet-4", "wall-bullet-5",
 		"wall-bullet-6", "wall-bullet-7"}, vol = 0.7, roll = MID, pv = 0.05, fallback = {131036980739699}},
+	-- ===== window glass (free Creator Store sounds: Roblox's glass_shatter_09 / 01 / 02, daon's glass_impact_bullet4 / 3) =====
+	GlassCrack = {fallback = {116374735080767, 93748663519982}, vol = 0.9, roll = MID, pv = 0.06}, -- a bullet that only cracks it
+	GlassBreak = {fallback = {139826391278483, 118987440163311, 74769245504800}, vol = 1.2, roll = {10, 160}, pv = 0.05},
 	-- the old soft-wall bullet sounds, still selectable in the test map's Settings > Sound picker (1-5)
 	SoftHit1 = {fallback = {79898560742269}, vol = 0.5, pv = 0.08, roll = MID},
 	SoftHit2 = {fallback = {100725736694571}, vol = 0.5, pv = 0.08, roll = MID},

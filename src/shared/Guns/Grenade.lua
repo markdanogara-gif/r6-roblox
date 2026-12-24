@@ -113,7 +113,9 @@ do
 end
 local SPECS = {Frag = {SPEC, "GrenadeMesh"}, Flash = {FLASH, "FlashMesh"}}
 
+local Gadgets = require(script.Parent:WaitForChild("Gadgets")) -- smoke, EMP, impact, nitro cell, alarm, drone
 function G.Build(anchored, kind)
+	if kind and not SPECS[kind] and Gadgets.Has(kind) then return Gadgets.Build(kind, anchored) end
 	local def = SPECS[kind or "Frag"] or SPECS.Frag
 	local src = script.Parent:FindFirstChild(def[2])
 	if src then
@@ -210,24 +212,25 @@ function G.Launch(origin, dir)
 	return origin + dir * G.SPAWN, dir * G.SPEED + Vector3.new(0, G.LIFT, 0)
 end
 
--- One fixed step. Returns new position, velocity, and whether it bounced off something this step.
-function G.Step(p, v, params)
+-- One fixed step. Returns new position, velocity, whether it bounced off something this step, whether it touched
+-- something, and what it hit (RaycastResult). radius: for things that aren't grenade-sized (drones).
+function G.Step(p, v, params, radius)
 	local dt = G.DT
 	local nv = v + Vector3.new(0, -workspace.Gravity, 0) * dt
 	local delta = (v + nv) * 0.5 * dt
 	if delta.Magnitude < 1e-5 then return p, Vector3.zero, false end
-	local hit = workspace:Spherecast(p, G.RADIUS, delta, params)
+	local hit = workspace:Spherecast(p, radius or G.RADIUS, delta, params)
 	if not hit then return p + delta, nv, false, false end
 	local n = hit.Normal
 	p = p + delta.Unit * hit.Distance + n * 0.02
 	local into = -nv:Dot(n)
 	local vt = nv + n * into
 	if into > G.MIN_BOUNCE then
-		return p, vt * G.KEEP + n * into * G.BOUNCE, true, true
+		return p, vt * G.KEEP + n * into * G.BOUNCE, true, true, hit
 	end
 	vt = vt * math.max(0, 1 - G.ROLL_DRAG * dt)
 	if vt.Magnitude < 0.3 then vt = Vector3.zero end
-	return p, vt, false, true -- 4th value: touched a surface this step
+	return p, vt, false, true, hit
 end
 
 -- Place an anchored (viewmodel) grenade.

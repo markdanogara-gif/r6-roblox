@@ -353,9 +353,11 @@ local charges = {} -- plr -> their placed breach charge
 local function resetRange(withDummies)
 	for p, c in pairs(charges) do c:Destroy(); p:SetAttribute("ChargePlanted", false) end
 	table.clear(charges)
+	if _G.Gadgets then _G.Gadgets.reset() end
 	local cur = workspace:FindFirstChild("MechanicsRange"); if cur then cur:Destroy() end
 	map = backup:Clone(); map.Parent = workspace
 	setupMap(map)
+	if _G.Gadgets then _G.Gadgets.cameras() end
 	if withDummies then spawnDummies(map)
 	else for _, d in ipairs(workspace:GetChildren()) do if d.Name == "TestDummy" then d:Destroy() end end end
 end
@@ -457,6 +459,7 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	if _G.GunCancelReload then _G.GunCancelReload(plr) end -- swinging the gun stops a reload
 	origin = validOrigin(char, origin); if not origin then return end
 	local res = workspace:Raycast(origin, dir.Unit * 5, charParams(char))
+	if _G.Gadgets and _G.Gadgets.melee(origin, dir.Unit, res) then return end -- barbed wire
 	if not res then return end
 	local m = res.Instance:FindFirstAncestorOfClass("Model")
 	local h = m and m:FindFirstChildOfClass("Humanoid")
@@ -612,6 +615,10 @@ local grenadeRemote = remotes:FindFirstChild("Grenade")
 if not grenadeRemote then grenadeRemote = Instance.new("RemoteEvent"); grenadeRemote.Name = "Grenade"; grenadeRemote.Parent = remotes end
 local flashRemote = remotes:FindFirstChild("FlashBang")
 if not flashRemote then flashRemote = Instance.new("RemoteEvent"); flashRemote.Name = "FlashBang"; flashRemote.Parent = remotes end
+-- the gadgets that are thrown like a grenade: what they do on landing is in GadgetServer (_G.Gadgets.land)
+local LANDS = {Smoke = true, EMP = true, Impact = true, C4 = true, Alarm = true}
+local COUNT = require(RS:WaitForChild("Loadouts")).CountAttr
+local function kindOf(k) return (k == "Flash" or LANDS[k]) and k or "Frag" end
 local cooking = {}   -- plr -> {t0, kind}
 local lastThrow = {}
 local function explode(pos, thrower)
@@ -623,7 +630,7 @@ local function explode(pos, thrower)
 	for _, m in ipairs(workspace:GetDescendants()) do
 		if m:IsA("Humanoid") and m.Parent and not table.find(chars, m.Parent) then table.insert(chars, m.Parent) end
 	end
-	rp.FilterDescendantsInstances = chars
+	rp.FilterDescendantsInstances = chars; rp.RespectCanCollide = true -- small gadgets on the floor aren't cover
 	for _, ch in ipairs(chars) do
 		local h = ch:FindFirstChildOfClass("Humanoid")
 		local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
@@ -660,8 +667,8 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	if action == "Cancel" then cooking[plr] = nil; return end
 	if not alive(char) or frozen(plr) then cooking[plr] = nil; return end
 	if action == "Cook" then
-		local kind = (a1 == "Flash") and "Flash" or "Frag"
-		local left = plr:GetAttribute(kind == "Flash" and "HUD_Special" or "HUD_Gadget") or 0
+		local kind = kindOf(a1)
+		local left = plr:GetAttribute(COUNT(kind)) or 0
 		if left == 0 then return end
 		local c = {t0 = os.clock(), kind = kind}; cooking[plr] = c
 		if kind == "Frag" and Grenade.FRAG_COOK then
@@ -677,7 +684,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		return
 	end
 	if action ~= "Throw" then return end
-	local origin, dir, kind = a1, a2, (a3 == "Flash") and "Flash" or "Frag"
+	local origin, dir, kind = a1, a2, kindOf(a3)
 	if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
 	local now = os.clock()
 	if lastThrow[plr] and now - lastThrow[plr] < 0.3 then return end
@@ -687,7 +694,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	cooking[plr] = nil
 	origin = validOrigin(char, origin); if not origin then return end
 	lastThrow[plr] = now
-	local attr = kind == "Flash" and "HUD_Special" or "HUD_Gadget"
+	local attr = COUNT(kind)
 	local left = plr:GetAttribute(attr) or 0
 	if left == 0 then return end
 	if left > 0 then plr:SetAttribute(attr, left - 1) end
@@ -701,7 +708,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	for _, e in ipairs(list) do if e[1].Parent then table.insert(alive2, e) end end
 	list = alive2
 	m:SetAttribute("Projectile", kind)
-	game:GetService("CollectionService"):AddTag(m, "LiveProjectile")
+	if not LANDS[kind] then game:GetService("CollectionService"):AddTag(m, "LiveProjectile") end
 	m.Parent = workspace
 	-- Surface sounds, each played at the exact sim step it happens (Sfx cues, preloaded on clients):
 	-- first touch = <kind>Impact, every later bounce = <kind>Bounce, sliding/rolling = <kind>Roll.
@@ -730,9 +737,10 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		if done or not m.Parent then return end
 		done = true
 		m:Destroy()
-		if kind == "Flash" then flash(pos) else explode(pos, plr) end
+		if kind == "Flash" then flash(pos) elseif LANDS[kind] then _G.Gadgets.land(kind, plr, pos) else explode(pos, plr) end
 	end
 	local touched = false
+	local fuse = kind == "Smoke" and require(RS.Guns.Gadgets).INFO.Smoke.Fuse or Grenade.IMPACT_FUSE
 	local cookTimer = kind == "Frag" and Grenade.FRAG_COOK -- old cookable frag: only the pin-pull fuse counts
 	local flight
 	flight = RunService.Heartbeat:Connect(function(dt)
@@ -740,15 +748,20 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		acc = math.min(acc + dt, 0.25)
 		while acc >= Grenade.DT do
 			acc -= Grenade.DT
-			local contact, bounced
+			local contact, bounced, hit
 			local before = vel.Magnitude
-			pos, vel, bounced, contact = Grenade.Step(pos, vel, params)
+			pos, vel, bounced, contact, hit = Grenade.Step(pos, vel, params)
 			local first = contact and not touched
 			if bounced or first then playClank(pos, before, false, first) -- a soft first landing still makes a sound
 			elseif contact and vel.Magnitude > 1.5 then playClank(pos, vel.Magnitude, true) end
+			if first and LANDS[kind] and kind ~= "Smoke" then -- these go off or stick at the first thing they touch
+				done = true; m:Destroy(); flight:Disconnect()
+				_G.Gadgets.land(kind, plr, pos, hit, dir)
+				return
+			end
 			if first then
 				touched = true
-				if not cookTimer then task.delay(Grenade.IMPACT_FUSE, boom) end -- 2 s after first touching a surface
+				if not cookTimer then task.delay(fuse, boom) end -- 2 s after first touching a surface
 			end
 		end
 		rot += vel.Magnitude * dt * 0.6 / Grenade.RADIUS -- spin rate tracks body size (was 2.5 at radius 0.24)

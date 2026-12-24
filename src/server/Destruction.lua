@@ -194,6 +194,8 @@ end
 -- A hole is a polygon taken out of every piece it touches, so the edge follows the hole's exact jagged outline
 -- (the old way, a row of thin strips each cut to its own length, showed up as columns).
 -- Pieces are drawn with blocks (rectangles) and pairs of wedges (triangles), so they collide and take raycasts.
+-- plain {X, Y} tables: a hole does thousands of point sums, far quicker on these than on Vector2
+local function pt(x, y) return {X = x, Y = y} end
 local GEOM = {}
 do
 	local EPS, MIN_AREA = 1e-5, 1e-5
@@ -217,7 +219,7 @@ do
 			if sp >= -EPS then table.insert(hi, p) end
 			if (sp > EPS and sq < -EPS) or (sp < -EPS and sq > EPS) then
 				local t = sp / (sp - sq)
-				local m = Vector2.new(p.X + (q.X - p.X) * t, p.Y + (q.Y - p.Y) * t)
+				local m = pt(p.X + (q.X - p.X) * t, p.Y + (q.Y - p.Y) * t)
 				table.insert(lo, m); table.insert(hi, m)
 			end
 		end
@@ -250,6 +252,24 @@ do
 		local x0, y0, x1, y1 = GEOM.bounds(hole)
 		local px0, py0, px1, py1 = GEOM.bounds(piece)
 		if px1 <= x0 or px0 >= x1 or py1 <= y0 or py0 >= y1 then return nil end
+		if not convex then
+			-- quick answers for pieces clear of the outline: too far out, or wholly inside it
+			local far, near = 0, math.huge
+			for i, a in ipairs(hole) do
+				local b = hole[i % #hole + 1]
+				local ax, ay, ex, ey = a.X - c.X, a.Y - c.Y, b.X - a.X, b.Y - a.Y
+				local t = math.clamp(-(ax * ex + ay * ey) / (ex * ex + ey * ey), 0, 1)
+				far = math.max(far, ax * ax + ay * ay)
+				near = math.min(near, (ax + ex * t) ^ 2 + (ay + ey * t) ^ 2)
+			end
+			local dx, dy = math.max(px0 - c.X, 0, c.X - px1), math.max(py0 - c.Y, 0, c.Y - py1)
+			if dx * dx + dy * dy >= far then return nil end
+			local within = true
+			for _, p in ipairs(piece) do
+				if (p.X - c.X) ^ 2 + (p.Y - c.Y) ^ 2 > near then within = false; break end
+			end
+			if within then return {} end
+		end
 		local out = {}
 		local rest = piece
 		-- straight cuts along the hole's bounding box first: keeps big leftovers as plain rectangles
@@ -267,7 +287,13 @@ do
 			if not convex then
 				-- only the slice of the piece between the rays c -> a and c -> b
 				local ax, ay, bx, by = a.X - c.X, a.Y - c.Y, b.X - c.X, b.Y - c.Y
-				part = split(part, ay, -ax, ay * c.X - ax * c.Y)
+				local inA, inB = false, false
+				for _, p in ipairs(rest) do
+					local wx, wy = p.X - c.X, p.Y - c.Y
+					inA = inA or ay * wx - ax * wy < 0
+					inB = inB or bx * wy - by * wx < 0
+				end
+				part = inA and inB and split(rest, ay, -ax, ay * c.X - ax * c.Y) or nil
 				if part then part = split(part, -by, bx, bx * c.Y - by * c.X) end
 			end
 			if part then
@@ -336,7 +362,7 @@ do
 				table.insert(out, {o = c, a = a, b = b}) -- already a right triangle
 			else
 				local t = ((c.X - a.X) * dx + (c.Y - a.Y) * dy) / l2
-				local f = Vector2.new(a.X + dx * t, a.Y + dy * t)
+				local f = pt(a.X + dx * t, a.Y + dy * t)
 				table.insert(out, {o = f, a = c, b = a})
 				table.insert(out, {o = f, a = c, b = b})
 			end
@@ -370,7 +396,7 @@ do
 			local a = (i + (math.random() - 0.5) * 0.6) / n * math.pi * 2
 			local k = 1 + lump * (math.sin(2 * a + p1) + 0.7 * math.sin(3 * a + p2) + 0.5 * math.sin(5 * a + p3)) / 1.6
 			k += (math.random() * 2 - 1) * tooth
-			pts[i] = Vector2.new(x + math.cos(a) * r * k, y + math.sin(a) * r * k)
+			pts[i] = pt(x + math.cos(a) * r * k, y + math.sin(a) * r * k)
 		end
 		return pts
 	end
@@ -379,8 +405,8 @@ do
 	function GEOM.chip(x, y, r)
 		local function k() return r * (0.35 + math.random() * 0.4) end
 		local l, b, rt, t = x - r * (0.85 + math.random() * 0.3), y - r * (0.85 + math.random() * 0.3), x + r * (0.85 + math.random() * 0.3), y + r * (0.85 + math.random() * 0.3)
-		return {Vector2.new(l + k(), b), Vector2.new(rt - k(), b), Vector2.new(rt, b + k()), Vector2.new(rt, t - k()),
-			Vector2.new(rt - k(), t), Vector2.new(l + k(), t), Vector2.new(l, t - k()), Vector2.new(l, b + k())}
+		return {pt(l + k(), b), pt(rt - k(), b), pt(rt, b + k()), pt(rt, t - k()),
+			pt(rt - k(), t), pt(l + k(), t), pt(l, t - k()), pt(l, b + k())}
 	end
 
 	-- where the line x = at (or y = at) runs through a hole: lowest and highest crossing, or nil
@@ -588,7 +614,7 @@ local function build(data)
 		L.cols = {}
 		if L.kind == "skin" then
 			local U, V = data.SU / 2, data.SV / 2
-			L.pieces = {makePiece(data, L, {Vector2.new(-U, -V), Vector2.new(U, -V), Vector2.new(U, V), Vector2.new(-U, V)})}
+			L.pieces = {makePiece(data, L, {pt(-U, -V), pt(U, -V), pt(U, V), pt(-U, V)})}
 			continue
 		end
 		local function addCol(c, w, color)
@@ -1039,7 +1065,7 @@ end
 local function punch(data, pos, r, push)
 	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
-	local c = Vector2.new(lp:Dot(data.uA), lp:Dot(data.vA))
+	local c = pt(lp:Dot(data.uA), lp:Dot(data.vA))
 	local dirT = ((push or Vector3.zero):Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
 	for _, L in ipairs(data.layers) do
 		if L.kind == "skin" then
@@ -1118,7 +1144,7 @@ local function softBullet(data, pos, push)
 				local out = L.side == dirT
 				if #L.pieces < W.MaxPieces then
 					local pts = GEOM.chip(u, v, out and r * 1.3 or r) -- exit side spalls wider
-					cutSkin(data, L, pts, Vector2.new(u, v), true)
+					cutSkin(data, L, pts, pt(u, v), true)
 					dropMarks(data, pts, L.side)
 					chunks(data.cf * CFrame.new(data.uA * u + data.vA * v + data.tA * L.t1), L.color, 1, out and push or -push)
 				else
@@ -1256,7 +1282,7 @@ end
 local function blastWall(data, pos, radius, normal)
 	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
-	local c, ct = Vector2.new(lp:Dot(data.uA), lp:Dot(data.vA)), lp:Dot(data.tA)
+	local c, ct = pt(lp:Dot(data.uA), lp:Dot(data.vA)), lp:Dot(data.tA)
 	local tW = data.cf:VectorToWorldSpace(data.tA)
 	local front = ct >= 0 and 1 or -1
 	if normal and math.abs(normal:Dot(tW)) > 0.5 then front = normal:Dot(tW) > 0 and 1 or -1 end
@@ -1406,8 +1432,8 @@ local function paintDesign(rng, s, B)
 	local sw = s * B.Stroke
 	local a = s * 0.707 * 0.95 -- half length of a stroke (corner to corner of the s x s square, a little short)
 	for _, sgn in ipairs({1, -1}) do
-		local d = Vector2.new(1, sgn).Unit
-		local n = Vector2.new(-d.Y, d.X)
+		local d = pt(1, sgn).Unit
+		local n = pt(-d.Y, d.X)
 		local base = B.Paint
 		-- main coat: ragged, dry-brushed ends and slightly uneven edges
 		table.insert(bands, {c = d * rng:NextNumber(-0.02, 0.02) * s, d = d, a = a, b = sw / 2, col = base, tr = 0, rough = true})

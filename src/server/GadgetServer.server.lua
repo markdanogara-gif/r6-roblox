@@ -260,7 +260,7 @@ local function setOff(it, secs)
 	local stamp = it.off
 	task.spawn(function()
 		while items[it.model] == it and os.clock() < stamp and it.off == stamp do
-			sparks(it.pos(), 7, Color3.fromRGB(110, 190, 255), 5, 0.12, 0.3); task.wait(0.35 + math.random() * 0.5)
+			sparks(it.pos(), 7, Color3.fromRGB(110, 190, 255), 5, 0.12, 0.3); task.wait(math.min(0.35 + math.random() * 0.5, math.max(0, stamp - os.clock())))
 		end
 		if items[it.model] == it and it.off == stamp and not it.dead then it.model:SetAttribute("Disabled", nil); light(it.model) end
 	end)

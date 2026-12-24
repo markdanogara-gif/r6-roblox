@@ -157,7 +157,7 @@ local function wedgeParts(list, look, clear, parent, cf)
 		if w[1].Y > 0.012 and w[1].Z > 0.012 then
 			local p = ghost("WedgePart"); p.Name = "GlassShard"
 			p.Size = w[1]; p.CFrame = cf * w[2]
-			p.Color = look; p.Material = Enum.Material.SmoothPlastic; p.Transparency = clear; p.Reflectance = 0.12
+			p.Color = look; p.Material = Enum.Material.SmoothPlastic; p.Transparency = clear; p.Reflectance = 0.04
 			p.Parent = parent
 			table.insert(parts, p); table.insert(offs, w[2])
 		end
@@ -218,7 +218,7 @@ end
 local function shatter(b)
 	local w, h = b.size.X, b.size.Y
 	local rng = Random.new(b.seed)
-	local look = b.color:Lerp(Color3.fromRGB(205, 228, 232), 0.55)
+	local look = b.color:Lerp(Color3.fromRGB(214, 228, 226), 0.8)
 	local folder = Instance.new("Folder"); folder.Name = "GlassShards"; folder.Parent = workspace
 	local push = b.dir.Magnitude > 0.1 and b.dir.Unit or b.cf.LookVector
 	local n = b.cf.LookVector

@@ -60,8 +60,8 @@
         "GadgetClient": { "$path": "src/client/GadgetClient.client.lua" },
         "CameraClient": { "$path": "src/client/CameraClient.client.lua" },
         "RappelClient": { "$path": "src/client/RappelClient.client.lua" },
-        "TestMenu": { "$path": "src/client/TestMenu.client.lua" },
         "BombClient": { "$path": "src/client/BombClient.client.lua" },
+        "TestMenu": { "$path": "src/client/TestMenu.client.lua" },
         "TestGroundClient": { "$path": "src/client/TestGroundClient.client.lua" },
         "SfxClient": { "$path": "src/client/SfxClient.client.lua" }
       }

@@ -577,6 +577,7 @@ do
 	local top = Instance.new("Part"); top.Name = "Button"; top.Anchored = true
 	top.Size = Vector3.new(1.4, 0.3, 1.4); top.Position = Vector3.new(-10, 3.65, 52)
 	top.Color = Color3.fromRGB(230, 228, 220); top.Material = Enum.Material.SmoothPlastic; top.Parent = m
+	Props.bomb(CFrame.lookAt(Vector3.new(-15, 0, 51), Vector3.new(0, 0, 58)), "Display").Parent = m -- one to look at (does nothing)
 	startPrompt = prompt(top, "MatchStart", "Start bomb match", 0.8)
 	CS:RemoveTag(startPrompt, "MatchPrompt")
 	startPrompt.MaxActivationDistance = 9

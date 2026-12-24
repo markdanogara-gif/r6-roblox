@@ -309,6 +309,7 @@ local function botAttackers(r)
 			r.botPlant = nil; r.planting = nil
 			Sfx.Stop(bp.snd)
 			defuserPlanted(bp.bomb, rootOf(bp.bot).Position, nil)
+			bp.bot:PivotTo(bp.bot:GetPivot() * CFrame.new(0, 0, 3.5)) -- steps off it, so it can be seen and reached
 		end
 		return
 	end

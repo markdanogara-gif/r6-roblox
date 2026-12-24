@@ -968,6 +968,7 @@ local function sootSheet(cf, flip, W, H, x, y, reach, strength, edge, holes, par
 			elseif ax[1] < ax[3] or ax[1] > ax[4] then b = a end
 		end
 		if b - a < 0.05 then return end
+		if w > 0.2 then r1 = math.min(r1, b) end -- broad smudges fade out before the wall's edge, no square ends
 		local st = {x = x, y = y, ang = ang, r0 = r0, r1 = r1, w = w, alpha = alpha, spans = {{a, b}}, frames = {}}
 		for _, h in ipairs(holes) do st.spans = GEOM.outside(h, x, y, ang, st.spans) end
 		drawStreak(sheet, st)

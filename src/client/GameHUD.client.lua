@@ -705,9 +705,11 @@ local function actionIcon(xOff, iconFn, iw, ih, bind, attr, default)
 end
 actionIcon(-268, Icons.swap, 32, 32, "Interact")
 actionIcon(-210, Icons.camera, 30, 20, "Drone", "HUD_Cams", 0)
+do
 local droneParts = {actionIcon(-326, Icons.Drone, 26, 24, "DroneThrow", "HUD_Drones", 2)} -- attackers only
 local function refreshDrone() for _, d in ipairs(droneParts) do d.Visible = plr:GetAttribute("TestSide") == "Attack" and MS:GetAttribute("Mode") ~= "Match" end end
 plr:GetAttributeChangedSignal("TestSide"):Connect(refreshDrone); MS:GetAttributeChangedSignal("Mode"):Connect(refreshDrone); refreshDrone()
+end
 actionIcon(-152, Icons.pin, 20, 28, "Ping", "HUD_Pings", 4)
 
 -- world objective markers (diamond with letter + chevron)
@@ -958,6 +960,7 @@ scanLoadout(); refreshWeapons()
 -- ============================================================
 -- RIGHT SIDE: kill feed + score popups
 -- ============================================================
+do -- (scoped: this file is close to Luau's limit of 200 locals)
 local feed = box(root, UDim2.new(1, -1105, 0, 289), UDim2.fromOffset(1000, 200), WHITE, 1, "KillFeed")
 local feedLayout = Instance.new("UIListLayout"); feedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 feedLayout.SortOrder = Enum.SortOrder.LayoutOrder; feedLayout.Padding = UDim.new(0, 4); feedLayout.Parent = feed
@@ -999,7 +1002,9 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 	for _, r in ipairs(feed:GetChildren()) do if r:IsA("Frame") then table.insert(rows, r) end end
 	if #rows > 5 then table.sort(rows, function(a, b) return a.LayoutOrder > b.LayoutOrder end); rows[1]:Destroy() end
 end)
+end
 
+do
 local pops = box(root, UDim2.new(1, -420, 0, 574), UDim2.fromOffset(310, 220), WHITE, 1, "ScorePopups")
 local popLayout = Instance.new("UIListLayout"); popLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 popLayout.SortOrder = Enum.SortOrder.LayoutOrder; popLayout.Padding = UDim.new(0, 6); popLayout.Parent = pops
@@ -1018,6 +1023,7 @@ HUD.Score.OnClientEvent:Connect(function(points, label)
 		task.wait(0.45); p:Destroy()
 	end)
 end)
+end
 
 -- ============================================================
 -- per frame: compass + room

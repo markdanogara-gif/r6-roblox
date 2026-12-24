@@ -310,7 +310,7 @@ for name, G in groups.items():
 # ===== text for the game: Roblox (x, y, z) = (-x, z, y) here, so the front is -Z =====
 AL = ''.join(chr(i) for i in range(35, 127) if chr(i) not in '\\]'); B = len(AL) # the same as ArmMeshes: Arms.BuildMesh reads both
 enc = lambda i: AL[i // B] + AL[i % B]
-pal, pid = [], {}
+LIFT = .8 # Studio shows these colours darker than Blender does
 def write(path, items, first):
     L = ["-- Made by tools/blender/bomb.py: the bomb's mesh as text (don't edit by hand). BombClient builds it.", "local V = Vector3.new", "return {"]
     if first: L.append('\talphabet = "%s",' % AL.replace('"', '\\"'))
@@ -323,7 +323,7 @@ def write(path, items, first):
             ids.append(pid[c])
         s = lambda t: t.replace('"', '\\"'); vec = lambda p: 'V(%s)' % ', '.join('%.5f' % x for x in p)
         L.append('\t%s = {size = %s, c = %s,\n\t\tpal = "%s",\n\t\tverts = "%s",\n\t\tcols = "%s",\n\t\ttris = "%s"},' % (name, vec(size), vec((lo + hi) / 2),
-            ''.join('%02x%02x%02x' % tuple(round(x * 255) for x in c) for c in pal), s(''.join(enc(int(x)) for x in q.ravel())), s(''.join(enc(i) for i in ids)), s(''.join(enc(i) for t in tris for i in t))))
+            ''.join('%02x%02x%02x' % tuple(round(x ** LIFT * 255) for x in c) for c in pal), s(''.join(enc(int(x)) for x in q.ravel())), s(''.join(enc(i) for i in ids)), s(''.join(enc(i) for t in tris for i in t))))
     L.append('}'); t = '\n'.join(L) + '\n'; assert len(t) < 199000, (path, len(t)); open(path, 'w').write(t); print(path, len(t))
 def cut(name, n): # big groups go in pieces: a script can't hold more than 200,000 characters
     out, tris = final[name]; k = math.ceil(len(tris) / n); res = []

@@ -357,7 +357,6 @@ function START.HardBreach(it, frame)
 end
 function START.Claymore(it)
 	it.armAt = os.clock() + INFO.Claymore.Arm
-	Sfx.Play("ClaymoreSettle", it.pos())
 	task.delay(INFO.Claymore.Arm, function() if items[it.model] == it then Sfx.Play("ClaymoreArm", it.pos()) end end)
 end
 function START.Wire(it, frame)
@@ -398,7 +397,7 @@ use.OnServerEvent:Connect(function(plr, what, kind, origin, dir)
 	it.rest = frame:ToObjectSpace(model:GetPivot())
 	if kind == "BPCam" then standOn(it, hit and hit.Instance, dir) end
 	if START[kind] then START[kind](it, frame) end
-	Sfx.Play(kind .. "Set", frame.Position)
+	Sfx.Play(kind == "Claymore" and "ClaymoreSettle" or kind .. "Set", frame.Position)
 end)
 
 -- ===== watching: claymore lasers, alarms =====

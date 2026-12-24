@@ -2,9 +2,31 @@
 -- and brown paint-paper flaps with a thin dark rim, like the reference (references/bullet-holes-dec24-ref.png).
 -- Returns RGBA pixels in a buffer. Nothing Roblox-only in here apart from buffer, so it can be checked outside Studio.
 local A = {}
-A.SIZE = 96
-A.VARIANTS = 6 -- 1-4 straight-on, 5-6 glancing shots (the core sits off to one side, +X)
+A.SIZE = 64
+A.VARIANTS = 8 -- 1-4 straight-on, 5-6 glancing shots (the core sits off to one side, +X), 7-8 hard surfaces
+A.WIDTH = 0.2      -- width of a soft wall's torn crater in studs (the black core is just under half of it)
+A.HARD_WIDTH = 0.14 -- the chip left in brick, concrete, wood and floors
 A.CORE = 0.44  -- core radius as a share of the crater's (which fills 0.8 of the picture's half width)
+
+-- Where a hole sits. Same seed = same hole, so the shooter's own instant hole and the server's one match exactly.
+-- pos, n: the spot and the way the surface faces; d: the way the bullet travels. Returns CFrame, size, picture.
+function A.place(pos, n, d, seed, hard)
+	local rng = Random.new(seed)
+	local r1, r2, r3, r4 = rng:NextNumber(0, 1), rng:NextNumber(0, 1), rng:NextNumber(0, 1), rng:NextNumber(0, 1)
+	local flat = d - n * d:Dot(n)
+	local glancing = not hard and flat.Magnitude > 0.5 -- 30 degrees or more off: the crater trails back towards the shooter
+	local x
+	if glancing then x = flat.Unit
+	else
+		local u = n:Cross(math.abs(n.Y) < 0.9 and Vector3.yAxis or Vector3.xAxis).Unit
+		x = u * math.cos(r1 * math.pi * 2) + n:Cross(u) * math.sin(r1 * math.pi * 2)
+	end
+	local size = (hard and A.HARD_WIDTH or A.WIDTH) / 0.8 * (0.88 + r2 * 0.24)
+	local look = hard and 7 + math.min(1, math.floor(r3 * 2)) or glancing and 5 + math.min(1, math.floor(r3 * 2)) or 1 + math.min(3, math.floor(r3 * 4))
+	-- far enough off the surface not to flicker into it from across the map, each a hair apart from its neighbours
+	local at = pos + n * (0.012 + math.floor(r4 * 12) * 0.001 - 0.01)
+	return CFrame.fromMatrix(at, -x, (-n):Cross(-x), -n), Vector3.new(size, size, 0.02), look
+end
 
 local function smooth(a, b, x) x = math.clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) end
 
@@ -12,7 +34,8 @@ function A.paint(variant)
 	local rng = Random.new(variant * 97 + 5)
 	local N = A.SIZE
 	local buf = buffer.create(N * N * 4)
-	local glancing = variant > 4
+	local hard = variant > 6 -- chipped stone or wood: no paper, grey, smaller flakes
+	local glancing = variant > 4 and not hard
 	-- smooth random curves round the circle
 	local TAU = math.pi * 2
 	local function wobble(n, amp)
@@ -60,6 +83,7 @@ function A.paint(variant)
 							local k = 0.9 + 0.11 * s
 							r8, g8, b8 = 196 * k, 177 * k, 156 * k
 						end
+						if hard then local k = 0.8 + 0.16 * s; r8, g8, b8 = 118 * k, 112 * k, 106 * k end
 						-- dirty and dark close to the core, further out along some streaks
 						local soot = 1 - smooth(0, 0.13 + 0.13 * math.max(0, s), cr - c)
 						local d = 1 - 0.78 * soot

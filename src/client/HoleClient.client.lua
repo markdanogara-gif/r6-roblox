@@ -32,15 +32,72 @@ local function plain(p)
 	g.Parent = p
 end
 
-local function draw(p)
-	if not p:IsA("BasePart") then return end
-	local pic = picture(p:GetAttribute("Look") or 1)
+local function dress(p, look)
+	local pic = picture(look)
 	if not pic then plain(p); return end
 	local d = Instance.new("Decal")
 	d.Face = Enum.NormalId.Front
 	d.ColorMapContent = pic
 	d.Parent = p
 end
-task.spawn(function() for i = 1, Art.VARIANTS do picture(i); task.wait() end end) -- painted before the first shot
+
+-- ===== my own shots: drawn straight away, then swapped for the server's identical hole =====
+local mine = {} -- shot number -> part
+local function drop(seed, after)
+	local p = mine[seed]
+	if not p then return end
+	mine[seed] = nil
+	task.delay(after, p.Destroy, p)
+end
+local function draw(p)
+	if not p:IsA("BasePart") then return end
+	dress(p, p:GetAttribute("Look") or 1)
+	local seed = p:GetAttribute("Shot")
+	if seed then drop(seed, 0.3) end -- overlap while the new picture loads
+end
+
+_G.BulletHole = function(res, dir, seed)
+	local part, n = res.Instance, res.Normal
+	if not part.Anchored or part.Transparency > 0.9 then return end
+	for _, a in ipairs({"Glass", "BarricadePlank", "Barricade"}) do if part:GetAttribute(a) then return end end
+	local m = part:FindFirstAncestorOfClass("Model")
+	if m and m:FindFirstChildOfClass("Humanoid") then return end
+	local soft = part.Name == "Wallskin" or part:GetAttribute("SoftPanel")
+	if not soft and (part:GetAttribute("Plank") or part:GetAttribute("SoftFloor")) then return end -- bare laths, floorboards: the server's own marks
+	if part:GetAttribute("Reinforced") then soft = false end
+	if soft then -- only the flat face of a wall, not the edge of a hole
+		local s, l = part.Size, part.CFrame:VectorToObjectSpace(n)
+		local thin = math.min(s.X, s.Y, s.Z)
+		if math.abs(s.X == thin and l.X or s.Y == thin and l.Y or l.Z) < 0.9 then return end
+	end
+	local p = Instance.new("Part")
+	p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	p.Transparency = 1
+	local cf, size, look = Art.place(res.Position, n, dir, seed, not soft)
+	p.Size = size; p.CFrame = cf
+	dress(p, look)
+	p.Parent = workspace
+	mine[seed] = p
+	task.delay(0.8, drop, seed, 0) -- the server never confirmed it (the wall opened there, say)
+end
+
+-- paint every picture before the first shot, and show each one tiny in front of the camera for a moment so it's loaded
+task.spawn(function()
+	local warm = {}
+	for i = 1, Art.VARIANTS do
+		local p = Instance.new("Part")
+		p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+		p.Transparency = 1; p.Size = Vector3.new(0.02, 0.02, 0.02)
+		dress(p, i); p.Parent = workspace; warm[i] = p
+		task.wait()
+	end
+	local till = os.clock() + 4
+	while os.clock() < till do
+		local cf = workspace.CurrentCamera.CFrame
+		for i, p in ipairs(warm) do p.CFrame = cf * CFrame.new((i - 4.5) * 0.1, -1, -6) * CFrame.Angles(0, math.pi, 0) end
+		task.wait()
+	end
+	for _, p in ipairs(warm) do p:Destroy() end
+end)
 CS:GetInstanceAddedSignal("BulletHole"):Connect(draw)
 for _, p in ipairs(CS:GetTagged("BulletHole")) do draw(p) end

@@ -7,14 +7,14 @@ local C = require(RS.Guns.Config)
 local R = RS.Guns.Remotes
 local mechHit = RS:WaitForChild("MechRemotes"):WaitForChild("Hit")
 
-local state = {}  -- state[plr][gunId] = {mag, reserve, reloadUntil, last}
+local state = {}  -- state[plr][gunId] = {mag, reserve, reloadUntil, next}
 
 local function gunState(plr, id)
 	state[plr] = state[plr] or {}
 	local s = state[plr][id]
 	if not s then
 		local g = C.Guns[id]
-		s = {mag = g.Mag + (g.Chamber and 1 or 0), reserve = g.Reserve, reloadUntil = 0, last = 0}
+		s = {mag = g.Mag + (g.Chamber and 1 or 0), reserve = g.Reserve, reloadUntil = 0, next = 0}
 		state[plr][id] = s
 	end
 	return s
@@ -45,7 +45,7 @@ local LIMBS = {
 
 -- one bullet: from origin along dir (unit) through whatever it can get through.
 -- plr fired it, or bot = {damage, headMult, team, name} did (see MatchBots): no one-shot headshots, no team damage
-local function fireBullet(char, id, origin, dir, plr, bot)
+local function fireBullet(char, id, origin, dir, plr, bot, seed)
 	local g = C.Guns[id]
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -83,8 +83,9 @@ local function fireBullet(char, id, origin, dir, plr, bot)
 		end
 		endPos = res.Position
 		D.spark(res.Position, res.Normal)
-		local soft = D.Damage(res.Instance, res.Position, "bullet", dir)
-		if not soft then break end
+		local soft = D.Damage(res.Instance, res.Position, "bullet", dir, seed)
+		if not soft then D.HardMark(res.Instance, res.Position, res.Normal, dir, seed); break end
+		seed = nil -- only the first hole is the shooter's own; the rest are random
 		mult *= g.Penetration
 		from = res.Position + dir * 1.1
 		travelled += 1.1
@@ -96,7 +97,7 @@ local function fireBullet(char, id, origin, dir, plr, bot)
 end
 _G.GunShot = function(char, id, origin, dir, bot) fireBullet(char, id, origin, dir, nil, bot) end
 
-R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
+R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed)
 	local held, char = heldGun(plr)
 	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
@@ -104,15 +105,17 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
 	local s = gunState(plr, id)
 	local now = os.clock()
 	if now < s.reloadUntil or s.mag <= 0 then return end
-	if now - s.last < g.Rate * 0.75 then return end
-	s.last = now
+	-- shots arrive in clumps (two in one network tick is normal), so allow a short burst but not a faster gun
+	if s.next - now > 0.35 then return end
+	s.next = math.max(now, s.next) + g.Rate * 0.95
 	s.mag -= 1
 	local head = char:FindFirstChild("Head")
 	if not head then return end
 	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
 	dir = dir.Unit
 	if _G.MatchBots then _G.MatchBots.noise(plr, origin) end
-	fireBullet(char, id, origin, dir, plr)
+	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
+	fireBullet(char, id, origin, dir, plr, nil, seed)
 end)
 
 R.Reload.OnServerEvent:Connect(function(plr, id)

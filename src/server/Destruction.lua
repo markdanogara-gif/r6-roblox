@@ -46,6 +46,7 @@ D.SOFT = {BulletsPerHole = 12, WearRadius = 0.55, BulletHole = 0.42}
 -- impact effects + sounds. Sounds are Sfx cues (ReplicatedStorage.Sfx), preloaded on every client:
 -- WallPunch / WallBullet are cut from Mark's recordings (several variants each, picked at random).
 local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
+local Art = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("HoleArt")) -- where bullet holes sit
 -- Soft-wall BULLET impact sound, picked in the test map's Settings -> Sound (preview buttons there).
 -- 0 = Mark's recording (WallBullet), 1-5 = the earlier candidates. Same order as SOFT_HIT in Settings.client.lua.
 D.SOFT_HIT_OPTIONS = {[0] = "WallBullet", "SoftHit1", "SoftHit2", "SoftHit3", "SoftHit4", "SoftHit5"}
@@ -476,7 +477,6 @@ D.WALL = {
 	TornEdge = Color3.fromRGB(236,231,219), -- raw plaster showing along a torn edge
 	LathH = 0.2, LathGap = 0.08, -- lath strip height and gap between strips
 	StudW = 0.28, StudPitch = 1.6,
-	BulletMark = 0.36,       -- width of a bullet hole's torn crater (the black core is just under half of it)
 	MaxBulletMarks = 160,    -- bullet holes kept per wall (oldest go first)
 	MaxMarks = 1500,         -- torn edges / chips kept per panel (oldest go first)
 }
@@ -797,7 +797,9 @@ local function tornEdge(data, L, pts)
 		end
 	end
 	while #data.marks > W.MaxMarks do
-		local m = table.remove(data.marks, 1); m.part:Destroy()
+		local i = 1
+		while data.marks[i] and data.marks[i].bullet do i += 1 end -- bullet holes have a limit of their own
+		table.remove(data.marks, i).part:Destroy()
 	end
 end
 
@@ -1126,41 +1128,56 @@ local function punchRim(data, u, v, r, side)
 		end
 	end
 	while #data.marks > W.MaxMarks do
-		local m = table.remove(data.marks, 1); m.part:Destroy()
+		local i = 1
+		while data.marks[i] and data.marks[i].bullet do i += 1 end -- bullet holes have a limit of their own
+		table.remove(data.marks, i).part:Destroy()
 	end
+end
+
+local function holePart(pos, n, d, seed, hard)
+	seed = seed or math.random(1, 2 ^ 30)
+	local p = Instance.new("Part")
+	p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	p.Transparency = 1
+	local cf, size, look = Art.place(pos, n, d, seed, hard)
+	p.Size = size; p.CFrame = cf
+	p:SetAttribute("Look", look); p:SetAttribute("Shot", seed)
+	return p
 end
 
 -- One bullet hole: a see-through square just off the plaster. The picture (torn paper, raw plaster, black core)
 -- is drawn on it by each player's own client (HoleClient, HoleArt). d = the way the bullet travels, wall-local.
-local function bulletMark(data, u, v, side, d)
+local function bulletMark(data, u, v, side, d, seed)
 	if data.built and not onSkin(data, side, u, v) then return end
-	local W = D.WALL
 	local n = data.tA * side
-	local flat = d - n * d:Dot(n)
-	local glancing = flat.Magnitude > 0.5 -- 30 degrees or more off straight-on: the crater trails back towards the shooter
-	local a = math.random() * math.pi * 2
-	local x = glancing and flat.Unit or data.uA * math.cos(a) + data.vA * math.sin(a)
-	local size = W.BulletMark / 0.8 * (0.88 + math.random() * 0.24)
-	local p = Instance.new("Part")
-	p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-	p.Transparency = 1; p.Size = Vector3.new(size, size, 0.02)
-	data.markN = (data.markN or 0) + 1 -- a hair apart so overlapping holes don't flicker
-	local at = data.uA * u + data.vA * v + n * (data.thick / 2 + 0.002 + (data.markN % 12) * 0.0006 - 0.01)
-	p.CFrame = data.cf * CFrame.fromMatrix(at, -x, (-n):Cross(-x), -n)
-	p:SetAttribute("Look", glancing and math.random(5, 6) or math.random(1, 4))
+	local p = holePart(data.cf * (data.uA * u + data.vA * v + n * (data.thick / 2)), data.cf:VectorToWorldSpace(n), data.cf:VectorToWorldSpace(d), seed, false)
 	p.Parent = decorOf(data)
 	CS:AddTag(p, "BulletHole")
-	table.insert(data.marks, {part = p, u = u, v = v, side = side, r = W.BulletMark * 0.3, bullet = true})
-	data.bullets = (data.bullets or 0) + 1
-	if data.bullets > W.MaxBulletMarks then
-		for i, m in ipairs(data.marks) do
-			if m.bullet then m.part:Destroy(); table.remove(data.marks, i); break end
-		end
+	table.insert(data.marks, {part = p, u = u, v = v, side = side, r = Art.WIDTH * 0.3, bullet = true})
+	local count, oldest = 0, nil
+	for i, m in ipairs(data.marks) do
+		if m.bullet then count += 1; oldest = oldest or i end
 	end
+	if count > D.WALL.MaxBulletMarks then table.remove(data.marks, oldest).part:Destroy() end
+end
+
+-- Bullets on anything solid (brick, beams, floors, steel plates): a small chip that goes when the part goes.
+local hardHoles = {}
+function D.HardMark(part, pos, normal, dir, seed)
+	if not part.Anchored or part.Transparency > 0.9 or part:GetAttribute("Glass") then return end
+	for i = #hardHoles, 1, -1 do if not hardHoles[i].Parent then table.remove(hardHoles, i) end end
+	local folder = workspace:FindFirstChild("BulletHoles")
+	if not folder then folder = Instance.new("Folder"); folder.Name = "BulletHoles"; folder.Parent = workspace end
+	local p = holePart(pos, normal, dir, seed, true)
+	p.Parent = folder
+	CS:AddTag(p, "BulletHole")
+	table.insert(hardHoles, p)
+	if #hardHoles > 200 then table.remove(hardHoles, 1):Destroy() end
+	part.Destroying:Once(function() p:Destroy() end)
 end
 
 -- Bullets on soft walls: a bullet hole on both faces, dust, and wear. Only enough hits on one spot open the wall.
-local function softBullet(data, pos, push)
+local function softBullet(data, pos, push, seed)
 	local S, W = D.SOFT, D.WALL
 	if data.floor then build(data) end
 	local lp = data.cf:PointToObjectSpace(pos)
@@ -1184,7 +1201,7 @@ local function softBullet(data, pos, push)
 		table.insert(data.marks, {part = mk, u = u, v = v})
 	else
 		local d = data.cf:VectorToObjectSpace(push)
-		bulletMark(data, u, v, -dirT, d)
+		bulletMark(data, u, v, -dirT, d, seed)
 		-- a slanted shot comes out a little further along
 		local k = math.abs(d:Dot(data.tA)) > 0.2 and data.thick / math.abs(d:Dot(data.tA)) or 0
 		bulletMark(data, u + d:Dot(data.uA) * k, v + d:Dot(data.vA) * k, dirT, d)
@@ -1224,7 +1241,8 @@ local function isSoft(p) return (p:GetAttribute("SoftPanel") or p:GetAttribute("
 
 -- kind: "bullet" | "melee". Returns true if the hit was on something breakable (for penetration).
 
-function D.Damage(part, pos, kind, dir)
+-- seed: the shooter's own number for this shot (see HoleArt.place)
+function D.Damage(part, pos, kind, dir, seed)
 	if not part or not part.Parent then return false end
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
@@ -1264,7 +1282,7 @@ function D.Damage(part, pos, kind, dir)
 				chunks(CFrame.new(pos), D.WALL.Plaster, 8, push)
 			end
 		else
-			softBullet(data, pos, push)
+			softBullet(data, pos, push, seed)
 		end
 		return true
 	end

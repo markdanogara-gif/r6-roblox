@@ -376,12 +376,14 @@ local function shoot()
 	local r = math.rad(spreadDeg()) * math.sqrt(math.random())
 	local ang = math.random() * math.pi * 2
 	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
-	R.Fire:FireServer(cur, cf.Position, dir)
+	local seed = math.random(1, 2 ^ 30)
+	R.Fire:FireServer(cur, cf.Position, dir, seed)
 	-- local effects
 	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {plr.Character, cam}
 	local res = workspace:Raycast(cf.Position, dir * C.Shared.MaxRange, params)
 	local hitPos = res and res.Position or cf.Position + dir * C.Shared.MaxRange
+	if res and _G.BulletHole then _G.BulletHole(res, dir, seed) end -- shown at once, before the server answers
 	local root = vmRoot()
 	if root then
 		local muzzle = root * CFrame.new(spec.Muzzle)

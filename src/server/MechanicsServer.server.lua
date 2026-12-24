@@ -439,7 +439,7 @@ remotes.Detonate.OnServerEvent:Connect(function(plr)
 	local pos = center - n * 0.6
 	c:Destroy()
 	Sfx.Play("BreachBlast", center + n * 0.5) -- the detonator click was already played by the owner's key press
-	D.Blast(pos, 3.6)
+	D.Blast(pos, 3.6, {normal = n})
 end)
 
 Players.PlayerRemoving:Connect(function(plr)

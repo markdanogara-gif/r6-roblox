@@ -1433,8 +1433,8 @@ local function paintDesign(rng, s, B)
 	local sw = s * B.Stroke
 	local a = s * 0.707 * 0.95 -- half length of a stroke (corner to corner of the s x s square, a little short)
 	for _, sgn in ipairs({1, -1}) do
-		local d = pt(1, sgn).Unit
-		local n = pt(-d.Y, d.X)
+		local d = Vector2.new(1, sgn).Unit -- real Vector2s here: these get scaled and added below
+		local n = Vector2.new(-d.Y, d.X)
 		local base = B.Paint
 		-- main coat: ragged, dry-brushed ends and slightly uneven edges
 		table.insert(bands, {c = d * rng:NextNumber(-0.02, 0.02) * s, d = d, a = a, b = sw / 2, col = base, tr = 0, rough = true})

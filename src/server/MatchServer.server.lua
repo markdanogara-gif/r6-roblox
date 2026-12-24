@@ -481,7 +481,12 @@ do
 	top.Color = Color3.fromRGB(230, 228, 220); top.Material = Enum.Material.SmoothPlastic; top.Parent = m
 	startPrompt = prompt(top, "MatchStart", "Start bomb match", 0.8)
 	CS:RemoveTag(startPrompt, "MatchPrompt")
-	startPrompt.MaxActivationDistance = 6
+	startPrompt.MaxActivationDistance = 7
+	local sign = Instance.new("BillboardGui"); sign.Name = "Sign"; sign.Size = UDim2.fromScale(5, 0.9)
+	sign.StudsOffset = Vector3.new(0, 2.2, 0); sign.LightInfluence = 0; sign.MaxDistance = 60; sign.Parent = top
+	local t = Instance.new("TextLabel"); t.Size = UDim2.fromScale(1, 1); t.BackgroundColor3 = Color3.fromRGB(16, 16, 18)
+	t.BackgroundTransparency = 0.35; t.TextColor3 = Color3.fromRGB(245, 245, 240); t.TextScaled = true
+	t.Font = Enum.Font.GothamMedium; t.Text = "Bomb match (hold F)"; t.Parent = sign
 	m.Parent = workspace
 end
 startPrompt.Triggered:Connect(function()

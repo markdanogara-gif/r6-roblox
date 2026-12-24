@@ -175,6 +175,36 @@ local function addBarricadePrompt(slot, label)
 	end)
 end
 
+-- Windows sit low, like the barricaded window in references/barricade-window-dec24-ref.png: the opening starts
+-- SILL studs above the floor and its top stays where it is. Works on any window made of a Glass part with a
+-- Frame part under it and wall below that.
+local SILL = 1.3
+local function lowerWindows(map)
+	for _, g in ipairs(map:GetDescendants()) do
+		if g:IsA("BasePart") and g:GetAttribute("Glass") then
+			local function under(y, frame) -- the part directly below the glass whose top is at height y
+				for _, p in ipairs(g.Parent:GetChildren()) do
+					if p:IsA("BasePart") and p ~= g and (p:GetAttribute("Frame") == true) == frame
+						and math.abs(p.Position.Y + p.Size.Y / 2 - y) < 0.1
+						and math.abs(p.Position.X - g.Position.X) < 0.3 and math.abs(p.Position.Z - g.Position.Z) < 0.3 then return p end
+				end
+			end
+			local top, bottom = g.Position.Y + g.Size.Y / 2, g.Position.Y - g.Size.Y / 2
+			local sill = under(bottom, true)
+			local wall = sill and under(sill.Position.Y - sill.Size.Y / 2, false)
+			local floorY = wall and wall.Position.Y - wall.Size.Y / 2
+			if wall and bottom - floorY > SILL + 0.1 then
+				local h = SILL - sill.Size.Y
+				local function set(p, y0, y1)
+					p.Size = Vector3.new(p.Size.X, y1 - y0, p.Size.Z)
+					p.CFrame = CFrame.new(p.Position.X, (y0 + y1) / 2, p.Position.Z) * p.CFrame.Rotation
+				end
+				set(wall, floorY, floorY + h); set(sill, floorY + h, floorY + SILL); set(g, floorY + SILL, top)
+			end
+		end
+	end
+end
+
 local function setupMap(map)
 	-- every window gets an invisible barricade slot over its glass (the glass itself can shatter)
 	for _, g in ipairs(map:GetDescendants()) do
@@ -282,13 +312,15 @@ local function spawnDummy(spot)
 		if spot:IsDescendantOf(workspace) and not inMatch() then spawnDummy(spot) end
 	end)
 end
+local inHouse = function(p) return math.abs(p.X) < 16 and p.Z > -40 and p.Z < -20 end -- those are TestGround's targets
 local function spawnDummies(map)
 	for _, d in ipairs(workspace:GetChildren()) do if d.Name == "TestDummy" then d:Destroy() end end
 	local spots = map:FindFirstChild("DummySpots")
-	if spots then for _, s in ipairs(spots:GetChildren()) do spawnDummy(s) end end
+	if spots then for _, s in ipairs(spots:GetChildren()) do if not inHouse(s.Position) then spawnDummy(s) end end end
 end
 
 local map = workspace:WaitForChild("MechanicsRange")
+lowerWindows(map)
 backup = map:Clone()
 setupMap(map)
 spawnDummies(map)
@@ -312,6 +344,7 @@ if ctl and ctl:FindFirstChild("ResetButton") then
 	pr.Triggered:Connect(function()
 		if inMatch() then return end
 		resetRange(true)
+		if _G.TestGround then _G.TestGround.restart() end
 		for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCEMENTS and -1 or REINFORCEMENTS) end
 	end)
 end
@@ -397,6 +430,7 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	if not alive(char) or typeof(dir) ~= "Vector3" then return end
 	if frozen(plr) then return end
 	local now = os.clock(); if lastMelee[plr] and now - lastMelee[plr] < 0.5 then return end; lastMelee[plr] = now
+	if _G.GunCancelReload then _G.GunCancelReload(plr) end -- swinging the gun stops a reload
 	origin = validOrigin(char, origin); if not origin then return end
 	local res = workspace:Raycast(origin, dir.Unit * 5, charParams(char))
 	if not res then return end

@@ -128,11 +128,20 @@ R.Reload.OnServerEvent:Connect(function(plr, id)
 	local want = (empty or not g.Chamber) and g.Mag or full
 	local take = math.min(want - s.mag, s.reserve)
 	s.reloadUntil = now + (empty and g.ReloadEmpty or g.ReloadTac) * 0.85
+	local ends = s.reloadUntil
 	task.delay((empty and g.ReloadEmpty or g.ReloadTac) * 0.85, function()
+		if s.reloadUntil ~= ends then return end -- cancelled by a melee
 		s.mag += take; s.reserve -= take
 		publish(plr, id)
 	end)
 end)
+
+-- melee cancels a reload: no rounds go in, and the gun can fire what's left at once
+_G.GunCancelReload = function(plr)
+	for id, s in pairs(state[plr] or {}) do
+		if os.clock() < s.reloadUntil then s.reloadUntil = 0; publish(plr, id) end
+	end
+end
 
 local function refill(plr)
 	state[plr] = {}

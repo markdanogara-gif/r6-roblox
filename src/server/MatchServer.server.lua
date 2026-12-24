@@ -261,6 +261,7 @@ local function spawnPlayer(plr, cf, frozen)
 	task.wait() -- let the engine finish its own spawn placement first
 	char:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3.1, 0)) * cf.Rotation)
 	root.Anchored = frozen == true
+	event:FireClient(plr, "Face", cf.LookVector) -- the first-person camera keeps its old direction otherwise
 	plr:SetAttribute("HUD_Gadget", CFG.Frags); plr:SetAttribute("HUD_Special", CFG.Flashes)
 	round.living[plr] = true
 	hum.Died:Connect(function() if plr.Character == char then playerOut(plr) end end)

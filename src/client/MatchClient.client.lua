@@ -176,6 +176,7 @@ function on.RoundStart(n)
 	say("ROUND " .. n .. "  \u{00B7}  " .. (attack and "ATTACK" or "DEFEND"),
 		attack and "Get ready. You move out when prep ends." or "Reinforce and barricade the bomb sites.", 6)
 end
+function on.Face(dir) cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir) end
 function on.ActionStart()
 	if plr:GetAttribute("MatchRole") == "Attack" then say("GO", "Plant the defuser at A or B, or take out the defenders.")
 	else say("ATTACKERS INCOMING", "Don't let them plant the defuser.") end

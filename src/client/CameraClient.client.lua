@@ -1,8 +1,8 @@
 -- Watching through cameras and drones.
 --   Drone (5): open / close. LeanLeft / LeanRight (Q / E): previous / next. Mouse: look round.
 --   Attackers see their side's drones; defenders see the wall cameras and their bulletproof cameras.
---   Your own drone: WASD drives, Vault (Space) hops, once every 3 s. Ping (Z) works from any view.
---   Hold Fire on an enemy you can see to scan them: everyone on your side gets a marker where they stood.
+--   Your own drone: WASD drives, hold Sprint (Shift) to boost, Vault (Space) hops, once every 3 s. Ping (Z) works from any view.
+--   Grenade (X) scans: every opponent in the picture gets a red ping where they stand, for everyone on your side.
 -- A camera that's been shot or hit by an EMP shows static. _G.CamsOpen = true while watching.
 -- Views are the models tagged ObsCam (GadgetServer): attributes Side, Label, Eye (CFrame), Turn (degrees each way).
 local Players = game:GetService("Players")
@@ -74,8 +74,7 @@ local strip = box(gui, UDim2.fromOffset(0, 40), UDim2.new(0.5, 0, 1, -76), Color
 local row = Instance.new("UIListLayout"); row.FillDirection = Enum.FillDirection.Horizontal; row.Padding = UDim.new(0, 6); row.HorizontalAlignment = Enum.HorizontalAlignment.Center; row.VerticalAlignment = Enum.VerticalAlignment.Center; row.Parent = strip
 for _, d in ipairs({{0, -11, 1, 8}, {0, 11, 1, 8}, {-11, 0, 8, 1}, {11, 0, 8, 1}}) do box(gui, UDim2.fromOffset(d[3] == 1 and 2 or 8, d[4] == 1 and 2 or 8), UDim2.new(0.5, d[1], 0.5, d[2]), WHITE, 0.2, Vector2.new(0.5, 0.5)) end
 local scanText = text(gui, "", 13, UDim2.new(0.5, 0, 0.5, 26), MIDDLE, Vector2.new(0.5, 0))
-local scanBar = box(gui, UDim2.fromOffset(120, 4), UDim2.new(0.5, 0, 0.5, 50), Color3.new(0, 0, 0), 0.5, Vector2.new(0.5, 0)); scanBar.Visible = false
-local scanFill = box(scanBar, UDim2.fromScale(0, 1), UDim2.new(), Color3.fromRGB(255, 190, 60))
+local scanLine = box(gui, UDim2.new(1, 0, 0, 2), UDim2.new(), RED, 0.35); scanLine.Visible = false -- sweeps down the picture
 local jumpBar = box(gui, UDim2.fromOffset(90, 3), UDim2.new(0.5, 0, 1, -128), Color3.new(0, 0, 0), 0.5, Vector2.new(0.5, 1))
 local jumpFill = box(jumpBar, UDim2.fromScale(1, 1), UDim2.new(), WHITE)
 -- static: a grid of grey squares that changes every frame
@@ -101,6 +100,7 @@ end
 
 -- ===== opening, closing, changing view =====
 local open, cur = false, nil
+local scan -- set below
 local look = {} -- view -> {yaw, pitch}
 local saved = {}
 local burst = 0
@@ -135,7 +135,7 @@ end
 local function helpText()
 	local l = Binds.label
 	local mine = cur and cur:GetAttribute("Gadget") == "Drone" and cur:GetAttribute("Owner") == plr.UserId
-	help.Text = (mine and ("WASD drive   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   hold " .. l("Fire") .. " scan   ·   " .. l("Ping") .. " ping   ·   " .. l("Drone") .. " leave"
+	help.Text = (mine and ("WASD drive   ·   hold " .. l("Sprint") .. " boost   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   " .. l("Grenade") .. " scan   ·   " .. l("Ping") .. " ping   ·   " .. l("Drone") .. " leave"
 	jumpBar.Visible = mine == true
 end
 local function watch(m)
@@ -222,7 +222,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	if gp then return end
 	if Binds.is(i, "Drone") then if open then leave() else enter() end; return end
 	if not open then return end
-	if Binds.is(i, "LeanLeft") then cycle(-1) elseif Binds.is(i, "LeanRight") then cycle(1) end
+	if Binds.is(i, "LeanLeft") then cycle(-1) elseif Binds.is(i, "LeanRight") then cycle(1) elseif Binds.is(i, "Grenade") then scan() end
 end)
 _G.DroneHop = function() -- FPControls owns the Vault key and passes it on
 	local l = drive and look[drive.model]
@@ -256,12 +256,13 @@ local function slowed(pos)
 	end
 	return 1
 end
+local function boosting(d) return Binds.down("Sprint") and not d.model:GetAttribute("Disabled") end
 local function step(d, dt, live) -- live = you're at the controls
 	local from = d.pos
 	local l = look[d.model]
 	local face = ANG(0, l[1], 0)
 	local want = not live and Vector3.zero or V((UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0), 0, (UIS:IsKeyDown(Enum.KeyCode.S) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.W) and 1 or 0))
-	if want.Magnitude > 0 then want = face:VectorToWorldSpace(want.Unit) * I.Speed * slowed(d.pos) end
+	if want.Magnitude > 0 then want = face:VectorToWorldSpace(want.Unit) * (boosting(d) and I.Boost or I.Speed) * slowed(d.pos) end
 	local flat = V(d.vel.X, 0, d.vel.Z)
 	flat += (want - flat) * math.min(1, dt * (d.ground and 9 or 2.5))
 	local vy = d.vel.Y - GRAV * dt
@@ -319,7 +320,7 @@ local function move(d, dt, live)
 end
 
 -- ===== scanning =====
-local scanT, scanOn
+local scanned, scanNote = -9, ""
 local function enemies()
 	local t, side = {}, plr:GetAttribute("TestSide")
 	for _, p in ipairs(Players:GetPlayers()) do
@@ -340,35 +341,46 @@ local function clear(m, at) -- nothing but glass between the camera and there
 	end
 	return false
 end
-local function spotted()
-	local best, bestDot = nil, 0.985
+local function inView(p) -- inside the picture
+	local at = cam.CFrame:PointToObjectSpace(p)
+	local tall = math.tan(rad(cam.FieldOfView) / 2) * -at.Z
+	return at.Z < 0 and math.abs(at.Y) < tall and math.abs(at.X) < tall * cam.ViewportSize.X / cam.ViewportSize.Y
+end
+local SCAN_WAIT = 1
+scan = function()
+	if not cur or cur:GetAttribute("Dead") or cur:GetAttribute("Disabled") or os.clock() - scanned < SCAN_WAIT then return end
+	scanned = os.clock()
+	local t = {}
 	for _, m in ipairs(enemies()) do
-		local head, hum = m:FindFirstChild("Head"), m:FindFirstChildOfClass("Humanoid")
-		local root = m:FindFirstChild("HumanoidRootPart") or head
-		if root and hum and hum.Health > 0 then
-			local to = root.Position - cam.CFrame.Position
-			local d = to.Unit:Dot(cam.CFrame.LookVector)
-			if to.Magnitude < 3 then d += 0.1 end
-			if d > bestDot then
-				if clear(m, root.Position) or head and clear(m, head.Position) then best, bestDot = m, d end
+		local hum = m:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health > 0 then
+			for _, n in ipairs({"HumanoidRootPart", "Head"}) do
+				local p = m:FindFirstChild(n)
+				if p and inView(p.Position) and clear(m, p.Position) then table.insert(t, m); break end
 			end
 		end
 	end
-	return best
+	scanNote = #t == 0 and "NO ONE IN VIEW" or #t == 1 and "1 OPPONENT SPOTTED" or #t .. " OPPONENTS SPOTTED"
+	if #t > 0 then scanRemote:FireServer(t) end
 end
+local pings = {} -- one for each opponent: scanning them again moves it
 scanRemote.OnClientEvent:Connect(function(target, secs) -- a marker where they were standing
 	local root = target and (target:FindFirstChild("HumanoidRootPart") or target.PrimaryPart)
 	if not root then return end
+	if pings[target] then pings[target]() end
 	local a = Instance.new("Part"); a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.Transparency = 1; a.Size = V(0.2, 0.2, 0.2); a.Position = root.Position; a.Parent = cam
 	local bb = Instance.new("BillboardGui"); bb.AlwaysOnTop = true; bb.Size = UDim2.fromOffset(40, 40); bb.Adornee = a; bb.ResetOnSpawn = false; bb.Parent = plr.PlayerGui
-	local d = box(bb, UDim2.fromOffset(20, 20), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(255, 176, 40), 0, Vector2.new(0.5, 0.5)); d.Rotation = 45
+	local d = box(bb, UDim2.fromOffset(20, 20), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(235, 40, 34), 0, Vector2.new(0.5, 0.5)); d.Rotation = 45
 	local s = Instance.new("UIStroke"); s.Color = Color3.new(0, 0, 0); s.Transparency = 0.4; s.Thickness = 2; s.Parent = d
 	box(bb, UDim2.fromOffset(3, 8), UDim2.fromScale(0.5, 0.45), Color3.new(0, 0, 0), 0, Vector2.new(0.5, 0.5)); box(bb, UDim2.fromOffset(3, 3), UDim2.fromScale(0.5, 0.64), Color3.new(0, 0, 0), 0, Vector2.new(0.5, 0.5))
 	Sfx.Play("ScanDone")
-	task.delay(secs or 5, function() bb:Destroy(); a:Destroy() end)
+	local gone
+	gone = function() if pings[target] == gone then pings[target] = nil end; bb:Destroy(); a:Destroy() end
+	pings[target] = gone
+	task.delay(secs or 5, gone)
 end)
 
-local lastList = 0
+local lastList, wide = 0, 80
 local nightVision = RaycastParams.new() -- the lens opens up under a roof, so dark rooms can be read
 local lens, lensNext = 0, 0
 local function expose(dt)
@@ -404,7 +416,11 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 		if math.abs(x) > 1.2 then cam.CFrame = eye * ANG(0, l[1], 0) * ANG(l[2], 0, 0) -- on a ceiling, looking down
 		else cam.CFrame = CF(eye.Position) * ANG(0, y + l[1], 0) * ANG(math.clamp(x + l[2], -1.45, 1.45), 0, 0) end -- keeps the horizon level
 	end
-	cam.FieldOfView = kind == "Drone" and 80 or 72
+	local fov = kind == "Drone" and 80 or 72
+	if drive and boosting(drive) and V(drive.vel.X, 0, drive.vel.Z).Magnitude > I.Speed then fov = 88 end
+	wide += (fov - wide) * math.min(1, dt * 10)
+	if kind ~= "Drone" then wide = fov end
+	cam.FieldOfView = wide
 	for _, p in ipairs(body) do p.LocalTransparencyModifier = 0 end -- from out here you can see yourself
 	local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool") -- one handed to you while you watch waits too
 	if tool then saved.tool = tool; saved.hum:UnequipTools() end
@@ -426,12 +442,9 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 	dot.Visible = not bad and os.clock() % 1.2 < 0.7
 	clock.Text = os.date("%H:%M:%S") .. string.format(":%02d", (os.clock() * 25) % 25)
 	-- scan
-	local who = not bad and Binds.down("Fire") and spotted() or nil
-	if who and who == scanOn then
-		if scanT and os.clock() - scanT >= 1 then scanRemote:FireServer(who); scanT = nil end
-	else scanOn = who; scanT = who and os.clock() or nil end
-	scanBar.Visible = scanT ~= nil; scanText.Text = scanT and "SCANNING" or ""
-	scanFill.Size = UDim2.fromScale(scanT and math.min(1, os.clock() - scanT) or 0, 1)
+	local since = os.clock() - scanned
+	scanLine.Visible = since < 0.35 and not bad; scanLine.Position = UDim2.fromScale(0, since / 0.35)
+	scanText.Text = since < 1.2 and not bad and scanNote or ""
 	if os.clock() - lastList > 0.5 then lastList = os.clock(); strip2(); bodyParts(); if smoked then smokeHidden(true) end end
 end)
 task.spawn(function() -- how many views there are, for the HUD

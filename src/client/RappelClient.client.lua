@@ -2,7 +2,9 @@
 --   Hold Vault (Space) facing the outside of a tall wall, or at the edge of its roof, to hook on.
 --   W / S up and down, A / D along the wall, hold Sprint to go faster, Crouch (C) turns you upside down and back.
 --   Vault (Space) at a window or door swings you in, through the glass and any barricade. At the top it takes you onto
---   the roof, near the ground it drops you. The view stays level; the body leans out from the wall with its feet on it.
+--   the roof, near the ground it drops you. The body leans out from the wall with its feet on it. Turning
+--   upside down swings the view over; you end up head down, so your eyes are lower and your legs are above you, and the
+--   picture settles level again so aiming stays normal.
 -- _G.Rappelling = true while on the rope. FPControls passes the Vault key on through _G.RappelKey(down), which returns
 -- true when it was used here. The rope everyone sees is made by RappelServer.
 local Players = game:GetService("Players")
@@ -22,6 +24,8 @@ local UP = Vector3.yAxis
 local OUT = 2.3          -- how far the body hangs from the wall
 local MIN_WALL = 8       -- only walls at least this tall
 local SPEED, FAST, SIDE, SIDE_FAST = 6.5, 11, 5.5, 8.5
+local TURN = 1.6         -- how quickly you flip over (1 = a second)
+local ROLL = rad(80)     -- how far the view swings over on the way
 local HOLD = 0.35        -- how long to hold the key to hook on
 
 local gui = Instance.new("ScreenGui"); gui.Name = "RappelHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 4; gui.Parent = plr:WaitForChild("PlayerGui")
@@ -288,7 +292,7 @@ RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, func
 	if not char then release(); return end
 	if o.busy then hint.Text = ""; return end
 	local w = o.w
-	o.inv += math.clamp(o.wantInv - o.inv, -dt * 2.4, dt * 2.4)
+	o.inv += math.clamp(o.wantInv - o.inv, -dt * TURN, dt * TURN)
 	local x, y = 0, 0
 	if not _G.MechMenuOpen and not UIS:GetFocusedTextBox() then
 		x = (UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0)
@@ -333,4 +337,27 @@ RunService:BindToRenderStep("RappelLean", Enum.RenderPriority.Camera.Value + 2, 
 	if not on or not hum or _G.CamsOpen then return end
 	local off = hum.CameraOffset
 	hum.CameraOffset = root.CFrame:VectorToObjectSpace(cam.CFrame.RightVector * off.X) + V(0, off.Y, 0)
+end)
+-- upside down: the view swings over with you, and looking up you see your own legs on the wall
+local legs
+local function showLegs(char)
+	if legs and (not char or legs[1] ~= char) then
+		for i = 2, #legs do if legs[i].Parent then legs[i].LocalTransparencyModifier = 1 end end
+		legs = nil
+	end
+	if not char then return end
+	if not legs then
+		legs = {char}
+		for _, p in ipairs(char:GetChildren()) do if p:IsA("BasePart") and (p.Name:find("Leg") or p.Name:find("Foot")) then table.insert(legs, p) end end
+	end
+	for i = 2, #legs do legs[i].LocalTransparencyModifier = 0 end
+end
+RunService:BindToRenderStep("RappelFlip", Enum.RenderPriority.Camera.Value + 3, function()
+	local o = on
+	if _G.CamsOpen then return end -- (your whole body shows while you watch cameras)
+	showLegs(o and o.inv > 0.5 and plr.Character or nil)
+	if o and o.inv > 0 and o.inv < 1 then
+		local side = cam.CFrame.LookVector:Dot(o.w.n) > 0 and -1 or 1 -- facing away from the wall you go over the other way
+		cam.CFrame *= ANG(0, 0, math.sin(math.pi * o.inv) * ROLL * side)
+	end
 end)

@@ -406,7 +406,9 @@ R.Shot.OnClientEvent:Connect(function(char, id, endPos)
 	local tool = char:FindFirstChildOfClass("Tool")
 	local handle = tool and tool:FindFirstChild("Handle")
 	local head = char:FindFirstChild("Head")
-	local muzzle = handle and (handle.CFrame * CFrame.new(sp.Muzzle)) or (head and head.CFrame)
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local tip = root and root:FindFirstChild("Muzzle") -- match bots: the rifle is part of the body
+	local muzzle = tip and tip.WorldCFrame or handle and (handle.CFrame * CFrame.new(sp.Muzzle)) or (head and head.CFrame)
 	if not muzzle then return end
 	sound(gg.Sounds.Fire, gg.Sounds.FireVol, gg.Sounds.FirePitch, handle or head, gg.Sounds.FireStart)
 	flash(CFrame.lookAt(muzzle.Position, endPos))

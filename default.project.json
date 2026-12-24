@@ -12,6 +12,7 @@
       "MatchRules": { "$path": "src/server/MatchRules.lua" },
       "MatchMap": { "$path": "src/server/MatchMap.lua" },
       "MatchProps": { "$path": "src/server/MatchProps.lua" },
+      "MatchBots": { "$path": "src/server/MatchBots.lua" },
       "MatchServer": { "$path": "src/server/MatchServer.server.lua" }
     },
     "ReplicatedStorage": {

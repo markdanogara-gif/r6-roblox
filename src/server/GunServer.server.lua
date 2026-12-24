@@ -43,22 +43,10 @@ local LIMBS = {
 	["Left Arm"]=1, ["Right Arm"]=1, ["Left Leg"]=1, ["Right Leg"]=1,
 }
 
-R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
-	local held, char = heldGun(plr)
-	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
-	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+-- one bullet: from origin along dir (unit) through whatever it can get through.
+-- plr fired it, or bot = {damage, headMult, team, name} did (see MatchBots): no one-shot headshots, no team damage
+local function fireBullet(char, id, origin, dir, plr, bot)
 	local g = C.Guns[id]
-	local s = gunState(plr, id)
-	local now = os.clock()
-	if now < s.reloadUntil or s.mag <= 0 then return end
-	if now - s.last < g.Rate * 0.75 then return end
-	s.last = now
-	s.mag -= 1
-	local head = char:FindFirstChild("Head")
-	if not head then return end
-	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
-	dir = dir.Unit
-
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {char}
@@ -72,21 +60,24 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
 		local h = m and m:FindFirstChildOfClass("Humanoid")
 		if h and m ~= char then
 			endPos = res.Position
-			if h.Health > 0 then
+			local victim = Players:GetPlayerFromCharacter(m) or m
+			local friend = bot and victim:GetAttribute("HUDTeam") == bot.team
+			if h.Health > 0 and not friend then
 				local isHead = res.Instance.Name == "Head"
 				local dmg
-				if isHead and C.Shared.HeadKills then
+				if isHead and C.Shared.HeadKills and not bot then
 					dmg = h.Health + 1
 				else
-					dmg = g.Damage * C.RangeMult(g, travelled) * mult
+					dmg = (bot and bot.damage * (isHead and bot.headMult or 1) or g.Damage) * C.RangeMult(g, travelled) * mult
 					if LIMBS[res.Instance.Name] then dmg *= C.Shared.LimbMult end
 					dmg = math.floor(dmg + 0.5)
 				end
-				h:SetAttribute("LastHitBy", plr.UserId)
+				h:SetAttribute("LastHitBy", plr and plr.UserId or 0)
+				h:SetAttribute("LastHitName", bot and bot.name or nil); h:SetAttribute("LastHitTeam", bot and bot.team or nil)
 				h:SetAttribute("LastHitGun", id)
 				h:SetAttribute("LastHitHead", isHead)
 				h:TakeDamage(dmg)
-				mechHit:FireClient(plr, isHead)
+				if plr then mechHit:FireClient(plr, isHead) end
 			end
 			break
 		end
@@ -102,6 +93,26 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= plr then R.Shot:FireClient(p, char, id, endPos) end
 	end
+end
+_G.GunShot = function(char, id, origin, dir, bot) fireBullet(char, id, origin, dir, nil, bot) end
+
+R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir)
+	local held, char = heldGun(plr)
+	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
+	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	local g = C.Guns[id]
+	local s = gunState(plr, id)
+	local now = os.clock()
+	if now < s.reloadUntil or s.mag <= 0 then return end
+	if now - s.last < g.Rate * 0.75 then return end
+	s.last = now
+	s.mag -= 1
+	local head = char:FindFirstChild("Head")
+	if not head then return end
+	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
+	dir = dir.Unit
+	if _G.MatchBots then _G.MatchBots.noise(plr, origin) end
+	fireBullet(char, id, origin, dir, plr)
 end)
 
 R.Reload.OnServerEvent:Connect(function(plr, id)

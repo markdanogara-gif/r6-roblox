@@ -1574,6 +1574,7 @@ function D.BarricadeStart(slot, fromPos)
 		p.Color = Color3.fromHSV(h0, s0 * rng:NextNumber(0.88, 1.1), v0 * rng:NextNumber(0.8, 1.1)) -- visible individual slats
 		p.Material = Enum.Material.Wood
 		p:SetAttribute("BarricadePlank", true); p:SetAttribute("HP", B.PlankHP); p:SetAttribute("Row", row)
+		local pass = Instance.new("PathfindingModifier"); pass.PassThrough = true; pass.Parent = p -- bots plan through it and break it
 		seamSlat(p)
 		-- the part of the X that crosses this slat
 		local yOff = markY - pitch * (i - 0.5) -- mark centre relative to this slat's centre

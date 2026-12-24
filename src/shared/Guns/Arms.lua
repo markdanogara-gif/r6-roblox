@@ -54,6 +54,7 @@ local function buildMesh(d, mirror)
 	if small then mesh:Destroy() end
 	return part
 end
+A.BuildMesh = buildMesh -- also builds the menu's Recruit figure (RecruitMesh)
 task.spawn(function()
 	local ok, err = pcall(function()
 		for _, side in ipairs({1, -1}) do

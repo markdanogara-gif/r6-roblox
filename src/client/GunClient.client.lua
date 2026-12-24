@@ -18,7 +18,7 @@ local cam = workspace.CurrentCamera
 
 -- ===== state =====
 local ammo = {}  -- ammo[id] = {mag, reserve}
-for _, id in ipairs(C.Order) do
+for id in pairs(C.Guns) do
 	local g = C.Guns[id]; ammo[id] = {g.Mag + (g.Chamber and 1 or 0), g.Reserve}
 end
 local modeIdx = {}
@@ -279,7 +279,7 @@ PPS.PromptTriggered:Connect(function(pr) if stowPrompt(pr) then restore() end en
 
 plr.CharacterAdded:Connect(function(char)
 	unequip(); stowing = false; stowed = nil
-	for _, id in ipairs(C.Order) do local gg = C.Guns[id]; ammo[id] = {gg.Mag + (gg.Chamber and 1 or 0), gg.Reserve} end
+	for id in pairs(C.Guns) do local gg = C.Guns[id]; ammo[id] = {gg.Mag + (gg.Chamber and 1 or 0), gg.Reserve} end
 	hookChar(char)
 end)
 if plr.Character then hookChar(plr.Character) end

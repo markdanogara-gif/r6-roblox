@@ -19,6 +19,7 @@
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
       "Binds": { "$path": "src/shared/Binds.lua" },
+      "Loadouts": { "$path": "src/shared/Loadouts.lua" },
       "Sfx": { "$path": "src/shared/Sfx.lua" },
       "Guns": {
         "$className": "Folder",
@@ -29,6 +30,7 @@
         "HoleArt": { "$path": "src/shared/Guns/HoleArt.lua" },
         "Arms": { "$path": "src/shared/Guns/Arms.lua" },
         "ArmMeshes": { "$path": "src/shared/Guns/ArmMeshes.lua" },
+        "RecruitMesh": { "$path": "src/shared/Guns/RecruitMesh.lua" },
         "Melee": { "$path": "src/shared/Guns/Melee.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
       }

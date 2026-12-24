@@ -1,5 +1,5 @@
 -- Loadout + weapon switching (replaces Roblox's default backpack bar):
---   Primary (1) = assault rifle, Secondary (2) = SMG 11, mouse wheel cycles between the two guns.
+--   Primary (1) = assault rifle, Secondary (2) = SMG 11 (or what was picked on the selection menu), mouse wheel cycles between the two guns.
 --   Breach (3) = take out the breach charge; once one is placed, Breach (3) or Detonate (4) blows it.
 -- Keys come from the Binds module, so they follow the Settings > Controls rebinds.
 local Players = game:GetService("Players")
@@ -18,6 +18,13 @@ task.spawn(function() -- the core GUI may not be ready the first time
 end)
 
 local GUNS = {"Ridgeback", "Hornet"}
+local MatchState = RS:WaitForChild("HUD"):WaitForChild("MatchState")
+local function pickedGuns() -- the testing ground's loadout; matches always use the standard pair
+	GUNS[2] = MatchState:GetAttribute("Mode") ~= "Match" and plr:GetAttribute("TestSecondary") or "Hornet"
+end
+pickedGuns()
+plr:GetAttributeChangedSignal("TestSecondary"):Connect(pickedGuns)
+MatchState:GetAttributeChangedSignal("Mode"):Connect(pickedGuns)
 local CHARGE = "Breach Charge"
 local function findTool(match)
 	for _, where in ipairs({plr.Character, plr:FindFirstChild("Backpack")}) do
@@ -50,6 +57,15 @@ task.spawn(function() -- defenders aren't held in prep: rifle out as soon as the
 		task.wait(0.3)
 		if not currentGun() then equip(gunTool(GUNS[1])) end
 	end)
+end)
+plr.CharacterAdded:Connect(function(char) -- into the testing ground: rifle out
+	if MatchState:GetAttribute("Mode") == "Match" then return end
+	for _ = 1, 30 do
+		task.wait(0.1)
+		if plr.Character ~= char or plr:GetAttribute("InMenu") or MatchState:GetAttribute("Mode") == "Match" then return end
+		if gunTool(GUNS[1]) and gunTool(GUNS[2]) then break end
+	end
+	if plr:GetAttribute("TestSide") and not currentGun() then equip(gunTool(GUNS[1])) end
 end)
 local Sfx = require(RS:WaitForChild("Sfx"))
 local function detonate()

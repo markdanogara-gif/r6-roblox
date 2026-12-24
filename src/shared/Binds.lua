@@ -30,6 +30,8 @@ B.List = { -- action, label, default (shown in Settings in this order)
 	{"Ping", "Ping", "Z"},
 	{"Drone", "Drone (shown on the HUD; drones not built yet)", "Five"},
 	{"Cursor", "Free cursor", "M"},
+	{"TestMenu", "Side / loadout menu (testing ground)", "L"},
+	{"TargetPing", "Show / hide target markers (testing ground)", "T"},
 	{"Settings", "Settings menu", "P"},
 }
 B.Default = {}

@@ -11,6 +11,8 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local Binds = require(RS:WaitForChild("Binds"))
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
+local Arms = require(RS.Guns:WaitForChild("Arms"))
+local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Sfx = require(RS:WaitForChild("Sfx"))
 local remotes = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
@@ -20,7 +22,7 @@ local REACH = 6
 -- hold timeline (fractions of PLACE_TIME): unfold between UNFOLD_A and UNFOLD_B, then press onto the wall
 local UNFOLD_A, UNFOLD_B = 0.1, 0.78
 
-local equipped, holdT, vm, vmList, gloves = false, nil, nil, nil, nil
+local equipped, holdT, vm, vmList, rig = false, nil, nil, nil, nil
 local shownK = 0
 local function show()
 	if not equipped then plr:SetAttribute("AmmoText", ""); return end
@@ -29,24 +31,12 @@ local function show()
 end
 plr:GetAttributeChangedSignal("ChargePlanted"):Connect(show)
 
-local function part(m, size, color, mat)
-	local p = Instance.new("Part"); p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
-	p.CastShadow = false; p.Size = size; p.Color = color; p.Material = mat or Enum.Material.SmoothPlastic; p.Parent = m
-	return p
-end
 local function buildVM()
 	local m, list = BC.Build(true)
 	m.Name = "ChargeViewmodel"
 	for _, e in ipairs(list) do e[1].CastShadow = false end
-	local g = {}
-	for _, side in ipairs({-1, 1}) do
-		g[side] = {
-			glove = part(m, Vector3.new(0.3, 0.12, 0.36), Color3.fromRGB(28, 30, 32), Enum.Material.Fabric),
-			sleeve = part(m, Vector3.new(0.24, 0.24, 1), Color3.fromRGB(52, 58, 64), Enum.Material.Fabric),
-		}
-	end
 	m.Parent = cam
-	return m, list, g
+	return m, list, Arms.New(m)
 end
 
 -- placement sounds (Sfx cues): Unfold when the hold reaches the unfold stage, Press when it's pushed onto
@@ -76,7 +66,7 @@ end
 tool.Equipped:Connect(function()
 	equipped = true; show()
 	Sfx.Play("BreachEquip", plr.Character and plr.Character:FindFirstChild("Head"))
-	vm, vmList, gloves = buildVM()
+	vm, vmList, rig = buildVM()
 	shownK = 0
 	for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("ProximityPrompt") then d:SetAttribute("WasEnabled", d.Enabled) end end
 	setPrompts(false)
@@ -129,17 +119,13 @@ RunService.RenderStepped:Connect(function(dt)
 		if d:IsA("BasePart") then d.LocalTransparencyModifier = hide elseif d:IsA("SurfaceGui") then d.Enabled = hide == 0 end
 	end
 	BC.Pose(vmList, frame, u)
-	-- gloves: hold the folded pad by its sides, then move onto the front to press it on
-	for side, g in pairs(gloves) do
+	-- hands: hold the folded pad by its sides, then move onto the front to press it on
+	for _, side in ipairs({-1, 1}) do
 		local hold = frame * CFrame.new(side * 0.5, -0.65, 0.02) * CFrame.Angles(0, 0, math.rad(side * -80))
 		local onFace = frame * CFrame.new(side * 0.22, side > 0 and 0.35 or -0.45, 0.12) * CFrame.Angles(math.rad(90), 0, 0)
 		local gcf = lerpCF(hold, onFace, ease(u * 1.2 + press))
-		g.glove.CFrame = gcf
-		local shoulder = (cam.CFrame * CFrame.new(side * 0.75, -1.5, 0.4)).Position
-		local wrist = gcf.Position
-		local len = (shoulder - wrist).Magnitude
-		g.sleeve.Size = Vector3.new(0.24, 0.24, len)
-		g.sleeve.CFrame = CFrame.lookAt((shoulder + wrist) / 2, wrist)
+		if side < 0 and Melee.Knife() then Arms.Hide(rig, side)
+		else Arms.Pose(rig, side, "Open", gcf * CFrame.new(0, 0.04, 0.28), Arms.Shoulder(cam.CFrame, side)) end
 	end
 	if holdT and k >= 1 then
 		holdT = nil; holdSounds = {} -- placed: let this hold's sounds finish

@@ -14,6 +14,8 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local G = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
+local Arms = require(RS.Guns:WaitForChild("Arms"))
+local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Binds = require(RS:WaitForChild("Binds"))
 local Sfx = require(RS:WaitForChild("Sfx")) -- Equip/Throw cues here; Impact/Bounce/Roll/detonation come from the server
 local remotes = RS:WaitForChild("MechRemotes")
@@ -25,7 +27,7 @@ local KINDS = {Frag = {bind = "Grenade", attr = "HUD_Gadget", cook = G.FRAG_COOK
 
 local holding, kind, t0, stowed, throwT
 local pulsePhase = 0
-local hands, handParts, nade, nadeList
+local hands, handRig, nade, nadeList
 local preview = Instance.new("Folder"); preview.Name = "GrenadeArc"
 local segs = {}
 local function newPart(size, color, shape, parent)
@@ -81,20 +83,6 @@ local function setCrossColor(col)
 	for _, o in ipairs(xParts) do if o:IsA("UIStroke") then o.Color = col else o.BackgroundColor3 = col end end
 end
 
--- ===== FP hands (same style as the reinforce hands) =====
-local function makeHands()
-	local m = Instance.new("Model"); m.Name = "GrenadeHands"
-	local list = {}
-	for _, side in ipairs({-1, 1}) do
-		for _, d in ipairs({{"Sleeve", Vector3.new(0.22, 0.22, 1.1), Color3.fromRGB(52, 58, 64), Vector3.new(0, 0, 0.55)},
-			{"Glove", Vector3.new(0.26, 0.1, 0.32), Color3.fromRGB(28, 30, 32), Vector3.new(0, 0, -0.3)}}) do
-			local p = newPart(d[2], d[3], nil, m); p.Material = Enum.Material.Fabric
-			table.insert(list, {p, side, d[4]})
-		end
-	end
-	return m, list
-end
-
 local function myHum() local c = plr.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 local function reEquip()
 	local t = stowed; stowed = nil
@@ -131,7 +119,8 @@ local function start(k)
 	local tool = plr.Character:FindFirstChildOfClass("Tool")
 	if tool then stowed = tool; hum:UnequipTools() end
 	if hands then hands:Destroy() end
-	hands, handParts = makeHands(); hands.Parent = cam
+	hands = Instance.new("Model"); hands.Name = "GrenadeHands"; hands.Parent = cam
+	handRig = Arms.New(hands)
 	nade, nadeList = G.Build(true, k); nade.Parent = hands
 	preview.Parent = cam; xGui.Enabled = true; plr:SetAttribute("ThrowAim", true)
 end
@@ -194,7 +183,7 @@ local function simulate(timeLeft)
 end
 
 RunService.RenderStepped:Connect(function(dt)
-	if not hands or not handParts then return end
+	if not hands or not handRig then return end
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 	local now = os.clock()
 	local L, R
@@ -232,10 +221,14 @@ RunService.RenderStepped:Connect(function(dt)
 		L = Vector3.new(-0.45, -0.75, -1.6):Lerp(Vector3.new(-0.6, -1.6, -1.1), k)
 		R = Vector3.new(0.55, -0.45, -1.05):Lerp(Vector3.new(0.2, -0.5, -2.0), k) -- follow-through
 	end
-	for _, e in ipairs(handParts) do
-		local p, side, off = e[1], e[2], e[3]
-		local pitch = side > 0 and math.rad(20) or math.rad(5)
-		p.CFrame = cam.CFrame * CFrame.new(side < 0 and L or R) * CFrame.Angles(pitch, side * math.rad(-10), 0) * CFrame.new(off)
+	local view = cam.CFrame
+	if Melee.Knife() then Arms.Hide(handRig, -1)
+	else Arms.Pose(handRig, -1, "Open", view * CFrame.new(L) * CFrame.Angles(math.rad(12), math.rad(-14), math.rad(50)), Arms.Shoulder(view, -1)) end
+	if holding then -- fist round the grenade
+		Arms.Pose(handRig, 1, "Hold", view * CFrame.new(R + Vector3.new(0.24, -0.09, -0.5)) * CFrame.Angles(math.rad(8), math.rad(-6), math.rad(-6))
+			* CFrame.new(0, 0.1, -0.08), Arms.Shoulder(view, 1))
+	else -- let go: open hand following through
+		Arms.Pose(handRig, 1, "Open", view * CFrame.new(R) * CFrame.Angles(math.rad(-12), math.rad(8), math.rad(-15)), Arms.Shoulder(view, 1))
 	end
 	if nade and nadeList then
 		G.Place(nadeList, cam.CFrame * CFrame.new(R + Vector3.new(0.2, -0.05, -0.55)) * CFrame.Angles(0, math.rad(-20), 0))

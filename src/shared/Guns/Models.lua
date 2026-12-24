@@ -1,6 +1,7 @@
 -- Blocky original gun models, built from parts. Origin = the firing hand's grip point.
 -- -Z is forward (muzzle), +Y is up. Each part: {name, size, pos, rotXdeg, colour, material}
--- Points: Sight = where the eye lines up when aiming, Muzzle, LeftHand = support hand.
+-- Points: Sight = where the eye lines up when aiming, Muzzle. RightHand / LeftHand = where the first-person hands
+-- go (see Guns/Arms for what each LeftPose holds).
 
 local M = {}
 local COL = {
@@ -38,7 +39,7 @@ M.Specs = {
 			{"SightLens", V(.17,.2,.01), V(0,.66,-.46), 0, "glass", GLS, 0.8},
 			{"Dot", V(.018,.018,.005), V(0,.65,-.47), 0, "dot", NEO},
 		},
-		Sight = V(0,.65,-.46), Muzzle = V(0,.28,-2.75), LeftHand = V(-.02,.12,-1.45), Mag = "Mag",
+		Sight = V(0,.65,-.46), Muzzle = V(0,.28,-2.75), LeftPose = "Support", LeftHand = CFrame.new(-.02,.11,-1.45), Mag = "Mag",
 	},
 	-- SMG 11: compact boxy machine pistol, mag through the grip, short threaded barrel,
 	-- front hand strap, wire stock, top rail with a Holo A style sight (open hood, ring + dot).
@@ -78,7 +79,7 @@ M.Specs = {
 			{"HoloLens", V(.16,.2,.01), V(0,.695,-.45), 0, "glass", GLS, 0.85},
 			{"Reticle", V(.14,.14,.005), V(0,.69,-.44), 0, "glow", PLA, 1},
 		},
-		Sight = V(0,.69,-.33), Muzzle = V(0,.3,-1.15), LeftHand = V(0,-.04,-.8), Mag = "Mag",
+		Sight = V(0,.69,-.33), Muzzle = V(0,.3,-1.15), LeftPose = "Grip", LeftHand = CFrame.new(0,.02,-.88), Mag = "Mag",
 		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)},
 		-- Blender mesh (tools/blender/smg11.py) imported as ReplicatedStorage.Guns.SMG11Mesh; when it's there
 		-- it replaces every part except the ones in Keep. The Holo A sight stays part-built (clear window,
@@ -100,9 +101,15 @@ M.Specs = {
 			{"Front", V(.025,.05,.03), V(0,.425,-.68), 0, "metal", MET},
 			{"FrontDot", V(.012,.012,.005), V(0,.43,-.696), 0, "glow", NEO},
 		},
-		Sight = V(0,.43,.08), Muzzle = V(0,.3,-.8), LeftHand = V(-.06,-.1,.02), Mag = "Mag",
+		Sight = V(0,.43,.08), Muzzle = V(0,.3,-.8), LeftPose = "Hold", LeftHand = CFrame.new(-.05,-.04,-.05), Mag = "Mag",
 	},
 }
+
+for _, spec in pairs(M.Specs) do -- the firing hand goes round the Grip part
+	for _, d in ipairs(spec.parts) do
+		if d[1] == "Grip" then spec.RightHand = CFrame.new(d[3]) * CFrame.Angles(math.rad(d[4]), 0, 0) * CFrame.new(0, .1, -.08) end
+	end
+end
 
 -- Optics are shrunk about their foot on the rail (so they stay mounted) to block less of the screen.
 -- The Sight point moves with them, so ADS still lines the reticle up with the crosshair.

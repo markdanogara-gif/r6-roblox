@@ -13,6 +13,7 @@
       "MatchMap": { "$path": "src/server/MatchMap.lua" },
       "MatchProps": { "$path": "src/server/MatchProps.lua" },
       "MatchBots": { "$path": "src/server/MatchBots.lua" },
+      "TestGround": { "$path": "src/server/TestGround.server.lua" },
       "MatchServer": { "$path": "src/server/MatchServer.server.lua" }
     },
     "ReplicatedStorage": {
@@ -25,6 +26,10 @@
         "Config": { "$path": "src/shared/Guns/Config.lua" },
         "Models": { "$path": "src/shared/Guns/Models.lua" },
         "Grenade": { "$path": "src/shared/Guns/Grenade.lua" },
+        "HoleArt": { "$path": "src/shared/Guns/HoleArt.lua" },
+        "Arms": { "$path": "src/shared/Guns/Arms.lua" },
+        "ArmMeshes": { "$path": "src/shared/Guns/ArmMeshes.lua" },
+        "Melee": { "$path": "src/shared/Guns/Melee.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
       }
     },
@@ -40,6 +45,10 @@
         "GrenadeClient": { "$path": "src/client/GrenadeClient.client.lua" },
         "Loadout": { "$path": "src/client/Loadout.client.lua" },
         "MatchClient": { "$path": "src/client/MatchClient.client.lua" },
+        "MeleeClient": { "$path": "src/client/MeleeClient.client.lua" },
+        "HoleClient": { "$path": "src/client/HoleClient.client.lua" },
+        "TestMenu": { "$path": "src/client/TestMenu.client.lua" },
+        "TestGroundClient": { "$path": "src/client/TestGroundClient.client.lua" },
         "SfxClient": { "$path": "src/client/SfxClient.client.lua" }
       }
     },

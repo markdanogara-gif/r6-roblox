@@ -1,0 +1,296 @@
+-- Gadgets you put down by hand: hard breach charge, claymore, deployable shield, barbed wire, bulletproof camera.
+--   The gadget's key (Loadouts.Keys: 3, or middle mouse for a second one) takes it out; again puts it away.
+--   A see-through copy shows where it will go, green when it fits and red when it doesn't, with the reason.
+--   Hold Interact (F) or Fire to set it up. You stand still while you do; let go early to stop.
+-- Also here: throwing a drone (DroneThrow, 6), being slowed by barbed wire, drone wheels turning, and hiding pick up
+-- prompts on things that aren't yours. Thrown gadgets are in GrenadeClient. The server side is GadgetServer.
+-- _G.GadgetBusy = true while setting something up (FPControls keeps you still), _G.MechSlow = barbed wire's speed share.
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local RS = game:GetService("ReplicatedStorage")
+local CS = game:GetService("CollectionService")
+local PPS = game:GetService("ProximityPromptService")
+local Guns = RS:WaitForChild("Guns")
+local Gd = require(Guns:WaitForChild("Gadgets"))
+local Arms = require(Guns:WaitForChild("Arms"))
+local Melee = require(Guns:WaitForChild("Melee"))
+local L = require(RS:WaitForChild("Loadouts"))
+local Binds = require(RS:WaitForChild("Binds"))
+local Sfx = require(RS:WaitForChild("Sfx"))
+local remotes = RS:WaitForChild("MechRemotes")
+local use, droneRemote = remotes:WaitForChild("Gadget"), remotes:WaitForChild("Drone")
+local gadgets = workspace:WaitForChild("Gadgets")
+local plr = Players.LocalPlayer
+local cam = workspace.CurrentCamera
+local INFO, ease = Gd.INFO, Gd.ease
+local V, CF, ANG, rad = Vector3.new, CFrame.new, CFrame.Angles, math.rad
+
+-- how each one is carried: view = where its middle is held in front of you, mid = where that middle is in the model's
+-- own frame while folded, grip = where the hands go, from the middle
+local CARRY = {
+	HardBreach = {view = CF(0.25, -0.95, -2.1) * ANG(rad(-28), rad(-8), 0), mid = V(-0.9, -0.9, 0.05), grip = 0.95},
+	Claymore = {view = CF(0.15, -0.75, -1.7) * ANG(rad(-14), rad(10), 0), mid = V(0, 0.5, 0), grip = 0.5},
+	Shield = {view = CF(0.1, -1.55, -2.5) * ANG(rad(-10), 0, 0), mid = V(-1.07, 0.95, 0.1), grip = 1.15},
+	Wire = {view = CF(0.1, -1.05, -1.8) * ANG(rad(16), 0, 0), mid = V(0, 0, 0), grip = 0.62, model = "WireSpool"},
+	BPCam = {view = CF(0.1, -0.85, -1.95) * ANG(rad(-22), rad(-6), 0), mid = V(0, 0, 0.15), grip = 0.85},
+}
+
+-- ===== the line under the crosshair =====
+local gui = Instance.new("ScreenGui"); gui.Name = "GadgetHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 4
+gui.Parent = plr:WaitForChild("PlayerGui")
+local function label(y, size, font)
+	local t = Instance.new("TextLabel"); t.BackgroundTransparency = 1; t.AnchorPoint = Vector2.new(0.5, 0); t.Position = UDim2.new(0.5, 0, 0.5, y)
+	t.Size = UDim2.fromOffset(500, size + 6); t.TextSize = size; t.Font = font; t.TextColor3 = Color3.new(1, 1, 1); t.TextStrokeTransparency = 0.6; t.Text = ""; t.Parent = gui
+	return t
+end
+local title, note = label(70, 15, Enum.Font.GothamBold), label(90, 13, Enum.Font.GothamMedium)
+local bar = Instance.new("Frame"); bar.AnchorPoint = Vector2.new(0.5, 0); bar.Position = UDim2.new(0.5, 0, 0.5, 116); bar.Size = UDim2.fromOffset(170, 5)
+bar.BackgroundColor3 = Color3.new(0, 0, 0); bar.BackgroundTransparency = 0.45; bar.BorderSizePixel = 0; bar.Visible = false; bar.Parent = gui
+local fill = Instance.new("Frame"); fill.Size = UDim2.fromScale(0, 1); fill.BackgroundColor3 = Color3.new(1, 1, 1); fill.BorderSizePixel = 0; fill.Parent = bar
+local noteUntil = 0
+local function say(str, secs) note.Text = str; note.TextColor3 = Color3.new(1, 1, 1); noteUntil = os.clock() + (secs or 2) end
+_G.GadgetNote = say
+
+local function myHum() local c = plr.Character; local h = c and c:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and h or nil end
+local function blocked() return _G.MechMenuOpen or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") end
+
+-- ===== taking one out =====
+local out -- {kind, model, list, rig, ghost, ghostList, hold = {t0, frame, origin, look}, stowed}
+local GOOD, BAD = Color3.fromRGB(110, 235, 140), Color3.fromRGB(240, 70, 60)
+local function putAway(reequip)
+	if not out then return end
+	local o = out; out = nil
+	_G.GadgetBusy = nil; _G.GadgetOut = nil
+	if o.hold and o.hold.sound then Sfx.Stop(o.hold.sound) end
+	o.model:Destroy(); o.ghost:Destroy()
+	PPS.Enabled = true
+	title.Text = ""; note.Text = ""; bar.Visible = false
+	if reequip and o.stowed then
+		task.delay(0.12, function()
+			local hum = myHum()
+			if hum and not out and not _G.CamsOpen and o.stowed.Parent == plr.Backpack and not plr.Character:FindFirstChildOfClass("Tool") then hum:EquipTool(o.stowed) end
+		end)
+	end
+end
+-- another item is being taken out: put this one away and hand over the gun it was holding on to
+_G.GadgetStow = function() local t = out and out.stowed; putAway(false); return t end
+local function takeOut(kind)
+	local hum = myHum()
+	if not hum or blocked() then return end
+	if (plr:GetAttribute(L.CountAttr(kind)) or 0) == 0 then say("NONE LEFT"); return end
+	local tool = plr.Character:FindFirstChildOfClass("Tool")
+	local stowed = tool or (out and out.stowed)
+	putAway(false)
+	if tool then hum:UnequipTools() end
+	local model = Instance.new("Model"); model.Name = "GadgetHands"
+	local body, list = Gd.Build(CARRY[kind].model or kind, true); body.Parent = model
+	for _, e in ipairs(list) do e[1].CastShadow = false end
+	local ghost, ghostList = Gd.Build(kind, true)
+	for _, e in ipairs(ghostList) do e[1].CastShadow = false; e[1].Material = Enum.Material.SmoothPlastic; e[1].Reflectance = 0; e[1].Transparency = 0.7 end
+	model.Parent = cam
+	out = {kind = kind, model = model, list = list, rig = Arms.New(model), ghost = ghost, ghostList = ghostList, stowed = stowed, t0 = os.clock()}
+	_G.GadgetOut = kind
+	PPS.Enabled = false -- so F only sets this up
+	Sfx.Play(kind .. "Equip", plr.Character:FindFirstChild("Head"))
+	title.Text = L.GadgetInfo[kind][1]
+end
+local function find()
+	return Gd.Find(out.kind, cam.CFrame.Position, cam.CFrame.LookVector, {plr.Character, cam, out.ghost})
+end
+local function begin()
+	if not out or out.hold or blocked() then return end
+	local frame = find()
+	if not frame then return end
+	if (plr:GetAttribute(L.CountAttr(out.kind)) or 0) == 0 then say("NONE LEFT"); return end
+	out.hold = {t0 = os.clock(), frame = frame, origin = cam.CFrame.Position, look = cam.CFrame.LookVector}
+	out.hold.sound = Sfx.Play(out.kind .. "Place", frame.Position)
+	_G.GadgetBusy = true
+end
+local function stop()
+	if out and out.hold then
+		if out.hold.sound then Sfx.Stop(out.hold.sound) end
+		out.hold = nil; _G.GadgetBusy = nil
+	end
+end
+UIS.InputBegan:Connect(function(i, gp)
+	if gp then return end
+	for _, g in ipairs(L.Kit(plr)) do
+		if CARRY[g] and Binds.is(i, L.BindFor(plr, g)) then
+			if out and out.kind == g then putAway(true) elseif not (out and out.hold) then takeOut(g) end
+			return
+		end
+	end
+	if out and (Binds.is(i, "Interact") or Binds.is(i, "Fire")) then begin() end
+end)
+UIS.InputEnded:Connect(function(i)
+	if Binds.is(i, "Interact") and not Binds.down("Fire") or Binds.is(i, "Fire") and not Binds.down("Interact") then stop() end
+end)
+local function hook(char)
+	char.ChildAdded:Connect(function(c) if out and c:IsA("Tool") then putAway(false) end end)
+end
+plr.CharacterAdded:Connect(function(c) putAway(false); hook(c) end)
+if plr.Character then hook(plr.Character) end
+
+local function hand(rig, side, cf)
+	if side < 0 and Melee.Knife() then Arms.Hide(rig, side); return end
+	local p = cf.Position - cam.CFrame.Position -- arms only reach so far
+	if p.Magnitude > 2.7 then cf = CF(cam.CFrame.Position + p.Unit * 2.7) * cf.Rotation end
+	Arms.Pose(rig, side, "Open", cf, Arms.Shoulder(cam.CFrame, side))
+end
+RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5, function()
+	if note.Text ~= "" and os.clock() > noteUntil and not out then note.Text = "" end
+	if not out then return end
+	if not myHum() or blocked() and not _G.GadgetBusy or _G.MechMenuOpen then putAway(myHum() ~= nil); return end
+	local c, info = CARRY[out.kind], INFO[out.kind]
+	local view = cam.CFrame * ANG(0, 0, _G.MechLeanRoll or 0)
+	local up = 1 - ease((os.clock() - out.t0) / 0.3)
+	local bob = math.sin(os.clock() * 1.7) * 0.012
+	local carried = view * CF(0, -1.3 * up + bob, 0.3 * up) * c.view * CF(-c.mid)
+	local h = out.hold
+	local frame, u, k = carried, 0, 0
+	local spot, why = nil, nil
+	if h then
+		k = math.min(1, (os.clock() - h.t0) / info.Time)
+		if h.look:Dot(cam.CFrame.LookVector) < 0.8 or (h.origin - cam.CFrame.Position).Magnitude > 2 then stop(); return end
+		local go = ease((k - 0.03) / 0.35)
+		local to = h.frame * (out.kind == "Wire" and CF(0, 0.32, 0) or CFrame.identity)
+		frame = carried:Lerp(to, go) + V(0, math.sin(go * math.pi) * 0.25, 0)
+		u = ease((k - 0.36) / 0.55)
+		if k >= 1 then
+			use:FireServer("Place", out.kind, h.origin, h.look)
+			out.hold = nil; _G.GadgetBusy = nil
+			local a = L.CountAttr(out.kind)
+			if (plr:GetAttribute(a) or 0) == 1 or out.kind == "Shield" or out.kind == "BPCam" then putAway(true); return end
+			out.t0 = os.clock()
+			return
+		end
+	else
+		spot, why = find()
+	end
+	Gd.Pose(c.model or out.kind, out.list, frame, u)
+	-- the see-through copy
+	local gf = h and h.frame or spot
+	if gf then
+		if out.ghostAt ~= gf then out.ghostAt = gf; Gd.Pose(out.kind, out.ghostList, gf, 1) end
+		if h then
+			if out.ghost.Parent then out.ghost.Parent = nil end
+		else
+			if out.ghostCol ~= GOOD then out.ghostCol = GOOD; for _, e in ipairs(out.ghostList) do e[1].Color = GOOD end end
+			if not out.ghost.Parent then out.ghost.Parent = cam end
+		end
+	elseif out.ghost.Parent then out.ghost.Parent = nil end
+	bar.Visible = h ~= nil; fill.Size = UDim2.fromScale(k, 1)
+	if os.clock() > noteUntil then
+		note.Text = h and "" or gf and ("HOLD " .. Binds.label("Interact") .. " TO SET UP") or why or ""
+		note.TextColor3 = (gf or h) and Color3.fromRGB(225, 225, 225) or BAD
+	end
+	local mid = frame * CF(c.mid:Lerp(V(0, c.mid.Y, c.mid.Z), u))
+	for _, s in ipairs({-1, 1}) do
+		hand(out.rig, s, mid * CF(s * c.grip, -0.1, 0.1) * ANG(rad(70), 0, rad(s * -35)) * CF(0, 0, 0.2))
+	end
+end)
+
+-- ===== throwing a drone =====
+local throwing
+local function throwDrone()
+	local hum = myHum()
+	if throwing or not hum or blocked() or plr:GetAttribute("TestSide") ~= "Attack" or RS.HUD.MatchState:GetAttribute("Mode") == "Match" then return end
+	local tool = plr.Character:FindFirstChildOfClass("Tool") or _G.GadgetStow()
+	putAway(false)
+	hum:UnequipTools()
+	local model = Instance.new("Model"); model.Name = "DroneHands"
+	local d, list = Gd.Build("Drone", true); d.Parent = model
+	model.Parent = cam
+	throwing = {t0 = os.clock(), model = model, drone = d, list = list, rig = Arms.New(model), stowed = tool}
+	Sfx.Play("DroneReady", plr.Character:FindFirstChild("Head"))
+end
+UIS.InputBegan:Connect(function(i, gp) if not gp and Binds.is(i, "DroneThrow") then throwDrone() end end)
+RunService:BindToRenderStep("DroneThrow", Enum.RenderPriority.Camera.Value + 5, function()
+	local t = throwing
+	if not t then return end
+	local e = os.clock() - t.t0
+	local hum = myHum()
+	if not hum or e > 0.85 then
+		t.model:Destroy(); throwing = nil
+		if hum and t.stowed and t.stowed.Parent == plr.Backpack and not plr.Character:FindFirstChildOfClass("Tool") and not _G.CamsOpen then hum:EquipTool(t.stowed) end
+		return
+	end
+	local at
+	if e < 0.55 then -- up, back, then forward
+		at = V(0.5, -1.9, -1.1):Lerp(V(0.45, -0.55, -1.5), ease(e / 0.25)):Lerp(V(0.75, -0.35, -0.9), ease((e - 0.25) / 0.17)):Lerp(V(0.25, -0.35, -2), ease((e - 0.42) / 0.13))
+	else at = V(0.25, -0.35, -2):Lerp(V(0.3, -1.8, -1.4), ease((e - 0.55) / 0.3)) end
+	if e >= 0.52 and not t.gone then
+		t.gone = true; t.drone:Destroy()
+		Sfx.Play("DroneThrow", plr.Character:FindFirstChild("Head"))
+		droneRemote:FireServer("Throw", cam.CFrame.Position, cam.CFrame.LookVector)
+		say(Binds.label("Drone") .. " TO DRIVE YOUR DRONE", 3)
+	end
+	local cf = cam.CFrame * CF(at)
+	if not t.gone then Gd.Pose("Drone", t.list, cf * CF(0, 0.12, -0.35), 1) end
+	Arms.Pose(t.rig, 1, t.gone and "Open" or "Hold", cf * ANG(rad(-10), rad(6), rad(-10)), Arms.Shoulder(cam.CFrame, 1))
+end)
+
+-- ===== barbed wire slows the other side, and rattles =====
+local rattle = 0
+RunService.Heartbeat:Connect(function()
+	local char = plr.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local slow
+	if root then
+		for _, m in ipairs(CS:GetTagged("BarbedWire")) do
+			if m:IsDescendantOf(workspace) and m:GetAttribute("Side") ~= plr:GetAttribute("TestSide") then
+				local p = m:GetPivot():PointToObjectSpace(root.Position)
+				if p.Y > -1 and p.Y < 5.5 and V(p.X, 0, p.Z).Magnitude < INFO.Wire.Radius + 0.4 then slow = INFO.Wire.Slow end
+			end
+		end
+	end
+	_G.MechSlow = slow
+	if slow and os.clock() > rattle and (root.AssemblyLinearVelocity * V(1, 0, 1)).Magnitude > 1.5 then
+		rattle = os.clock() + 0.42 + math.random() * 0.2
+		Sfx.Play("WireRustle", root)
+	end
+end)
+
+-- ===== other bits every player sees =====
+local function own(d) -- pick up prompts: only for whoever put it there
+	if d:IsA("ProximityPrompt") and d.Name == "GadgetPickup" then d.Enabled = d:GetAttribute("Owner") == plr.UserId end
+end
+for _, d in ipairs(gadgets:GetDescendants()) do own(d) end
+gadgets.DescendantAdded:Connect(own)
+local rolling = {} -- drone -> last place and wheel angle
+RunService.RenderStepped:Connect(function(dt)
+	for _, m in ipairs(gadgets:GetChildren()) do
+		if m.Name == "Drone" and m.PrimaryPart then
+			local r = rolling[m]
+			local cf = m.PrimaryPart.CFrame
+			if not r then
+				r = {cf = cf, a = 0, speed = 0, axles = {}}; rolling[m] = r
+				for _, w in ipairs(m:GetDescendants()) do if w:IsA("Weld") and w.Name == "Axle" then table.insert(r.axles, {w, w.C0}) end end
+			end
+			local moved = (cf.Position - r.cf.Position):Dot(cf.LookVector) / math.max(dt, 1e-3)
+			r.speed += (math.clamp(moved, -20, 20) - r.speed) * math.min(1, dt * 8)
+			r.cf = cf; r.a = (r.a - r.speed * dt / INFO.Drone.Size) % (2 * math.pi)
+			for _, x in ipairs(r.axles) do x[1].C0 = CF(x[2].Position) * ANG(r.a, 0, 0) * x[2].Rotation end
+			m:SetAttribute("Rolling", math.abs(r.speed) > 1.5)
+		end
+	end
+	for m in pairs(rolling) do if not m.Parent then rolling[m] = nil end end
+end)
+task.spawn(function() -- the motor hum while one drives
+	local hums = {}
+	while true do
+		task.wait(0.1)
+		for _, m in ipairs(gadgets:GetChildren()) do
+			if m.Name == "Drone" and m.PrimaryPart then
+				local s = hums[m]
+				if not s and Sfx.idsOf("DroneMotor")[1] then
+					s = Instance.new("Sound"); s.Name = "Motor"; s.SoundId = Sfx.url(Sfx.idsOf("DroneMotor")[1]); s.Looped = true; s.Volume = 0
+					s.PlaybackSpeed = Sfx.CUES.DroneMotor.pitch or 1; s.RollOffMinDistance = 3; s.RollOffMaxDistance = 40; s.Parent = m.PrimaryPart; s:Play(); hums[m] = s
+				end
+				if s then s.Volume += ((m:GetAttribute("Rolling") and Sfx.CUES.DroneMotor.vol or 0) - s.Volume) * 0.4 end
+			end
+		end
+		for m in pairs(hums) do if not m.Parent then hums[m] = nil end end
+	end
+end)

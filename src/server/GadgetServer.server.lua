@@ -484,7 +484,7 @@ local CAMERAS = {
 	{"2F WEST ROOM", V(-15.5, 18.1, -21.5), V(-4, 12.5, -28), V(1, 0, 0)},
 	{"2F LANDING", V(15.5, 18.1, -39), V(2, 12.5, -27), V(-1, 0, 0)},
 	{"FRONT YARD", V(3, 8.2, -19.5), V(-3, 1, 6), V(0, 0, 1)},
-	{"STAIRS", V(16.5, 8.2, -30.5), V(30, 2, -24), V(1, 0, 0)},
+	{"STAIRS", V(16.5, 8.2, -39), V(27, 3, -25), V(1, 0, 0)},
 }
 function api.cameras()
 	for _, it in pairs(table.clone(items)) do if it.kind == "SecCam" then remove(it) end end

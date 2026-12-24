@@ -39,9 +39,9 @@ local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.L
 help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
 local function helpText()
 	local L = Binds.label
-	help.Text = string.format("%s fire · %s reload · %s/%s lean · %s crouch · %s prone · %s melee · hold %s grenade · hold %s flashbang · %s inspect · %s/%s or wheel: weapons · %s breach charge (hold %s to place, %s again to blow) · %s ping · %s settings · W + tap %s sprint · hold %s slow walk · %s cursor",
-		L("Fire"), L("Reload"), L("LeanLeft"), L("LeanRight"), L("Crouch"), L("Prone"), L("Melee"), L("Grenade"), L("Flash"), L("Inspect"),
-		L("Primary"), L("Secondary"), L("Breach"), L("Interact"), L("Breach"), L("Ping"), L("Settings"), L("Sprint"), L("SlowWalk"), L("Cursor"))
+	help.Text = string.format("%s fire · %s reload · %s/%s lean · %s crouch · %s prone · %s melee · %s, %s and %s gadgets (hold %s to set up) · %s cameras / drones · %s throw a drone · hold %s at an outside wall to rappel · %s inspect · %s/%s or wheel: weapons · %s ping · %s settings · W + tap %s sprint · hold %s slow walk · %s cursor",
+		L("Fire"), L("Reload"), L("LeanLeft"), L("LeanRight"), L("Crouch"), L("Prone"), L("Melee"), L("Grenade"), L("Flash"), L("Breach"), L("Interact"),
+		L("Drone"), L("DroneThrow"), L("Vault"), L("Inspect"), L("Primary"), L("Secondary"), L("Ping"), L("Settings"), L("Sprint"), L("SlowWalk"), L("Cursor"))
 end
 helpText()
 plr.AttributeChanged:Connect(function(a) if a:sub(1, 5) == "Bind_" then helpText() end end)
@@ -193,6 +193,8 @@ UIS.InputBegan:Connect(function(input, gp)
 		if res then remotes:WaitForChild("Ping"):FireServer(res.Position) end
 		return
 	end
+	if _G.CamsOpen or _G.GadgetBusy then return end -- watching a camera / setting something up
+	if _G.Rappelling and (Binds.is(input, "Sprint") or Binds.is(input, "Crouch") or Binds.is(input, "Prone")) then return end -- RappelClient's
 	if Binds.is(input, "Sprint") then
 		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
 		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" and roomFor("Stand") then
@@ -223,7 +225,7 @@ UIS.InputBegan:Connect(function(input, gp)
 end)
 
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	if free or _G.MechMenuOpen then
+	if (free or _G.MechMenuOpen) and not _G.CamsOpen then
 		UIS.MouseBehavior = Enum.MouseBehavior.Default; UIS.MouseIconEnabled = true
 	else
 		UIS.MouseBehavior = Enum.MouseBehavior.LockCenter; UIS.MouseIconEnabled = false
@@ -252,7 +254,8 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 		local want = walk * ((stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1)
 		if sprinting then want = setting("SprintSpeed", MOVE.Sprint)
 		elseif Binds.down("SlowWalk") and not free then want *= MOVE.Slow end
-		if plr:GetAttribute("MatchBusy") then want = 0; sprinting = false end -- planting / disabling the defuser
+		if _G.MechSlow then want = math.min(want, walk) * _G.MechSlow; sprinting = false end -- in barbed wire
+		if plr:GetAttribute("MatchBusy") or _G.CamsOpen or _G.GadgetBusy then want = 0; sprinting = false end -- planting / disabling the defuser
 		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
 		-- footsteps follow how fast you're actually moving: Roblox's step loop is tuned for 16 studs/s
 		-- at PlaybackSpeed 1.85, so scale its rate by speed and make slow movement quieter
@@ -276,6 +279,12 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	_G.MechLeanRoll = roll
 end)
 
+_G.StandUp = function() -- on your feet, if there's room (RappelClient)
+	if stance == "Stand" then return true end
+	if not roomFor("Stand") then return false end
+	stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance)
+	return true
+end
 _G.MechCursorFree = function() return free or _G.MechMenuOpen == true end
 _G.MechSprinting = function() return sprinting end
 
@@ -504,7 +513,7 @@ local function findVault(char, root)
 end
 
 local function doVault()
-	if vaulting or stance == "Prone" then return end
+	if vaulting or stance == "Prone" or _G.CamsOpen or _G.GadgetBusy or _G.Rappelling then return end
 	local char = plr.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -547,7 +556,9 @@ local function bindVault()
 	CAS:UnbindAction("MechVault")
 	local k = Binds.keyCode("Vault") or Enum.KeyCode.Space
 	CAS:BindActionAtPriority("MechVault", function(_, state)
-		if state == Enum.UserInputState.Begin then task.spawn(doVault) end
+		local down = state == Enum.UserInputState.Begin
+		if not (_G.RappelKey and _G.RappelKey(down)) and down then task.spawn(doVault) end -- on a rope, or holding to hook on
+		if down and _G.CamsOpen and _G.DroneHop then _G.DroneHop() end -- driving a drone
 		return Enum.ContextActionResult.Sink
 	end, false, Enum.ContextActionPriority.High.Value, k)
 end

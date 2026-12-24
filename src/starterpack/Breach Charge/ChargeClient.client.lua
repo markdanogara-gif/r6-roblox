@@ -14,6 +14,7 @@ local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Sfx = require(RS:WaitForChild("Sfx"))
+local L = require(RS:WaitForChild("Loadouts"))
 local remotes = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -26,7 +27,7 @@ local equipped, holdT, vm, vmList, rig = false, nil, nil, nil, nil
 local shownK = 0
 local function show()
 	if not equipped then plr:SetAttribute("AmmoText", ""); return end
-	plr:SetAttribute("AmmoText", plr:GetAttribute("ChargePlanted") and ("CHARGE SET: " .. Binds.label("Breach") .. " to blow")
+	plr:SetAttribute("AmmoText", plr:GetAttribute("ChargePlanted") and ("CHARGE SET: " .. Binds.label(L.BindFor(plr, "Breach") or "Detonate") .. " to blow")
 		or ("BREACH CHARGE: hold " .. Binds.label("Interact") .. " on a wall"))
 end
 plr:GetAttributeChangedSignal("ChargePlanted"):Connect(show)

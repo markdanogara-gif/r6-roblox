@@ -37,6 +37,7 @@ local M = require(Guns:WaitForChild("Models"))
 local Grenade = require(Guns:WaitForChild("Grenade"))
 local BC = require(Guns:WaitForChild("BreachCharge"))
 local Arms = require(Guns:WaitForChild("Arms"))
+local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
 local Binds = require(RS:WaitForChild("Binds"))
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local remote = RS:WaitForChild("MechRemotes"):WaitForChild("TestMenu")
@@ -89,6 +90,8 @@ local function dots(parent, x, y, n, of, d)
 end
 
 -- ===== 3D pictures of guns and gadgets =====
+local FRONT = {C4 = Vector3.new(-0.5, 0.25, 1), Alarm = Vector3.new(-0.4, 0.3, 1), HardBreach = Vector3.new(-0.4, 0.15, 1), BPCam = Vector3.new(-0.5, 0.25, 1), -- where each one is seen from
+	Claymore = Vector3.new(-0.45, 0.3, -1), Shield = Vector3.new(-0.5, 0.15, -1), Wire = Vector3.new(-0.6, 0.7, -1)}
 local function picture(parent, x, y, w, h, what)
 	local v = box(parent, x, y, w, h, WHITE, 1, "ViewportFrame")
 	v.Ambient = Color3.fromRGB(225, 230, 240); v.LightColor = Color3.fromRGB(255, 250, 240); v.LightDirection = Vector3.new(-1, -1.4, -0.8)
@@ -99,6 +102,10 @@ local function picture(parent, x, y, w, h, what)
 	elseif what == "Breach" then
 		local list; model, list = BC.Build(true)
 		BC.Pose(list, CFrame.identity, 0)
+	elseif Gd.Has(what) then
+		local kind = what == "Wire" and "WireSpool" or what
+		local list; model, list = Gd.Build(kind, true)
+		Gd.Pose(kind, list, CFrame.identity, 1)
 	else
 		local list; model, list = Grenade.Build(true, what)
 		Grenade.Place(list, CFrame.identity)
@@ -114,7 +121,7 @@ local function picture(parent, x, y, w, h, what)
 	local c = Instance.new("Camera"); c.FieldOfView = 20; c.Parent = v; v.CurrentCamera = c
 	local gun = C.Guns[what] ~= nil
 	-- guns side on, muzzle left; gadgets three-quarter
-	local dir = gun and Vector3.new(-1, 0.12, 0.12).Unit or Vector3.new(-0.7, 0.35, what == "Breach" and 1 or -1).Unit
+	local dir = gun and Vector3.new(-1, 0.12, 0.12).Unit or (FRONT[what] or Vector3.new(-0.7, 0.35, what == "Breach" and 1 or -1)).Unit
 	local wide = gun and size.Z or math.max(size.X, size.Z) * 1.1
 	local need = math.max(size.Y, wide * h / w) * 1.12
 	c.CFrame = CFrame.lookAt(cf.Position + dir * (need / 2 / math.tan(math.rad(10)) + size.Magnitude / 2), cf.Position)
@@ -264,10 +271,9 @@ function pages.OPERATORS()
 	local gy = 294 + math.ceil(#all / 2) * 134 + 10
 	text(content, "GADGETS", 30, px, gy, 400, 36, WHITE, FN)
 	local gs = L.Gadgets[pick.Side]
-	if #gs == 0 then text(content, "None yet", 18, px, gy + 40, 400, 26, DIM, FM) end
 	for i, g in ipairs(gs) do
-		local x = px + (i - 1) * 200
-		text(content, L.GadgetInfo[g][1], 18, x, gy + 40, 190, 22, DIM, FB); picture(content, x, gy + 66, 110, 84, g)
+		local x, y = px + ((i - 1) % 4) * 200, gy + 38 + ((i - 1) // 4) * 112
+		text(content, L.GadgetInfo[g][1], 16, x, y, 196, 22, DIM, FB); picture(content, x, y + 24, 110, 78, g)
 	end
 end
 
@@ -342,10 +348,11 @@ function pages.LOADOUT()
 		end
 		if i == 1 then box(stats, 22, 148, 776, 1, WHITE, 0.85) end
 	end
-	local info = panel(664, 446, 820, #all == 0 and 100 or 206)
-	if #all == 0 then text(info, "GADGETS", 30, 22, 10, 500, 40, WHITE, FN); text(info, "Defender gadgets aren't in the game yet.", 19, 22, 52, 770, 28, DIM, FM) end
+	local info = panel(664, 446, 820, 206)
 	for slot, g in ipairs(pick.Gadgets) do
-		text(info, L.GadgetInfo[g][1], 28, 22, 12 + (slot - 1) * 94, 600, 36, WHITE, FN); text(info, L.GadgetInfo[g][2], 18, 22, 48 + (slot - 1) * 94, 780, 26, DIM, FM)
+		text(info, L.GadgetInfo[g][1], 28, 22, 12 + (slot - 1) * 94, 600, 36, WHITE, FN)
+		text(info, "KEY  " .. Binds.label(L.Keys(pick.Gadgets)[g]), 18, 600, 16 + (slot - 1) * 94, 198, 28, WHITE, FB, RIGHT)
+		 text(info, L.GadgetInfo[g][2], 18, 22, 48 + (slot - 1) * 94, 780, 26, DIM, FM)
 	end
 end
 

@@ -212,5 +212,5 @@ UIS.InputBegan:Connect(function(i, gp)
 		end
 		return
 	end
-	if Binds.is(i, "Settings") and not gp then setOpen(not gui.Enabled) end
+	if Binds.is(i, "Settings") and not gp and not _G.CamsOpen then setOpen(not gui.Enabled) end
 end)

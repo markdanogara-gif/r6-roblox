@@ -8,7 +8,11 @@
       "MechanicsServer": { "$path": "src/server/MechanicsServer.server.lua" },
       "NoJump": { "$path": "src/server/NoJump.server.lua" },
       "GunServer": { "$path": "src/server/GunServer.server.lua" },
-      "HUDServer": { "$path": "src/server/HUDServer.server.lua" }
+      "HUDServer": { "$path": "src/server/HUDServer.server.lua" },
+      "MatchRules": { "$path": "src/server/MatchRules.lua" },
+      "MatchMap": { "$path": "src/server/MatchMap.lua" },
+      "MatchProps": { "$path": "src/server/MatchProps.lua" },
+      "MatchServer": { "$path": "src/server/MatchServer.server.lua" }
     },
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
@@ -34,6 +38,7 @@
         "Settings": { "$path": "src/client/Settings.client.lua" },
         "GrenadeClient": { "$path": "src/client/GrenadeClient.client.lua" },
         "Loadout": { "$path": "src/client/Loadout.client.lua" },
+        "MatchClient": { "$path": "src/client/MatchClient.client.lua" },
         "SfxClient": { "$path": "src/client/SfxClient.client.lua" }
       }
     },

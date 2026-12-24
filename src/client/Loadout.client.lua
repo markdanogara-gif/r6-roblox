@@ -40,7 +40,10 @@ local function currentGun()
 	local id = t and t:GetAttribute("GunId")
 	for i, g in ipairs(GUNS) do if g == id then return i end end
 end
-local function blocked() return _G.MechMenuOpen == true end
+local function blocked() return _G.MechMenuOpen == true or plr:GetAttribute("MatchFrozen") == true or plr:GetAttribute("MatchBusy") == true end
+plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() -- prep phase over: rifle out
+	if not plr:GetAttribute("MatchFrozen") and plr:GetAttribute("MatchRole") then equip(gunTool(GUNS[1])) end
+end)
 local Sfx = require(RS:WaitForChild("Sfx"))
 local function detonate()
 	Sfx.Play("BreachClick", plr.Character and plr.Character:FindFirstChild("Head")) -- the blast itself comes from the server

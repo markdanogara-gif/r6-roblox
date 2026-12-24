@@ -31,6 +31,9 @@ end
 local D = require(script.Parent.Destruction)
 local Sfx = require(RS:WaitForChild("Sfx")) -- event-driven sound cues (preloaded on every client)
 local remotes = RS:WaitForChild("MechRemotes")
+local MatchState = RS:WaitForChild("HUD"):WaitForChild("MatchState")
+local function inMatch() return MatchState:GetAttribute("Mode") == "Match" end -- MatchServer runs rounds and limits
+local function frozen(p) return p:GetAttribute("MatchFrozen") == true end -- attackers during the prep phase
 
 local RANGE = 600
 local BODY, HEAD = 34, 100
@@ -198,7 +201,7 @@ local function setupMap(map)
 			local pend
 			pr.PromptButtonHoldBegan:Connect(function(plr)
 				if pend or p:GetAttribute("Reinforced") or (p:GetAttribute("Integrity") or 1) < MIN_INTEGRITY then return end
-				if not INFINITE_REINFORCEMENTS and (plr:GetAttribute("ReinforcementsLeft") or 0) <= 0 then return end
+				if (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end -- below 0 = unlimited (training)
 				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 				if not root then return end
 				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
@@ -276,7 +279,7 @@ local function spawnDummy(spot)
 		for _, p in ipairs(d:GetChildren()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Color = Color3.fromRGB(120,40,40) end end
 		task.wait(3)
 		d:Destroy()
-		if spot.Parent then spawnDummy(spot) end
+		if spot:IsDescendantOf(workspace) and not inMatch() then spawnDummy(spot) end
 	end)
 end
 local function spawnDummies(map)
@@ -290,19 +293,31 @@ backup = map:Clone()
 setupMap(map)
 spawnDummies(map)
 
+local charges = {} -- plr -> their placed breach charge
+local function resetRange(withDummies)
+	for p, c in pairs(charges) do c:Destroy(); p:SetAttribute("ChargePlanted", false) end
+	table.clear(charges)
+	local cur = workspace:FindFirstChild("MechanicsRange"); if cur then cur:Destroy() end
+	map = backup:Clone(); map.Parent = workspace
+	setupMap(map)
+	if withDummies then spawnDummies(map)
+	else for _, d in ipairs(workspace:GetChildren()) do if d.Name == "TestDummy" then d:Destroy() end end end
+end
+-- for MatchServer: a fresh map every round, and target dummies as stand-in players
+_G.MechRange = {reset = resetRange, dummy = function() return template:Clone() end}
+
 local ctl = workspace:FindFirstChild("RangeControls")
 if ctl and ctl:FindFirstChild("ResetButton") then
 	local pr = addPrompt(ctl.ResetButton, "Reset range", "Walls, hatches, dummies", 0.6)
 	pr.Triggered:Connect(function()
-		local cur = workspace:FindFirstChild("MechanicsRange"); if cur then cur:Destroy() end
-		map = backup:Clone(); map.Parent = workspace
-		setupMap(map); spawnDummies(map)
+		if inMatch() then return end
+		resetRange(true)
 		for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCEMENTS and -1 or REINFORCEMENTS) end
 	end)
 end
 
 -- ===== shooting =====
-local lastFire, lastMelee, charges = {}, {}, {}
+local lastFire, lastMelee = {}, {}
 local function charParams(char)
 	local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude; p.FilterDescendantsInstances = {char}
 	return p
@@ -380,6 +395,7 @@ end)
 remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
 	if not alive(char) or typeof(dir) ~= "Vector3" then return end
+	if frozen(plr) then return end
 	local now = os.clock(); if lastMelee[plr] and now - lastMelee[plr] < 0.5 then return end; lastMelee[plr] = now
 	origin = validOrigin(char, origin); if not origin then return end
 	local res = workspace:Raycast(origin, dir.Unit * 5, charParams(char))
@@ -403,7 +419,7 @@ end)
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
 remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
-	if not alive(char) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	if not alive(char) or frozen(plr) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
 	origin = validOrigin(char, origin); if not origin then return end
 	local res = workspace:Raycast(origin, dir.Unit * 6, charParams(char))
 	if not res or res.Instance:FindFirstAncestorOfClass("Model") and res.Instance:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return end
@@ -447,7 +463,10 @@ Players.PlayerRemoving:Connect(function(plr)
 	charges[plr], lastFire[plr], lastMelee[plr] = nil, nil, nil
 end)
 
-local function refill(p) p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCEMENTS and -1 or REINFORCEMENTS) end
+local function refill(p)
+	if inMatch() then return end -- the defending team shares a pool then (MatchServer)
+	p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCEMENTS and -1 or REINFORCEMENTS)
+end
 Players.PlayerAdded:Connect(function(p) refill(p); p.CharacterAdded:Connect(function() refill(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(function() refill(p) end) end
 
@@ -580,7 +599,7 @@ end
 grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local char = plr.Character
 	if action == "Cancel" then cooking[plr] = nil; return end
-	if not alive(char) then cooking[plr] = nil; return end
+	if not alive(char) or frozen(plr) then cooking[plr] = nil; return end
 	if action == "Cook" then
 		local kind = (a1 == "Flash") and "Flash" or "Frag"
 		local left = plr:GetAttribute(kind == "Flash" and "HUD_Special" or "HUD_Gadget") or 0

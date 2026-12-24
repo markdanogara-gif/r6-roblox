@@ -1,6 +1,7 @@
 -- Game-wide HUD (layout from Mark's reference screenshot, own art).
 -- Designed at 1920x1080 and scaled to the screen height.
--- Reads: ReplicatedStorage.HUD.MatchState (scores, timer, rosters; placeholder data from HUDServer),
+-- Reads: ReplicatedStorage.HUD.MatchState (scores, timer, rosters, written by MatchServer; your own team is
+-- always drawn on the left, whichever of Blue / Orange it is),
 -- GunClient state (player attributes AmmoText / FireMode, Guns.Remotes.State),
 -- the Humanoid (health), tags HUDObjective / HUDRoom (objective markers, room names),
 -- and optional player attributes for gadgets: HUD_Drones, HUD_Pings, HUD_Ability, HUD_AbilityMax,
@@ -327,6 +328,11 @@ statusText.TextStrokeTransparency = 0.7
 
 local function fillSlot(slot, data, team)
 	for _, c in ipairs(slot.bg:GetChildren()) do if c ~= slot.line then c:Destroy() end end
+	if data.empty then -- fewer than five players
+		slot.bg.BackgroundTransparency = 1
+		if slot.line then slot.line.Visible = false end
+		return
+	end
 	local alive, unknown, isSelf = data.alive, data.unknown, data.self
 	-- the selected (your own) slot is a light-grey tile, the rest show the team base through
 	slot.bg.BackgroundColor3 = Color3.fromRGB(205, 205, 205)
@@ -351,13 +357,19 @@ local function fillSlot(slot, data, team)
 	end
 end
 
+local function training() return MS:GetAttribute("Mode") == "Training" end
+local function onOrange() return plr:GetAttribute("HUDTeam") == "Orange" end
+-- "Blue" means your side of the top bar: swap the data when you play for Orange
+local function side(team) if onOrange() then return team == "Blue" and "Orange" or "Blue" end return team end
 local function rosterData(team, i)
-	local f = MS:FindFirstChild(team)
+	local f = MS:FindFirstChild(side(team))
 	local s = f and f:FindFirstChild("Slot" .. i)
 	if not s then return {alive = false, op = "", unknown = true} end
 	local d = {alive = s:GetAttribute("Alive") == true, op = s:GetAttribute("Operator"), unknown = s:GetAttribute("Unknown") == true,
 		self = s:GetAttribute("Self") == true}
-	if d.self then
+	if not training() then
+		d.self = s:GetAttribute("UserId") == plr.UserId; d.empty = s:GetAttribute("Empty") == true
+	elseif d.self then
 		local h = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
 		d.alive = h ~= nil and h.Health > 0
 	end
@@ -387,18 +399,18 @@ plr:GetAttributeChangedSignal("Operator"):Connect(refreshOp)
 local function refreshRoles()
 	for _, c in ipairs(roleIconB:GetChildren()) do c:Destroy() end
 	for _, c in ipairs(roleIconO:GetChildren()) do c:Destroy() end
-	local blueDef = (MS:GetAttribute("BlueRole") or "Defense") == "Defense"
+	local blueDef = ((MS:GetAttribute("BlueRole") or "Defense") == "Defense") ~= onOrange()
 	if blueDef then
+		roleIconB.Size = UDim2.fromOffset(30, 36)
 		Icons.shield(roleIconB, WHITE); roleIconO.Size = UDim2.fromOffset(40, 40); Icons.swords(roleIconO, WHITE)
 	else
 		roleIconB.Size = UDim2.fromOffset(40, 40); Icons.swords(roleIconB, WHITE); Icons.shield(roleIconO, WHITE)
 	end
 end
 -- Training (MatchState.Mode = "Training") has no time limit: see refreshTimer / applyMode
-local function training() return MS:GetAttribute("Mode") == "Training" end
 local function refreshScores()
-	blueScore.Text = tostring(MS:GetAttribute("BlueScore") or 0)
-	orangeScore.Text = tostring(MS:GetAttribute("OrangeScore") or 0)
+	blueScore.Text = tostring(MS:GetAttribute(side("Blue") .. "Score") or 0)
+	orangeScore.Text = tostring(MS:GetAttribute(side("Orange") .. "Score") or 0)
 	statusText.Text = MS:GetAttribute("Status") or ""
 	local r = MS:GetAttribute("TeamReinforcements")
 	reinfText.Text = r and tostring(r) or ""
@@ -413,7 +425,7 @@ local function refreshTimer()
 		opBox.Position = UDim2.fromOffset(TOP_X, TOP_Y); opBox.Size = UDim2.fromOffset(OPC_W, OPC_H)
 		timerBg.Position = UDim2.fromOffset(TOP_X + OPC_W, TOP_Y + 1); timerBg.Size = UDim2.fromOffset(TIMER_W, TIMER_H)
 		timerBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10); timerBg.BackgroundTransparency = 0.45
-		timer.Text = "\u{221E}"; timer.FontFace = FB; timer.TextSize = 54
+		timer.TextColor3 = WHITE; timer.Text = "\u{221E}"; timer.FontFace = FB; timer.TextSize = 54
 		timer.Position = UDim2.fromOffset(TOP_X + OPC_W, TOP_Y - 2); timer.Size = UDim2.fromOffset(TIMER_W, TIMER_H)
 		return
 	end
@@ -422,6 +434,7 @@ local function refreshTimer()
 	timerBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10); timerBg.BackgroundTransparency = 0.7
 	local t = math.ceil(MS:GetAttribute("TimeLeft") or 0)
 	timer.Text = string.format("%d:%02d", t // 60, t % 60)
+	timer.TextColor3 = MS:GetAttribute("Phase") == "Planted" and RED or WHITE
 end
 local function applyMode()
 	local tr = training()
@@ -434,7 +447,7 @@ local function applyMode()
 	refreshTimer()
 end
 MS.AttributeChanged:Connect(function(a)
-	if a == "Mode" then applyMode()
+	if a == "Mode" then applyMode(); refreshScores(); refreshRosters()
 	elseif a == "TimeLeft" then refreshTimer()
 	elseif a == "BlueRole" then refreshRoles()
 	else refreshScores() end
@@ -442,6 +455,7 @@ end)
 for _, d in ipairs(MS:GetDescendants()) do
 	if d:IsA("Configuration") then d.AttributeChanged:Connect(refreshRosters) end
 end
+plr:GetAttributeChangedSignal("HUDTeam"):Connect(function() refreshRoles(); refreshScores(); refreshRosters() end)
 refreshRoles(); refreshScores(); refreshRosters(); applyMode()
 
 -- ============================================================
@@ -910,7 +924,7 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 	row.AutomaticSize = Enum.AutomaticSize.X; row.LayoutOrder = -feedN
 	local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder
 	l.VerticalAlignment = Enum.VerticalAlignment.Center; l.Parent = row
-	local function col(team) return team == "Orange" and FEED_O or FEED_B end
+	local function col(team) return side(team) == "Orange" and FEED_O or FEED_B end
 	if e.killer then nameBox(row, e.killer, col(e.killerTeam), 1) end
 	local mid = box(row, UDim2.new(), UDim2.fromOffset(e.head and 140 or 106, 23), Color3.fromRGB(0, 0, 0), 0.05)
 	mid.LayoutOrder = 2
@@ -976,6 +990,11 @@ RunService.RenderStepped:Connect(function()
 	local rootPart = char and char:FindFirstChild("HumanoidRootPart")
 	local here = rootPart and rootPart.Position or cam.CFrame.Position
 	for part, d in pairs(compMarkers) do
+		-- match markers can be for one side only (attribute VisibleTo = "Attack" / "Defense")
+		local only = part:GetAttribute("VisibleTo")
+		local vis = only == nil or only == plr:GetAttribute("MatchRole")
+		d.Visible = vis
+		if worldMarkers[part] then worldMarkers[part].Enabled = vis end
 		local off = part.Position - here
 		local flat = Vector3.new(off.X, 0, off.Z)
 		local bearing = math.deg(math.atan2(flat.X, -flat.Z))

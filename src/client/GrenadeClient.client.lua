@@ -121,6 +121,7 @@ end
 local function start(k)
 	local hum = myHum()
 	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen then return end
+	if plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") then return end
 	if plr:GetAttribute(KINDS[k].attr) == 0 then return end
 	if throwT and os.clock() - throwT < 0.35 then return end
 	holding, kind, t0, throwT = true, k, os.clock(), nil; pulsePhase = 0

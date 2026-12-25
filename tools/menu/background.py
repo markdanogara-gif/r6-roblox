@@ -1,7 +1,7 @@
 # Packs the main menu's background picture as text (JPEGs in base64), which MainMenu unpacks when the game starts.
 #   python3 tools/menu/background.py picture.png     (a 2560x1440 picture, rendered in Blender from the Umbra map)
 # Two copies: a small quick one in src/shared/MenuPicture.lua, shown first, and the sharp one in six tiles in
-# src/shared/Guns/MenuTile1 to 6. They sit straight in Guns because a running Rojo misses folders that a pull adds.
+# src/shared/Guns/MenuTile1 to 6. Each has its line in default.project.json.
 # Studio refuses scripts over 200,000 characters and an editable image can be 1024 wide at most, hence the tiles.
 import base64, io, os, sys
 from PIL import Image

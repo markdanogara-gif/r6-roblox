@@ -4,7 +4,7 @@
 --     Bomb            starts a bomb match (TestMenu remote "Play" > TestGround > MatchServer)
 --     Testing ground  hands over to the attacker / defender menu (TestMenu), whose MAIN MENU link comes back here
 --   Operators, Locker, Shop  plain pages for now; Settings opens the settings panel
--- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The picture is text in MenuPicture, unpacked here.
+-- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The picture is text in MenuPicture and Guns/MenuTiles, unpacked here.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
@@ -217,24 +217,36 @@ end)
 if matchOn() then open = true; setOpen(false) else setOpen(true) end
 
 -- ===== unpack the picture =====
--- An editable image can be 1024 wide at most, so it goes in two halves that overlap a little (no seam).
+-- First a small quick copy, then the sharp one over it, a tile at a time (an editable image can be 1024 wide at most).
 task.spawn(function()
+	local t = os.clock()
+	local function rest() if os.clock() - t > 0.01 then task.wait(); t = os.clock() end end
+	local function tile(jpeg, x, y, w, h, z)
+		local pw, ph, px = require(RS:WaitForChild("Jpeg")).Decode(jpeg, rest)
+		local img = AssetService:CreateEditableImage({Size = Vector2.new(pw, ph)})
+		if not img then error("no image memory left") end
+		img:WritePixelsBuffer(Vector2.zero, Vector2.new(pw, ph), px)
+		local content = Content.fromObject(img)
+		-- a finished copy leaves the editable memory to the guns
+		local ok, result, packed = pcall(function() return AssetService:CreateDataModelContentAsync(content) end)
+		local small = ok and result == Enum.CreateContentResult.Success
+		local l = Instance.new("ImageLabel"); l.BackgroundTransparency = 1; l.BorderSizePixel = 0; l.ZIndex = z
+		l.Position = UDim2.fromScale(x, y); l.Size = UDim2.fromScale(w, h); l.ImageContent = small and packed or content; l.Parent = view
+		if small then img:Destroy() end
+	end
 	local ok, err = pcall(function()
-		local t = os.clock()
-		local w, h, px = require(RS:WaitForChild("Jpeg")).Decode(require(RS:WaitForChild("MenuPicture")), function()
-			if os.clock() - t > 0.008 then task.wait(); t = os.clock() end
-		end)
-		local part = w // 2 + 8
-		for i, x in ipairs({0, w - part}) do
-			local half = buffer.create(part * h * 4)
-			for y = 0, h - 1 do buffer.copy(half, y * part * 4, px, (y * w + x) * 4, part * 4) end
-			local img = AssetService:CreateEditableImage({Size = Vector2.new(part, h)})
-			img:WritePixelsBuffer(Vector2.zero, Vector2.new(part, h), half)
-			local l = Instance.new("ImageLabel"); l.BackgroundTransparency = 1; l.BorderSizePixel = 0; l.ZIndex = i
-			l.Position = UDim2.fromScale(x / w, 0); l.Size = UDim2.fromScale(part / w, 1); l.ImageContent = Content.fromObject(img); l.Parent = view
-		end
+		tile(require(RS:WaitForChild("MenuPicture")), 0, 0, 1, 1, 1)
 		pictured = true
 		dim(PAGES[now] and 0.35 or 1)
 	end)
-	if not ok then warn("MainMenu: no picture, plain night sky instead: " .. tostring(err)) end
+	if not ok then warn("MainMenu: no picture, plain night sky instead: " .. tostring(err)); return end
+	ok, err = pcall(function()
+		local tiles = RS:WaitForChild("Guns"):WaitForChild("MenuTiles", 10)
+		if not tiles then error("MenuTiles is missing") end
+		for i = 1, 6 do
+			local d = require(tiles:WaitForChild("Tile" .. i))
+			tile(d.jpeg, d.x / d.across, d.y / d.down, d.w / d.across, d.h / d.down, 1 + i)
+		end
+	end)
+	if not ok then warn("MainMenu: the background stays soft: " .. tostring(err)) end
 end)

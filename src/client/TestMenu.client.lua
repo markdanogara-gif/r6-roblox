@@ -1,4 +1,4 @@
--- The selection menu, the first thing you see when a playtest starts: SIDE > OPERATORS > LOADOUT, then DEPLOY into
+-- The selection menu, opened by Testing ground on the main menu (MainMenu): SIDE > OPERATORS > LOADOUT, then DEPLOY into
 -- the testing ground. Laid out like references/operator-select-dec24-ref.png and loadout-dec24-ref.png, own art.
 -- What can be picked: ReplicatedStorage.Loadouts. The server side is TestGround (player attribute InMenu = open).
 -- The Menu key (L) brings it back up in the testing ground; there DEPLOY reads RESPAWN.
@@ -26,8 +26,8 @@ do
 		ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 30, 39))})
 	g.Parent = back
 end
-local function setMenuFlag(on) _G.TestMenuOpen = on; _G.MechMenuOpen = on end -- frees the cursor, blocks the game keys
-setMenuFlag(true) -- up before anything else has loaded, so it is the first screen
+local function setMenuFlag(on) on = on or _G.MainMenuOpen == true; _G.TestMenuOpen = on; _G.MechMenuOpen = on end -- frees the cursor, blocks the game keys
+setMenuFlag(true) -- up before anything else has loaded; MainMenu lies on top of it
 gui.Parent = plr:WaitForChild("PlayerGui")
 
 local L = require(RS:WaitForChild("Loadouts"))
@@ -36,7 +36,6 @@ local C = require(Guns:WaitForChild("Config"))
 local M = require(Guns:WaitForChild("Models"))
 local Grenade = require(Guns:WaitForChild("Grenade"))
 local BC = require(Guns:WaitForChild("BreachCharge"))
-local Arms = require(Guns:WaitForChild("Arms"))
 local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
 local Binds = require(RS:WaitForChild("Binds"))
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
@@ -129,26 +128,8 @@ local function picture(parent, x, y, w, h, what)
 end
 
 -- ===== the figure on the right =====
-local figure = Instance.new("ViewportFrame"); figure.BackgroundTransparency = 1; figure.AnchorPoint = Vector2.new(1, 1)
-figure.Position = UDim2.new(1, 0, 1, 0); figure.Size = UDim2.fromOffset(620, 1010); figure.Parent = root
-figure.Ambient = Color3.fromRGB(120, 128, 142); figure.LightColor = Color3.fromRGB(255, 244, 230); figure.LightDirection = Vector3.new(-0.6, -1, 1)
-local fcam = Instance.new("Camera"); fcam.FieldOfView = 24; fcam.Parent = figure; figure.CurrentCamera = fcam
-fcam.CFrame = CFrame.lookAt(Vector3.new(-3.4, 4.7, -11), Vector3.new(0.1, 3.75, 0))
-local patches
-local LOOK = {Cloth = {58, 64, 72}, Vest = {36, 39, 44}, Boots = {28, 27, 26}, Head = {24, 25, 28}, Helmet = {46, 51, 57}, Goggles = {176, 104, 44}, Gloves = {168, 130, 82}, Patches = {232, 92, 44}}
-task.spawn(function()
-	local ok, err = pcall(function()
-		local data = require(Guns:WaitForChild("RecruitMesh"))
-		for name, d in pairs(data) do
-			local p = Arms.BuildMesh(d)
-			p.Name = name; p.Anchored = true; p.Color = Color3.fromRGB(unpack(LOOK[name]))
-			p.Material = name == "Goggles" and Enum.Material.Glass or name == "Cloth" and Enum.Material.Fabric or Enum.Material.SmoothPlastic
-			p.CFrame = CFrame.new(d.c); p.Parent = figure
-			if name == "Patches" then patches = p; p.Color = L.SideColor[pick.Side or "Attack"] end
-		end
-	end)
-	if not ok then warn("TestMenu: no operator figure: " .. tostring(err)) end
-end)
+local figure, tint = require(RS:WaitForChild("RecruitFigure")).New()
+figure.AnchorPoint = Vector2.new(1, 1); figure.Position = UDim2.new(1, 0, 1, 0); figure.Size = UDim2.fromOffset(620, 1010); figure.Parent = root
 
 -- ===== top bar =====
 local bar = box(root, 0, 0, 0, 62, Color3.new(0, 0, 0), 0.45); bar.Size = UDim2.new(1, 0, 0, 62)
@@ -162,6 +143,8 @@ do
 	for i = 0, 3 do local t = box(gear, 22, 11, 6, 28, WHITE); t.Rotation = i * 45 end
 	round(box(gear, 14, 14, 22, 22, WHITE)); round(box(gear, 20, 20, 10, 10, DARK))
 end
+local main = box(bar, 100, 0, 200, 62, WHITE, 1, "TextButton"); text(main, "< MAIN MENU", 20, 0, 0, 200, 62, WHITE, FB)
+main.MouseButton1Click:Connect(function() if _G.OpenMainMenu then _G.OpenMainMenu() end end)
 gear.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
 
 -- ===== tabs =====
@@ -204,7 +187,7 @@ local pages = {}
 local function choose(side)
 	if pick.Side ~= side then pick.Gadgets = L.Check({Side = side}).Gadgets end
 	pick.Side = side
-	if patches then patches.Color = L.SideColor[side] end
+	tint(side)
 	show("OPERATORS")
 end
 function pages.SIDE()
@@ -385,10 +368,11 @@ local function setOpen(on)
 	if on then show(plr:GetAttribute("TestSide") and "LOADOUT" or "SIDE") else content:ClearAllChildren() end
 end
 local function refresh()
-	local want = MS:GetAttribute("Mode") ~= "Match" and plr:GetAttribute("InMenu") == true
+	local want = MS:GetAttribute("Mode") ~= "Match" and plr:GetAttribute("InMenu") == true and not _G.MainMenuOpen
 	if want ~= open then setOpen(want) end
 end
-if MS:GetAttribute("Mode") ~= "Match" then setOpen(true) else setOpen(false) end
+if MS:GetAttribute("Mode") ~= "Match" and not _G.MainMenuOpen then setOpen(true) else setOpen(false) end
+_G.RefreshTestMenu = refresh -- MainMenu opened or closed
 plr:GetAttributeChangedSignal("InMenu"):Connect(refresh)
 MS:GetAttributeChangedSignal("Mode"):Connect(refresh)
 
@@ -396,7 +380,7 @@ plr.AttributeChanged:Connect(function(a) if open and a:sub(1, 5) == "Bind_" then
 local CARD_KEYS = {"One", "Two", "Three", "Four"}
 UIS.InputBegan:Connect(function(i, gp)
 	local set = plr.PlayerGui:FindFirstChild("SettingsMenu")
-	if gp or set and set.Enabled then return end -- settings on top: its keys (rebinding) aren't ours
+	if gp or _G.MainMenuOpen or set and set.Enabled then return end -- settings on top: its keys (rebinding) aren't ours
 	if Binds.is(i, "TestMenu") then
 		if open then remote:FireServer("Close")
 		elseif MS:GetAttribute("Mode") ~= "Match" and not _G.MechMenuOpen and not plr:GetAttribute("MatchBusy") then remote:FireServer("Open") end

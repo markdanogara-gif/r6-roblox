@@ -23,6 +23,9 @@
       "Binds": { "$path": "src/shared/Binds.lua" },
       "Loadouts": { "$path": "src/shared/Loadouts.lua" },
       "Sfx": { "$path": "src/shared/Sfx.lua" },
+      "Jpeg": { "$path": "src/shared/Jpeg.lua" },
+      "MenuPicture": { "$path": "src/shared/MenuPicture.lua" },
+      "RecruitFigure": { "$path": "src/shared/RecruitFigure.lua" },
       "Guns": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true,
@@ -61,6 +64,7 @@
         "CameraClient": { "$path": "src/client/CameraClient.client.lua" },
         "RappelClient": { "$path": "src/client/RappelClient.client.lua" },
         "BombClient": { "$path": "src/client/BombClient.client.lua" },
+        "MainMenu": { "$path": "src/client/MainMenu.client.lua" },
         "TestMenu": { "$path": "src/client/TestMenu.client.lua" },
         "TestGroundClient": { "$path": "src/client/TestGroundClient.client.lua" },
         "SfxClient": { "$path": "src/client/SfxClient.client.lua" }

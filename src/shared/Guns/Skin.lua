@@ -90,7 +90,23 @@ local function pieces(name) -- name1, name2... in order
 		table.insert(list, require(m))
 	end
 end
-local kept = {} -- the pictures behind the polish: nothing else in the scripts holds them, and once they're cleaned up what wears them turns white
+local kept = {} -- the pictures behind the polish: they have to live as long as anything wears them
+-- Seen in Studio: if nothing on screen wears a polish for a moment (your hands come off a shield and the gun isn't back yet), it's
+-- plain white from then on. So a speck of each stays in view, too small and faint to see.
+local specks = {}
+local function speck(p)
+	p = p:Clone(); p.Name = "PolishKeep"; p.Size = Vector3.new(0.02, 0.02, 0.02); p.Transparency = 0.98; p.CastShadow = false
+	if #specks == 0 then
+		game:GetService("RunService"):BindToRenderStep("PolishKeep", Enum.RenderPriority.Last.Value, function()
+			local cam = workspace.CurrentCamera
+			for i, s in ipairs(specks) do
+				if s.Parent ~= cam then s.Parent = cam end
+				s.CFrame = cam.CFrame * CFrame.new(i * 0.03, 0, -4)
+			end
+		end)
+	end
+	table.insert(specks, p)
+end
 local function image(w, h, pixels)
 	local img = AssetService:CreateEditableImage({Size = Vector2.new(w, h)})
 	if not img then error("no image memory left") end
@@ -135,6 +151,7 @@ local function polish(name, parts, img)
 		end
 		shiny[name] = set
 		kept[name] = pictures
+		speck((select(2, next(set))).part)
 	end)
 	if not ok then warn("Skin: " .. name .. " without polish: " .. tostring(err)) end
 end

@@ -1,20 +1,29 @@
 -- First-person arms: gloved hands and sleeved forearms, shared by the gun, grenades, breach charge, barricades
--- and melee. The shapes are meshes built on each player's own client from the numbers in ArmMeshes (made by
--- tools/meshes/arms.py). If a client can't build meshes, simple rounded parts stand in.
+-- and melee. The shapes are textured meshes from Guns/Skin (made by tools/models/hands.py), sleeves in the colours of
+-- your side. Until they're ready, or if a client can't build meshes, simple rounded parts stand in.
 --   local rig = Arms.New(viewmodel)
 --   Arms.Pose(rig, 1, "Grip", handCFrame, shoulder) -- every frame, per side (-1 left, 1 right)
 -- Poses: Grip (upright grip, finger on the trigger) and Hold (same, closed fist): the grip's middle sits at
 -- (0,-.1,.08) of handCFrame. Support: under a handguard, whose underside is at y = 0. Open: palm down, wrist at
 -- the origin, fingers along -Z. Press: wrist at the origin, palm pushed towards -Z.
 local AssetService = game:GetService("AssetService")
-local Data = require(script.Parent:WaitForChild("ArmMeshes"))
+local Players = game:GetService("Players")
+local Skin = require(script.Parent:WaitForChild("Skin"))
+local V = Vector3.new
+-- size and middle of each hand and where its wrist is, for a right hand
+local Data = {
+	Grip = {size = V(0.41, 0.39, 0.81), c = V(0.027, -0.095, 0.157), w = V(0.115, -0.16, 0.4)},
+	Hold = {size = V(0.41, 0.39, 0.72), c = V(0.027, -0.095, 0.203), w = V(0.115, -0.16, 0.4)},
+	Support = {size = V(0.51, 0.52, 0.62), c = V(0.011, -0.02, 0.132), w = V(0.14, -0.15, 0.28)},
+	Open = {size = V(0.42, 0.21, 0.86), c = V(-0.06, 0, -0.225), w = V(0, 0, 0.04)},
+	Press = {size = V(0.42, 0.7, 0.38), c = V(-0.059, 0.242, 0.014), w = V(0, 0, 0.04)},
+	Sleeve = {size = V(0.34, 0.3, 1)},
+}
+local ALPHABET = "#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~"
 local A = {}
 A.GLOVE, A.SLEEVE = Color3.fromRGB(168, 130, 82), Color3.fromRGB(58, 47, 39)
-local POSES = {"Grip", "Hold", "Support", "Open", "Press"}
 local UPPER, FORE = 1.0, 1.05 -- arm lengths in studs; they stretch if a hand has to reach further
 
-local templates = {} -- ["1Grip"] -> MeshPart
-A.Ready = false      -- true once every mesh is built
 
 local function dress(p, name, color)
 	p.Name = name; p.Color = color; p.Material = color == A.GLOVE and Enum.Material.SmoothPlastic or Enum.Material.Fabric -- fabric is too coarse on fingers
@@ -22,8 +31,8 @@ local function dress(p, name, color)
 	return p
 end
 
-local digit, BASE = {}, #Data.alphabet
-for i = 1, BASE do digit[string.byte(Data.alphabet, i)] = i - 1 end
+local digit, BASE = {}, #ALPHABET
+for i = 1, BASE do digit[string.byte(ALPHABET, i)] = i - 1 end
 local function buildMesh(d, mirror)
 	local mesh = AssetService:CreateEditableMesh()
 	if not mesh then error("no mesh memory left") end
@@ -62,34 +71,39 @@ local function buildMesh(d, mirror)
 	if small then mesh:Destroy() end
 	return part
 end
-A.BuildMesh = buildMesh -- also builds the menu's Recruit figure (RecruitMesh) and the bomb (BombClient)
-task.spawn(function()
-	local ok, err = pcall(function()
-		for _, side in ipairs({1, -1}) do
-			for _, pose in ipairs(POSES) do templates[side .. pose] = dress(buildMesh(Data[pose], side < 0), "Hand", A.GLOVE) end
-			templates[side .. "Sleeve"] = dress(buildMesh(Data.Sleeve, side < 0), "Sleeve", A.SLEEVE)
-		end
-	end)
-	if ok then A.Ready = true else warn("Arms: simple arms instead: " .. tostring(err)) end
-end)
+A.BuildMesh = buildMesh -- for the bomb (BombClient)
 
-local function make(key, sleeve)
-	if A.Ready then return templates[key]:Clone() end
+local function sleeveSkin()
+	return Players.LocalPlayer:GetAttribute("TestSide") == "Defense" and "SleeveDefense" or "SleeveAttack"
+end
+local function ready() -- which set to draw with: the sleeve's name, or nil while they're still the simple ones
+	local name = sleeveSkin()
+	return Skin.Get("Hands") and Skin.Get(name) and name or nil
+end
+if game:GetService("RunService"):IsClient() then ready() end -- start building them
+
+local function make(rig, key, side, sleeve)
+	if rig.skin then
+		local set = Skin.Get(sleeve and rig.skin or "Hands")
+		local e = set[(side < 0 and not sleeve) and "L" .. key or key]
+		local p = e.part:Clone(); p.CastShadow = false
+		return p, e
+	end
 	local p = Instance.new("Part")
 	if sleeve then p.Shape = Enum.PartType.Cylinder end
 	return dress(p, sleeve and "Sleeve" or "Hand", sleeve and A.SLEEVE or A.GLOVE)
 end
 
 function A.New(parent)
-	return {parent = parent, meshes = A.Ready, sides = {}}
+	return {parent = parent, skin = ready(), sides = {}}
 end
 
 local function limb(rig, s, key, side, a, b, scale) -- a = the end nearer the hand
 	local p = s[key]
-	if not p then p = make(side .. "Sleeve", true); p.Parent = rig.parent; s[key] = p end
+	if not p then p = make(rig, "Sleeve", side, true); p.Parent = rig.parent; s[key] = p end
 	local len = (a - b).Magnitude
 	local cf = CFrame.lookAt((a + b) / 2, a)
-	if rig.meshes then
+	if rig.skin then
 		p.Size = Vector3.new(Data.Sleeve.size.X * scale, Data.Sleeve.size.Y * scale, len + 0.04)
 		p.CFrame = cf
 	else
@@ -99,20 +113,21 @@ local function limb(rig, s, key, side, a, b, scale) -- a = the end nearer the ha
 end
 
 function A.Pose(rig, side, pose, cf, shoulder)
-	if rig.meshes ~= A.Ready then -- the meshes finished while this was on screen
+	local skin = ready()
+	if rig.skin ~= skin then -- the meshes finished, or you changed sides, while this was on screen
 		for _, s in pairs(rig.sides) do for _, p in pairs(s) do if typeof(p) == "Instance" then p:Destroy() end end end
-		rig.meshes, rig.sides = A.Ready, {}
+		rig.skin, rig.sides = skin, {}
 	end
 	local s = rig.sides[side]
 	if not s then s = {}; rig.sides[side] = s end
 	if s.pose ~= pose then
 		if s.hand then s.hand:Destroy() end
-		s.hand = make(side .. pose); s.hand.Parent = rig.parent; s.pose = pose
+		s.hand, s.mesh = make(rig, pose, side); s.hand.Parent = rig.parent; s.pose = pose
 	end
 	local d = Data[pose]
 	local flip = Vector3.new(side, 1, 1)
-	if not rig.meshes then s.hand.Size = d.size * Vector3.new(0.7, 0.7, 0.8) end
-	s.hand.CFrame = cf * CFrame.new(d.c * flip)
+	if not rig.skin then s.hand.Size = d.size * Vector3.new(0.7, 0.7, 0.8) end
+	s.hand.CFrame = cf * CFrame.new(s.mesh and s.mesh.c or d.c * flip)
 	-- two-bone arm: wrist to elbow to shoulder, elbow hanging down and out
 	local wrist = cf * (d.w * flip)
 	local to = shoulder - wrist

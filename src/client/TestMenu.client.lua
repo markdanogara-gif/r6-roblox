@@ -34,6 +34,7 @@ local L = require(RS:WaitForChild("Loadouts"))
 local Guns = RS:WaitForChild("Guns")
 local C = require(Guns:WaitForChild("Config"))
 local M = require(Guns:WaitForChild("Models"))
+local Skin = require(Guns:WaitForChild("Skin"))
 local Grenade = require(Guns:WaitForChild("Grenade"))
 local BC = require(Guns:WaitForChild("BreachCharge"))
 local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
@@ -91,8 +92,15 @@ end
 -- ===== 3D pictures of guns and gadgets =====
 local FRONT = {C4 = Vector3.new(-0.5, 0.25, 1), Alarm = Vector3.new(-0.4, 0.3, 1), HardBreach = Vector3.new(-0.4, 0.15, 1), BPCam = Vector3.new(-0.5, 0.25, 1), -- where each one is seen from
 	Claymore = Vector3.new(-0.45, 0.3, -1), Shield = Vector3.new(-0.5, 0.15, -1), Wire = Vector3.new(-0.6, 0.7, -1)}
-local function picture(parent, x, y, w, h, what)
-	local v = box(parent, x, y, w, h, WHITE, 1, "ViewportFrame")
+local picture
+function picture(parent, x, y, w, h, what)
+	if C.Guns[what] and not Skin.Get(what) then -- its mesh is still being made: swap the picture when it's there
+		Skin.OnReady(what, function()
+			local old = parent.Parent and parent:FindFirstChild("Picture" .. what)
+			if old then old:Destroy(); picture(parent, x, y, w, h, what) end
+		end)
+	end
+	local v = box(parent, x, y, w, h, WHITE, 1, "ViewportFrame"); v.Name = "Picture" .. what
 	v.Ambient = Color3.fromRGB(225, 230, 240); v.LightColor = Color3.fromRGB(255, 250, 240); v.LightDirection = Vector3.new(-1, -1.4, -0.8)
 	local model
 	if C.Guns[what] then

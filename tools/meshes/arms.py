@@ -1,6 +1,6 @@
-# Builds the first-person arm meshes (gloved hands in five poses + one sleeve) and writes them as text into
-# src/shared/Guns/ArmMeshes.lua, which Guns/Arms turns into meshes in the game, so nothing has to be imported.
-# Run: python3 tools/meshes/arms.py   (needs numpy, scikit-image, fast-simplification)
+# Shapes of the first-person hands (five gloved poses), and the smooth-shape tools (Field) the operators are made with.
+# Used by tools/models/hands.py and operators.py, which add the hard parts, paint them and write the game's files.
+# Needs numpy, scikit-image, fast-simplification.
 # Every pose is a RIGHT hand (the left one is its mirror image). Studs. -Z forward, +Y up, thumb side = -X.
 import os, sys, numpy as np
 from skimage import measure
@@ -129,25 +129,5 @@ def sleeve(): # forearm in a sleeve, wrist at z = -.5, elbow at .5; stretched to
             t.append((c, b, a) if ring == 0 else (c, a, b))
     return (np.array(v), np.array(t)), None
 
-ALPHABET = ''.join(chr(c) for c in range(35, 127) if chr(c) not in '\\]"')
-B = len(ALPHABET)
-enc = lambda n: ALPHABET[n // B] + ALPHABET[n % B]
-
 def build():
     return {'Grip': hold(True), 'Hold': hold(False), 'Support': support(), 'Open': flat(False), 'Press': flat(True), 'Sleeve': sleeve()}
-
-if __name__ == '__main__':
-    out = ['-- Made by tools/meshes/arms.py: first-person hands and sleeve as text (don\'t edit by hand).', '-- c = middle of the mesh in hand space, w = where the wrist is.', 'local V = Vector3.new', 'return {', '\talphabet = "%s",' % ALPHABET]
-    made = build()
-    for name, ((v, t), w) in made.items():
-        lo, hi = v.min(0), v.max(0); size = hi - lo; c = (hi + lo) / 2
-        q = np.round((v - lo) / size * (B * B - 1)).astype(int)
-        V = lambda p: 'V(%s)' % ', '.join('%.4f' % x for x in p)
-        out.append('\t%s = {size = %s, c = %s, w = %s,\n\t\tverts = "%s",\n\t\ttris = "%s"},' % (name, V(size), V(c), V(w or (0, 0, 0)),
-            ''.join(enc(int(x)) for x in q.ravel()), ''.join(enc(int(x)) for x in t.ravel())))
-        print(name, len(v), len(t), size.round(2))
-    out.append('}')
-    here = os.path.dirname(os.path.abspath(__file__))
-    open(os.path.join(here, '../../src/shared/Guns/ArmMeshes.lua'), 'w').write('\n'.join(out) + '\n')
-    if len(sys.argv) > 1: # preview data
-        import json; json.dump({k: {'v': np.asarray(m[0]).round(4).ravel().tolist(), 't': np.asarray(m[1]).ravel().tolist()} for k, (m, w) in made.items()}, open(sys.argv[1], 'w'))

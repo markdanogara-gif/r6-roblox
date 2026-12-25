@@ -1,0 +1,182 @@
+--!native
+-- Builds the textured models (guns, gloves, sleeves, operators) on each player's own client from the text in Guns/Skins,
+-- which tools/models makes in Blender. Nothing has to be imported. One after another in the background, a little each frame;
+-- until one is ready (or if a client can't build meshes) the simple part-built versions show instead.
+--   Skin.Get(name, shiny)  -> {Part = {part = MeshPart to clone, c = its middle, w = wrist}} or nil (then it starts loading)
+--   Skin.OnReady(name, fn) -> fn() once it's there (at once if it already is)
+-- shiny = the first-person set: real metal and polish, only for guns. Left limbs and hands: "L" .. name of the right one.
+local AssetService = game:GetService("AssetService")
+local RS = game:GetService("ReplicatedStorage")
+local Skins = script.Parent:WaitForChild("Skins")
+local S = {}
+local ALPHABET = "#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~"
+local BASE = #ALPHABET
+local TOP = BASE * BASE - 1
+local digit = {}
+for i = 1, BASE do digit[string.byte(ALPHABET, i)] = i - 1 end
+local MIRROR = {Hands = {"Grip", "Hold", "Support", "Open", "Press"}, SleeveAttack = {}, SleeveDefense = {},
+	Attacker = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}, Defender = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}}
+local SHINY = {Ridgeback = true, Hornet = true, Warden = true}
+
+local slice = os.clock()
+local me = game:GetService("Players").LocalPlayer
+local function rest() -- a few milliseconds a frame: more on the menus, where nothing moves
+	if os.clock() - slice > (if me and me:GetAttribute("InMenu") then 0.012 else 0.004) then task.wait(); slice = os.clock() end
+end
+
+-- a finished copy takes far less memory than an editable one
+local function settle(object)
+	local content = Content.fromObject(object)
+	local ok, result, packed = pcall(function() return AssetService:CreateDataModelContentAsync(content) end)
+	if ok and result == Enum.CreateContentResult.Success then return packed, true end
+	return content, false
+end
+
+local function buildMesh(d, mirror)
+	local mesh = AssetService:CreateEditableMesh()
+	if not mesh then error("no mesh memory left") end
+	local function reader(s)
+		local at = 1
+		return function()
+			local a, b = string.byte(s, at, at + 1)
+			at += 2
+			return digit[a] * BASE + digit[b]
+		end, #s // 2
+	end
+	local flip = if mirror then -1 else 1
+	local size = d.size
+	local read, n = reader(d.verts)
+	local verts, uvs, normals = table.create(n // 3), table.create(n // 3), table.create(n // 3)
+	for i = 1, n // 3 do
+		local x, y, z = read() / TOP - 0.5, read() / TOP - 0.5, read() / TOP - 0.5
+		verts[i] = mesh:AddVertex(Vector3.new(x * size.X * flip, y * size.Y, z * size.Z))
+		if i % 64 == 0 then rest() end
+	end
+	read = reader(d.uvs)
+	for i = 1, #verts do
+		local u, v = read() / TOP, read() / TOP
+		uvs[i] = mesh:AddUV(Vector2.new(u, v))
+		if i % 64 == 0 then rest() end
+	end
+	read = reader(d.normals) -- packed onto an octahedron
+	for i = 1, #verts do
+		local x, y = read() / TOP * 2 - 1, read() / TOP * 2 - 1
+		local z = 1 - math.abs(x) - math.abs(y)
+		if z < 0 then x, y = (1 - math.abs(y)) * (if x >= 0 then 1 else -1), (1 - math.abs(x)) * (if y >= 0 then 1 else -1) end
+		normals[i] = mesh:AddNormal(Vector3.new(x * flip, y, z).Unit)
+		if i % 64 == 0 then rest() end
+	end
+	read, n = reader(d.tris)
+	for i = 1, n // 3 do
+		local a, b, c = read() + 1, read() + 1, read() + 1
+		if mirror then b, c = c, b end
+		local face = mesh:AddTriangle(verts[a], verts[b], verts[c])
+		mesh:SetFaceUVs(face, {uvs[a], uvs[b], uvs[c]})
+		mesh:SetFaceNormals(face, {normals[a], normals[b], normals[c]})
+		if i % 32 == 0 then rest() end
+	end
+	local content, small = settle(mesh)
+	local part = AssetService:CreateMeshPartAsync(content, {CollisionFidelity = Enum.CollisionFidelity.Box, RenderFidelity = Enum.RenderFidelity.Precise})
+	if small then mesh:Destroy() end
+	return part
+end
+
+local function pieces(name) -- name1, name2... in order
+	local list = {}
+	while true do
+		local m = Skins:FindFirstChild(name .. (#list + 1))
+		if not m then return list end
+		table.insert(list, require(m))
+	end
+end
+local function image(w, h, pixels)
+	local img = AssetService:CreateEditableImage({Size = Vector2.new(w, h)})
+	if not img then error("no image memory left") end
+	img:WritePixelsBuffer(Vector2.zero, Vector2.new(w, h), pixels)
+	return img
+end
+local function picture(name) return require(RS:WaitForChild("Jpeg")).Decode(table.concat(pieces(name)), rest) end
+local function channel(pixels, w, h, c) -- one colour of a picture as grey
+	local out = buffer.create(w * h * 4)
+	for i = 0, w * h * 4 - 4, 4 do
+		local v = buffer.readu8(pixels, i + c)
+		buffer.writeu32(out, i, v * 0x010101 + 0xFF000000)
+		if i % 4096 == 0 then rest() end
+	end
+	return out
+end
+
+local done, shiny, wanted, queue, waiting = {}, {}, {}, {}, {} -- queue: names, then jobs for later
+-- real metal and gloss; these pictures have to stay editable, which costs memory, so only the guns get them
+local function polish(name, parts, img)
+	local ok, err = pcall(function()
+		local sw, sh, surface = picture(name .. "_Surface_")
+		local look = AssetService:CreateSurfaceAppearanceAsync({ColorMap = Content.fromObject(img),
+			RoughnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 0))),
+			MetalnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 1)))})
+		local set = {}
+		for key, e in pairs(parts) do
+			local p = e.part:Clone(); look:Clone().Parent = p
+			set[key] = {part = p, c = e.c}
+		end
+		shiny[name] = set
+	end)
+	if not ok then warn("Skin: " .. name .. " without polish: " .. tostring(err)) end
+end
+local function load(name)
+	local parts, made = {}, {}
+	for _, file in ipairs(pieces(name .. "_Mesh")) do
+		for key, d in pairs(file) do
+			made[key] = {part = buildMesh(d), c = d.c, w = d.w}
+			if table.find(MIRROR[name] or {}, key) then
+				local flip = Vector3.new(-1, 1, 1)
+				made["L" .. key] = {part = buildMesh(d, true), c = d.c * flip, w = d.w and d.w * flip}
+			end
+		end
+	end
+	local w, h, pixels = picture(name .. "_Colour_")
+	local img = image(w, h, pixels)
+	local content, small = settle(img)
+	for key, e in pairs(made) do
+		local p = e.part
+		p.Name = key; p.TextureContent = content; p.Color = Color3.new(1, 1, 1); p.Material = Enum.Material.SmoothPlastic
+		p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.Massless = true; p.Anchored = true
+		parts[key] = e
+	end
+	done[name] = parts
+	for _, fn in ipairs(waiting[name] or {}) do task.spawn(fn) end
+	waiting[name] = nil
+	if SHINY[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
+	if small then img:Destroy() end
+end
+
+local working = false
+local function want(name)
+	if wanted[name] then return end
+	wanted[name] = true
+	table.insert(queue, name)
+	if working then return end
+	working = true
+	task.spawn(function()
+		while #queue > 0 do
+			local n = table.remove(queue, 1)
+			if type(n) == "function" then n(); continue end
+			local ok, more = pcall(load, n)
+			if not ok then warn("Skin: simple " .. n .. " instead: " .. tostring(more))
+			elseif more then table.insert(queue, more) end
+		end
+		working = false
+	end)
+end
+
+function S.Get(name, polished)
+	want(name)
+	return polished and shiny[name] or done[name]
+end
+function S.OnReady(name, fn)
+	if done[name] then fn(); return end
+	waiting[name] = waiting[name] or {}
+	table.insert(waiting[name], fn)
+	want(name)
+end
+return S

@@ -4,7 +4,6 @@
 --   FOV -> GunClient   WalkSpeed / SprintSpeed / LeanDist / LeanSpeed -> FPControls   GunBob -> GunClient
 -- Controls tab: horizontal / vertical / ADS sensitivity (SensX, SensY, AdsSens -> GunClient) and a
 -- rebind button for every action in ReplicatedStorage.Binds (attr Bind_<Action>, saved by the server).
--- Sound row: previews the soft-wall BULLET impact candidates; clicking one also uses it in game (test map).
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
@@ -19,7 +18,7 @@ local SLIDERS = {
 	{"WalkSpeed", "Walk speed (studs/s)", 4, 24, 12, 0.5},
 	{"SprintSpeed", "Sprint speed (studs/s)", 6, 32, 18, 0.5},
 	{"LeanDist", "Lean distance (studs)", 0.4, 2, 1.2, 0.05},
-	{"LeanSpeed", "Lean speed (12 = 0.25 s)", 4, 30, 12, 1},
+	{"LeanSpeed", "Lean speed (12 = 0.22 s)", 4, 30, 12, 1},
 	{"GunBob", "Gun movement amount", 0, 2, 1, 0.05},
 }
 local SENS = {
@@ -27,17 +26,6 @@ local SENS = {
 	{"SensY", "Vertical sensitivity", 0.1, 3, 1, 0.05},
 	{"AdsSens", "ADS sensitivity (x hip)", 0.1, 2, 1, 0.05},
 }
--- same order as D.SOFT_HIT_OPTIONS in Destruction: {Sfx cue, button label}. 0 = Mark's recording.
-local SOFT_HIT = {
-	[0] = {"WallBullet", "Recorded"},
-	{"SoftHit1", "1 Dry knock"},
-	{"SoftHit2", "2 Heavy wood"},
-	{"SoftHit3", "3 Sharp hit"},
-	{"SoftHit4", "4 Crack+debris"},
-	{"SoftHit5", "5 Splinter"},
-}
-local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
-
 local DARK, PANEL, ACCENT, TEXT, DIM = Color3.fromRGB(16,18,22), Color3.fromRGB(28,31,37), Color3.fromRGB(232,176,52), Color3.fromRGB(235,232,225), Color3.fromRGB(150,150,150)
 local gui = Instance.new("ScreenGui"); gui.Name = "SettingsMenu"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
 gui.DisplayOrder = 50; gui.Enabled = false; gui.Parent = plr:WaitForChild("PlayerGui")
@@ -45,7 +33,7 @@ local function make(class, props, parent)
 	local o = Instance.new(class); for k, v in pairs(props) do o[k] = v end; o.Parent = parent; return o
 end
 local shade = make("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0,0,0), BackgroundTransparency = 0.45, BorderSizePixel = 0}, gui)
-local H = 110 + #SLIDERS * 54 + 120 + 40
+local H = 110 + #SLIDERS * 54 + 160
 local panel = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(560, H),
 	BackgroundColor3 = PANEL, BorderSizePixel = 0}, shade)
 make("UICorner", {CornerRadius = UDim.new(0, 6)}, panel)
@@ -122,25 +110,6 @@ UIS.InputChanged:Connect(function(i)
 end)
 UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = nil end end)
 
-local ySound = 16 + #SLIDERS * 54 + 6
-label("Soft wall BULLET hit sound (click to hear it and use it)", 20, ySound, 520, 15, nil, nil, gamePage)
-local picked = 0
-local btns = {}
-local function refreshPick()
-	for i, b in pairs(btns) do b.BackgroundColor3 = (i == picked) and ACCENT or DARK; b.TextColor3 = (i == picked) and DARK or TEXT end
-end
-for i = 0, #SOFT_HIT do
-	local o = SOFT_HIT[i]
-	local b = button(o[2], 20 + i * 87, ySound + 28, 82, 34, gamePage)
-	b.TextScaled = true
-	btns[i] = b
-	b.MouseButton1Click:Connect(function()
-		picked = i; refreshPick()
-		Sfx.Play(o[1], nil, 2) -- preview (2D, louder than in game)
-		save:FireServer({SoftHit = i})
-	end)
-end
-refreshPick()
 -- ===== key binds (Controls page) =====
 local yBinds = 8 + #SENS * 54 + 4
 label("Key binds (click, then press a key or mouse button; Esc cancels)", 20, yBinds, 520, 14, DIM, nil, ctrlPage)

@@ -22,6 +22,7 @@ local Data = {
 local ALPHABET = "#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~"
 local A = {}
 A.GLOVE, A.SLEEVE = Color3.fromRGB(168, 130, 82), Color3.fromRGB(58, 47, 39)
+local THICK = 1.18 -- how much thicker the sleeves are than they were modelled
 local UPPER, FORE = 1.0, 1.05 -- arm lengths in studs; they stretch if a hand has to reach further
 
 
@@ -142,8 +143,8 @@ function A.Pose(rig, side, pose, cf, shoulder)
 	pole = pole - dir * pole:Dot(dir)
 	pole = pole.Magnitude > 1e-3 and pole.Unit or cam.UpVector
 	local elbow = wrist + dir * along + pole * bend
-	limb(rig, s, "fore", side, wrist, elbow, 1.12)
-	limb(rig, s, "upper", side, elbow, shoulder, 1.2)
+	limb(rig, s, "fore", side, wrist, elbow, 1.12 * THICK)
+	limb(rig, s, "upper", side, elbow, shoulder, 1.2 * THICK)
 end
 
 -- take one arm away (another script is drawing it)

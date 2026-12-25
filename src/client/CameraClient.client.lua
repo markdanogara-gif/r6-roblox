@@ -1,7 +1,7 @@
 -- Watching through cameras and drones.
 --   Drone (5): open / close. LeanLeft / LeanRight (Q / E): previous / next. Mouse: look round.
 --   Attackers see their side's drones; defenders see the wall cameras and their bulletproof cameras.
---   Your own drone: WASD drives, hold Sprint (Shift) to boost, Vault (Space) hops, once every 3 s. Ping (Z) works from any view.
+--   Your own drone: WASD drives, hold Sprint (Shift) to boost, Vault (Space) hops, every INFO.Drone.JumpWait seconds. Ping (Z) works from any view.
 --   Grenade (X) scans: every opponent in the picture gets a red ping where they stand, for everyone on your side.
 -- A camera that's been shot or hit by an EMP shows static. _G.CamsOpen = true while watching.
 -- Views are the models tagged ObsCam (GadgetServer): attributes Side, Label, Eye (CFrame), Turn (degrees each way).

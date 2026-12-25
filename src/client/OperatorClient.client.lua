@@ -1,5 +1,7 @@
 -- Draws an operator (Guns/Operator) over every other player, match bot and target, and hides the blocks or avatar underneath.
 -- Only looks: what bullets hit is still the character on the server. Attackers and defenders look different.
+-- Whoever dies goes limp (Operator.Fall) and lies there a while after the character itself is gone. When it's you, the camera
+-- steps back to show it.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
@@ -10,6 +12,8 @@ local Skin = require(Guns:WaitForChild("Skin"))
 local plr = Players.LocalPlayer
 local folder = Instance.new("Folder"); folder.Name = "Operators"; folder.Parent = workspace
 local FAR = 260 -- studs: further away they aren't moved
+local LIE, MOST = 14, 10 -- how long (s) the fallen stay, and how many at once
+local bodies = {} -- {o, gone = when to clear it away}, oldest first
 local actors = {} -- character -> {o, root, hum, phase, ...}
 local LOOK = {Attack = "Attacker", Defense = "Defender"}
 
@@ -45,7 +49,7 @@ local function drop(char)
 	if not a then return end
 	actors[char] = nil
 	for _, c in ipairs(a.conns) do c:Disconnect() end
-	if a.o then Operator.Remove(a.o) end
+	if a.o and not a.dead then Operator.Remove(a.o) end -- (the fallen are in bodies)
 end
 local function add(char)
 	if actors[char] or not char:IsA("Model") then return end
@@ -62,6 +66,11 @@ local function player(p)
 end
 Players.PlayerAdded:Connect(player)
 for _, p in ipairs(Players:GetPlayers()) do player(p) end
+-- a new round or drill starts on a clean floor
+local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
+local function sweep() for _, b in ipairs(bodies) do Operator.Remove(b.o) end table.clear(bodies) end
+MS:GetAttributeChangedSignal("Mode"):Connect(sweep)
+MS:GetAttributeChangedSignal("Phase"):Connect(function() if MS:GetAttribute("Phase") == "Prep" then sweep() end end)
 -- match bots are tagged (they sit in the round's folder); targets are put straight into the workspace
 CS:GetInstanceAddedSignal("MatchBot"):Connect(add)
 for _, m in ipairs(CS:GetTagged("MatchBot")) do add(m) end
@@ -71,6 +80,30 @@ end
 workspace.ChildAdded:Connect(dummy)
 for _, m in ipairs(workspace:GetChildren()) do dummy(m) end
 
+-- which way he's knocked, from whoever hit him last (GunServer leaves their name on the Humanoid)
+local function pushFrom(char, hum, root)
+	local by = Players:GetPlayerByUserId(hum:GetAttribute("LastHitBy") or 0)
+	local from = by and by ~= Players:GetPlayerFromCharacter(char) and by.Character
+	if not from and hum:GetAttribute("LastHitName") then
+		for _, m in ipairs(CS:GetTagged("MatchBot")) do if m.Name == hum:GetAttribute("LastHitName") then from = m end end
+	end
+	local r = from and from:FindFirstChild("HumanoidRootPart")
+	local d = r and (root.Position - r.Position) * Vector3.new(1, 0, 1)
+	if not d or d.Magnitude < 0.5 then return root.CFrame.LookVector * -4, false end
+	return d.Unit * (10 + math.random() * 4) + Vector3.new(0, 1.5, 0), hum:GetAttribute("LastHitHead") == true
+end
+local fallParams = RaycastParams.new(); fallParams.FilterType = Enum.RaycastFilterType.Exclude; fallParams.RespectCanCollide = true
+local function fallStep(dt)
+	if #bodies == 0 then return end
+	local skip = {folder, workspace.CurrentCamera} -- they fall on the map, not on people
+	for char in pairs(actors) do table.insert(skip, char) end
+	fallParams.FilterDescendantsInstances = skip
+	local now = os.clock()
+	while #bodies > MOST or bodies[1] and now > bodies[1].gone do Operator.Remove(table.remove(bodies, 1).o) end
+	for _, b in ipairs(bodies) do Operator.FallStep(b.o, dt, fallParams) end
+end
+
+local mine -- your own body after you die: {o, t, look}
 local function step(a, dt, eye)
 	local char = a.char
 	local root = char:FindFirstChild("HumanoidRootPart")
@@ -78,39 +111,84 @@ local function step(a, dt, eye)
 	if not root or not hum then return end
 	local me = char == plr.Character
 	a.me = me
+	if a.dead then
+		if me then hide(a, true) end
+		return
+	end
+	if hum.Health <= 0 then
+		if not a.o then
+			if a.shown == nil and not me then return end -- never drawn: too far away
+			a.o = Operator.New(lookOf(char), folder, gunOf(char) or me and a.gun)
+			if not a.o then return end
+			hide(a, true)
+			Operator.Pose(a.o, a.ground or root.CFrame * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight, 0), {move = Vector3.zero, phase = a.phase, crouch = a.crouch or 0, prone = a.prone or 0, lean = 0})
+		end
+		a.dead = os.clock()
+		local push, head = pushFrom(char, hum, root)
+		Operator.Fall(a.o, a.vel or Vector3.zero, push, head)
+		table.insert(bodies, {o = a.o, gone = a.dead + LIE})
+		if me then mine = {o = a.o, t = a.dead, look = workspace.CurrentCamera.CFrame.LookVector, char = char} end
+		return
+	end
+	a.vel = root.AssemblyLinearVelocity
+	if me then a.gun = gunOf(char) or a.gun end
+	-- how far into a crouch or prone, and the lean: paced like the view of whoever is doing it (FPControls)
+	local stance = char:GetAttribute("Stance")
+	local function go(v, to, time) return v + math.clamp(to - v, -dt / time, dt / time) end
+	a.crouch = go(a.crouch or 0, stance == "Crouch" and 1 or 0, 0.3)
+	a.prone = go(a.prone or 0, stance == "Prone" and 1 or 0, 0.65)
+	-- the floor under the feet; HipHeight is lower when crouched
+	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or 0 -- an old six-part body (the targets) stands on its legs, not on HipHeight
+	a.hip = (a.hip or hum.HipHeight) + (hum.HipHeight - (a.hip or hum.HipHeight)) * (1 - math.exp(-14 * dt)) -- (the body takes a moment to follow it)
+	local ground = root.CFrame * CFrame.new(0, -root.Size.Y / 2 - a.hip - legs, 0)
+	a.ground = ground
 	if me and not _G.CamsOpen then -- you, from your own eyes: nothing to draw
 		if a.o then Operator.Remove(a.o); a.o = nil end
 		return
 	end
 	if (root.Position - eye).Magnitude > FAR then return end
 	local who = lookOf(char)
-	if a.o and a.o.who ~= who and not a.dead then Operator.Remove(a.o); a.o = nil end
+	if a.o and a.o.who ~= who then Operator.Remove(a.o); a.o = nil end
 	if not a.o then
 		a.o = Operator.New(who, folder, gunOf(char))
 		if not a.o then return end
+		a.shown = true
 		if not me then hide(a, true) end
 	end
 	if me then hide(a, true) end -- the camera scripts keep turning your own body back on
-	local now = os.clock()
-	if hum.Health <= 0 and not a.dead then a.dead = now; a.deadAt = a.ground end
-	if not a.dead then Operator.SetGun(a.o, gunOf(char)) end
-	-- the floor under the feet; HipHeight is lower when crouched
-	local cf = root.CFrame
-	local stand = hum:GetAttribute("BaseHipHeight") or hum.HipHeight
-	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or 0 -- an old six-part body (the targets) stands on its legs, not on HipHeight
-	local ground = cf * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight - legs, 0)
-	local v = root.AssemblyLinearVelocity
-	local move = cf:VectorToObjectSpace(Vector3.new(v.X, 0, v.Z))
-	local k = math.min(1, dt * 12)
+	Operator.SetGun(a.o, gunOf(char))
+	local move = root.CFrame:VectorToObjectSpace(Vector3.new(a.vel.X, 0, a.vel.Z))
+	local k = 1 - math.exp(-12 * dt)
 	a.move = (a.move or Vector3.zero):Lerp(move, k)
 	a.phase += dt * math.min(a.move.Magnitude, 20) * 0.95
-	local stance = char:GetAttribute("Stance")
-	a.drop = (a.drop or 0) + ((stance == "Crouch" and stand - hum.HipHeight or 0) - (a.drop or 0)) * k
-	a.prone = (a.prone or 0) + ((stance == "Prone" and 1 or 0) - (a.prone or 0)) * k
-	a.lean = (a.lean or 0) + ((char:GetAttribute("Lean") or 0) - (a.lean or 0)) * k
-	a.ground = a.dead and a.deadAt or ground
-	local dead = a.dead and math.clamp((now - a.dead) / 0.55, 0, 1) or 0
-	Operator.Pose(a.o, a.ground or ground, {move = a.dead and Vector3.zero or a.move, phase = a.phase, drop = a.drop, prone = a.prone, lean = a.lean, dead = dead * dead})
+	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
+	local w = 21
+	local d = lean.x - (char:GetAttribute("Lean") or 0)
+	local t, e = (lean.v + w * d) * dt, math.exp(-w * dt)
+	lean.v = (lean.v - w * t) * e; lean.x += (d + t) * e - d
+	Operator.Pose(a.o, ground, {move = a.move, phase = a.phase, crouch = a.crouch, prone = a.prone, lean = lean.x})
+end
+-- after you die: a step back from your own body, until you watch a teammate or come back
+local function deathView(dt)
+	if not mine then return end
+	local cam = workspace.CurrentCamera
+	local hum = mine.char:FindFirstChildOfClass("Humanoid")
+	if plr.Character ~= mine.char or not hum or cam.CameraSubject ~= hum and os.clock() - mine.t > 1.5 or _G.CamsOpen or _G.TestMenuOpen then
+		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + mine.look) -- not left staring at the floor
+		mine = nil; return
+	end
+	local f = mine.o.fall
+	local at = f and f.p.neck:Lerp(f.p.hip1, 0.5)
+	if not at then return end
+	mine.at = mine.at and mine.at:Lerp(at, 1 - math.exp(-6 * dt)) or at
+	local k = math.clamp((os.clock() - mine.t) / 0.7, 0, 1); k = k * k * (3 - 2 * k)
+	local back = -mine.look * Vector3.new(1, 0, 1)
+	back = back.Magnitude > 0.1 and back.Unit or Vector3.zAxis
+	local go = (back * 5.5 + Vector3.new(0, 3.6, 0)) * k + Vector3.new(0, 0.6, 0)
+	local hit = workspace:Spherecast(mine.at, 0.25, go, fallParams)
+	local eye = mine.at + (hit and go.Unit * math.max(0, hit.Distance - 0.05) or go)
+	local from = CFrame.lookAt(eye, eye + mine.look)
+	cam.CFrame = from:Lerp((mine.at - eye).Magnitude > 0.8 and CFrame.lookAt(eye, mine.at) or from, k)
 end
 RunService:BindToRenderStep("Operators", Enum.RenderPriority.Last.Value + 1, function(dt)
 	local eye = workspace.CurrentCamera.CFrame.Position
@@ -119,6 +197,8 @@ RunService:BindToRenderStep("Operators", Enum.RenderPriority.Last.Value + 1, fun
 		local ok, err = pcall(step, a, dt, eye)
 		if not ok and not a.warned then a.warned = true; warn("OperatorClient: " .. tostring(err)) end
 	end
+	fallStep(dt)
+	deathView(dt)
 end)
 
 -- where the barrel you see is (GunClient's flash and tracer for other people's shots)

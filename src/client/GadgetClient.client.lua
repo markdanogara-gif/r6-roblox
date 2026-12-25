@@ -45,9 +45,15 @@ local function label(y, size, font)
 	return t
 end
 local title, note = label(70, 15, Enum.Font.GothamBold), label(90, 13, Enum.Font.GothamMedium)
-local bar = Instance.new("Frame"); bar.AnchorPoint = Vector2.new(0.5, 0); bar.Position = UDim2.new(0.5, 0, 0.5, 116); bar.Size = UDim2.fromOffset(170, 5)
+local bar = Instance.new("Frame"); bar.AnchorPoint = Vector2.new(0.5, 0); bar.Position = UDim2.new(0.5, 0, 0.5, 116); bar.Size = UDim2.fromOffset(220, 8)
 bar.BackgroundColor3 = Color3.new(0, 0, 0); bar.BackgroundTransparency = 0.45; bar.BorderSizePixel = 0; bar.Visible = false; bar.Parent = gui
 local fill = Instance.new("Frame"); fill.Size = UDim2.fromScale(0, 1); fill.BackgroundColor3 = Color3.new(1, 1, 1); fill.BorderSizePixel = 0; fill.Parent = bar
+do -- a thin white edge, so it reads on any wall
+	local edge = Instance.new("UIStroke"); edge.Color = Color3.new(1, 1, 1); edge.Transparency = 0.55; edge.Thickness = 1; edge.Parent = bar
+end
+-- how far along setting something up is (0 to 1), or nil when you aren't. Also for the breach charge (ChargeClient)
+local function progress(k) bar.Visible = k ~= nil; if k then fill.Size = UDim2.fromScale(k, 1) end end
+_G.PlaceProgress = progress
 local noteUntil = 0
 local function say(str, secs) note.Text = str; note.TextColor3 = Color3.new(1, 1, 1); noteUntil = os.clock() + (secs or 2) end
 _G.GadgetNote = say
@@ -73,7 +79,7 @@ local function putAway(reequip)
 	_G.GadgetBusy = nil; _G.GadgetOut = nil
 	if o.hold and o.hold.sound then Sfx.Stop(o.hold.sound) end
 	o.model:Destroy(); o.ghost:Destroy()
-	title.Text = ""; note.Text = ""; bar.Visible = false
+	title.Text = ""; note.Text = ""; progress(nil)
 	if reequip then task.delay(0.12, regun) end
 end
 -- another item is being taken out: put this one away and hand over the gun to bring back later
@@ -226,7 +232,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 				out.done, out.let, out.pivot = os.clock(), {}, out.model.Shield:GetPivot().Position
 				for _, side in ipairs({-1, 1}) do out.let[side] = cam.CFrame:ToObjectSpace(h.frame * Gd.ShieldGrip(side) * CF(0, 0.1, -0.08)) end
 				if out.ghost.Parent then out.ghost.Parent = nil end
-				title.Text = ""; bar.Visible = false
+				title.Text = ""; progress(nil)
 				return
 			end
 			putAway(true) -- back to your gun, as in Siege
@@ -247,9 +253,9 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 			if not out.ghost.Parent then out.ghost.Parent = cam end
 		end
 	elseif out.ghost.Parent then out.ghost.Parent = nil end
-	bar.Visible = h ~= nil; fill.Size = UDim2.fromScale(k, 1)
+	progress(h and k or nil)
 	if os.clock() > noteUntil then
-		note.Text = h and "" or gf and ("HOLD " .. Binds.label("Fire") .. " TO SET UP") or why or ""
+		note.Text = h and "PLACING" or gf and ("HOLD " .. Binds.label("Fire") .. " TO SET UP") or why or ""
 		note.TextColor3 = (gf or h) and Color3.fromRGB(225, 225, 225) or BAD
 	end
 	local mid = frame * CF(c.mid:Lerp(V(0, c.mid.Y, c.mid.Z), u))

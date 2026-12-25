@@ -1,13 +1,12 @@
--- The game's main menu, the first thing you see when you join: the name, four tabs and one Play button over
+-- The game's main menu, the first thing you see when you join: the name, five tabs and one Play button over
 -- Umbra Observatory. Kept bare on purpose (Mark: "as clean as possible").
 --   Play goes to the gamemode picked in the box above it (MODES):
 --     Bomb            starts a bomb match (TestMenu remote "Play" > TestGround > MatchServer)
 --     Testing ground  hands over to the attacker / defender menu (TestMenu), whose MAIN MENU link comes back here
---   Operators, Locker  plain pages for now; Settings opens the settings panel
+--   Operators, Locker, Shop  plain pages for now; Settings opens the settings panel
 -- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The picture is text in MenuPicture, unpacked here.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 local AssetService = game:GetService("AssetService")
@@ -35,7 +34,7 @@ local back = Instance.new("Frame"); back.Size = UDim2.fromScale(1, 1); back.Back
 back.Active = true; back.ClipsDescendants = true; back.Parent = gui
 gui.Parent = plr:WaitForChild("PlayerGui")
 
--- ===== the picture: fills the screen and drifts a little with the mouse =====
+-- ===== the picture: fills the screen and keeps still =====
 local view = Instance.new("Frame"); view.BackgroundTransparency = 1; view.AnchorPoint = Vector2.new(0.5, 0.5)
 view.Position = UDim2.fromScale(0.5, 0.5); view.Parent = back
 local cover = Instance.new("Frame"); cover.Size = UDim2.fromScale(1, 1); cover.BackgroundColor3 = NIGHT; cover.BorderSizePixel = 0
@@ -55,7 +54,7 @@ local function resize()
 	local v = cam.ViewportSize
 	scale.Scale = math.max(math.min(v.Y / 1080, v.X / 1680), 0.01)
 	root.Size = UDim2.fromOffset(v.X / scale.Scale, v.Y / scale.Scale)
-	local w = math.max(v.X, v.Y * 16 / 9) * 1.03
+	local w = math.max(v.X, v.Y * 16 / 9)
 	view.Size = UDim2.fromOffset(w, w * 9 / 16)
 end
 resize(); cam:GetPropertyChangedSignal("ViewportSize"):Connect(resize)
@@ -129,9 +128,9 @@ local page = Instance.new("Frame"); page.BackgroundTransparency = 1; page.Size =
 local head = text(page, "", 110, FB, WHITE, UDim2.new(0, 96, 0.5, -90))
 local line = text(page, "", 32, FR, SOFT, UDim2.new(0, 98, 0.5, 40))
 local figure
-local PAGES = {Operators = {"Recruit", "Plays both attack and defence."}, Locker = {"Locker", "Nothing in here yet."}}
+local PAGES = {Operators = {"Recruit", "Plays both attack and defence."}, Locker = {"Locker", "Nothing in here yet."}, Shop = {"Shop", "Nothing for sale yet."}}
 
-local tabs, buttons = row(root, UDim2.new(0.5, 0, 0, 56), Vector2.new(0.5, 0), 56), {}
+local tabs, buttons = row(root, UDim2.new(0.5, 0, 0, 56), Vector2.new(0.5, 0), 40), {}
 local now
 local function dim(tr) TweenService:Create(cover, TweenInfo.new(0.35), {BackgroundTransparency = tr}):Play() end
 local pictured = false
@@ -152,7 +151,7 @@ local function show(name)
 	end
 	if pictured then dim(p and 0.35 or 1) end
 end
-for i, name in ipairs({"Play", "Operators", "Locker", "Settings"}) do
+for i, name in ipairs({"Play", "Operators", "Locker", "Shop", "Settings"}) do
 	local b = link(tabs, name, i)
 	local l = Instance.new("Frame"); l.Name = "Line"; l.BorderSizePixel = 0; l.BackgroundColor3 = LAMP; l.AnchorPoint = Vector2.new(0, 1)
 	l.Position = UDim2.fromScale(0, 1); l.Size = UDim2.new(1, 0, 0, 4); l.Visible = false; l.Parent = b
@@ -216,13 +215,6 @@ plr:GetAttributeChangedSignal("InMenu"):Connect(function() -- back from a match 
 	if plr:GetAttribute("InMenu") and not plr:GetAttribute("TestSide") and not visited then setOpen(true) end
 end)
 if matchOn() then open = true; setOpen(false) else setOpen(true) end
-
-RunService.RenderStepped:Connect(function(dt)
-	if not open then return end
-	local v, m = cam.ViewportSize, UIS:GetMouseLocation()
-	local k = Vector2.new(math.clamp(m.X / v.X, 0, 1) - 0.5, math.clamp(m.Y / v.Y, 0, 1) - 0.5) * -0.02
-	view.Position = view.Position:Lerp(UDim2.fromScale(0.5 + k.X, 0.5 + k.Y), math.min(dt * 3, 1))
-end)
 
 -- ===== unpack the picture =====
 -- An editable image can be 1024 wide at most, so it goes in two halves that overlap a little (no seam).

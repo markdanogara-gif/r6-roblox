@@ -4,7 +4,7 @@ local RS = game:GetService("ReplicatedStorage")
 local CS = game:GetService("CollectionService")
 local Guns = RS:WaitForChild("Guns")
 local Arms = require(Guns:WaitForChild("Arms"))
-local SCALE = 3.25 -- studs in a metre
+local SCALE = 3 -- studs to one of the model's metres (K in MatchProps)
 local LAMP = Color3.fromRGB(255, 40, 28)
 
 -- Red smoke that leaks out round the drum and hangs low about the cage, with thin wisps off the bottles. Thin enough to see
@@ -23,9 +23,9 @@ local function smoke(model)
 		e.Parent = p
 		return e
 	end
-	vent(Vector3.new(3, 0.5, 3), Vector3.new(0, 0.6, 0), 12, 5, 4.5, 1.3, 0.5) -- low round the base
-	vent(Vector3.new(1.6, 0.2, 1.6), Vector3.new(0, 3.3, 0), 6, 3, 3, 0.9, 0.6) -- off the drum's lid
-	vent(Vector3.new(0.9, 0.1, 0.8), Vector3.new(0, 6.4, 0.05), 5, 2, 2.4, 1.2, 0.66) -- off the bottles
+	vent(Vector3.new(2.8, 0.45, 2.8), Vector3.new(0, 0.55, 0), 12, 5, 4.5, 1.3, 0.5) -- low round the base
+	vent(Vector3.new(1.5, 0.2, 1.5), Vector3.new(0, 3.05, 0), 6, 3, 3, 0.9, 0.6) -- off the drum's lid
+	vent(Vector3.new(0.8, 0.1, 0.75), Vector3.new(0, 5.9, 0.05), 5, 2, 2.4, 1.2, 0.66) -- off the bottles
 end
 
 local template

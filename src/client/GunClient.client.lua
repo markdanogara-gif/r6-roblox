@@ -187,7 +187,8 @@ local function vmRoot()
 	-- melee: swung about where the hand is
 	local swing = Melee.Gun()
 	off = CFrame.new(swing.Position) * CFrame.new(off.Position) * swing.Rotation * off.Rotation
-	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * off
+	local body = (_G.MechBodySway or CFrame.identity):Lerp(CFrame.identity, adsK * 0.8) -- crouching and going prone (FPControls)
+	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * off
 end
 
 local function poseViewmodel(root)

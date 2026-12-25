@@ -318,7 +318,7 @@ local function makeDummy()
 	local V, CF, A, rad = Vector3.new, CFrame.new, CFrame.Angles, math.rad
 	local root = part("HumanoidRootPart", V(2,2,1), CF(0, 3, 0)); root.Transparency = 1; root.CanCollide = false
 	part("Torso", V(1.5,2,1), CF(0, 3.35, 0))
-	part("Head", V(.8,.95,.9), CF(0, 4.8, 0)).Color = Color3.fromRGB(200,170,140)
+	part("Head", V(.8,.95,.9), CF(0, 4.7, 0)).Color = Color3.fromRGB(200,170,140)
 	part("Left Leg", V(.65,2.4,.7), CF(-.36, 1.2, 0)); part("Right Leg", V(.65,2.4,.7), CF(.36, 1.2, 0))
 	part("Left Arm", V(.42,1.8,.42), CF(-.18, 3.85, -1.0) * A(rad(84), 0, rad(-26))); part("Right Arm", V(.42,1.3,.42), CF(.55, 3.8, -.35) * A(rad(75), 0, rad(8)))
 	local h = Instance.new("Humanoid"); h.RequiresNeck = false; h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
@@ -539,32 +539,43 @@ Players.PlayerAdded:Connect(function(p) refill(p); p.CharacterAdded:Connect(func
 for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(function() refill(p) end) end
 
 -- ===== lean + stance (body pose) =====
--- The leaning player's camera doesn't roll; everyone sees their upper body tilt instead.
--- Stance (C crouch, Ctrl prone): lowers the body via HipHeight, slows movement, and on prone
--- pitches the upper body forward. Placeholder pose until we have real animations.
+-- Players don't see this body (OperatorClient draws an operator over it), but it's what bullets hit and what bumps into things.
+-- So its head is put where the player's eyes are and where the operator's head is drawn: at eye height for the stance, and out to
+-- the side when leaning. Stance (C crouch, Ctrl prone) also lowers the whole body via HipHeight.
 local TweenService = game:GetService("TweenService")
+-- eye = middle of the head above the floor (the same numbers as EYE in FPControls), out = how far it is in front of the root
 local STANCE = {
-	Stand  = {drop = 0,   pitch = 0},
-	Crouch = {drop = 1.0, pitch = 0},
-	Prone  = {drop = 1.2, pitch = 70}, -- walk speeds per stance live in FPControls (MOVE)
+	Stand  = {drop = 0,   pitch = 0,  eye = 4.7,  out = 0,   time = 0.2},
+	Crouch = {drop = 1.0, pitch = 22, eye = 2.65, out = 0.6, time = 0.25},
+	Prone  = {drop = 1.2, pitch = 78, eye = 1.25, out = 1.1, time = 0.5}, -- walk speeds per stance live in FPControls (MOVE)
 }
 -- Camera jitter fix: below about 0.5 HipHeight the Humanoid's root part skims the floor and the
 -- controller bounces it every step (measured: 0 bounce at 0.6, constant bounce at 0.3, big at 0.1).
--- So the body never goes below MIN_HIP; the rest of the eye drop is done with the camera offset (FPControls).
+-- So the body never goes below MIN_HIP; the rest of the drop is done with the waist here and the camera offset in FPControls.
 local MIN_HIP = 0.6
 local stanceRemote = remotes:FindFirstChild("Stance")
 if not stanceRemote then stanceRemote = Instance.new("RemoteEvent"); stanceRemote.Name = "Stance"; stanceRemote.Parent = remotes end
 
-local LEAN_TILT = 30 -- degrees the upper body tilts when leaning (what other players see)
+-- Everyone is the same size, whatever avatar they have (as in Siege): 5.3 studs tall with the head's middle at about 4.7.
+local BODY = {BodyHeightScale = 1.05, BodyWidthScale = 1, BodyDepthScale = 1, HeadScale = 1, BodyTypeScale = 0, BodyProportionScale = 0}
+local function sameSize(char)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 then return end
+	for name, v in pairs(BODY) do
+		local n = hum:WaitForChild(name, 2)
+		if n and n.Value ~= v then n.Value = v end
+	end
+end
+
+local LEAN_TILT = 30 -- degrees the upper body tilts when leaning
 local function applyPose(char)
 	local dir = char:GetAttribute("Lean") or 0
 	local st = STANCE[char:GetAttribute("Stance") or "Stand"]
-	local ut = char:FindFirstChild("UpperTorso")
+	local root, hum = char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then return end
+	local low, ut, head = char:FindFirstChild("LowerTorso"), char:FindFirstChild("UpperTorso"), char:FindFirstChild("Head")
 	local joint = ut and ut:FindFirstChild("Waist")             -- R15
-	if not joint then
-		local hrp = char:FindFirstChild("HumanoidRootPart")
-		joint = hrp and hrp:FindFirstChild("RootJoint")          -- R6
-	end
+	if not joint then joint = root:FindFirstChild("RootJoint") end -- R6
 	if not joint then return end
 	-- newer avatars use AnimationConstraint joints (C0 read-only): tilt via the joint's Attachment0 instead
 	local target, prop = joint, "C0"
@@ -577,8 +588,20 @@ local function applyPose(char)
 		tilt = CFrame.Angles(math.rad(st.pitch), -dir * math.rad(LEAN_TILT), 0)
 	else
 		tilt = CFrame.Angles(-math.rad(st.pitch), 0, -dir * math.rad(LEAN_TILT))
+		-- then slide the upper body so the head lands where it should be. The joints' own attachments say where things are
+		local function at(part, name) local a = part and part:FindFirstChild(name); return a and a.Position end
+		local r0, r1, w1, n0, n1 = at(root, "RootRigAttachment"), at(low, "RootRigAttachment"), at(ut, "WaistRigAttachment"), at(ut, "NeckRigAttachment"), at(head, "NeckRigAttachment")
+		if r0 and r1 and w1 and n0 and n1 and (dir ~= 0 or st.pitch ~= 0) then
+			local waist = r0 - r1 + base.Position      -- from the root's middle
+			local up = n0 - w1 - n1                    -- the head's middle, from the waist
+			local floor = -(math.max(MIN_HIP, (hum:GetAttribute("BaseHipHeight") or hum.HipHeight) - st.drop) + root.Size.Y / 2)
+			local plr = Players:GetPlayerFromCharacter(char)
+			local side = plr and plr:GetAttribute("LeanDist") or 1.2 -- as far as the view slides (FPControls)
+			local want = Vector3.new(dir * side, floor + st.eye - math.abs(dir) * 0.1, -st.out)
+			tilt = CFrame.new(want - waist - tilt * up) * tilt
+		end
 	end
-	TweenService:Create(target, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {[prop] = base * tilt}):Play()
+	TweenService:Create(target, TweenInfo.new(dir ~= 0 and 0.16 or st.time, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {[prop] = base * tilt}):Play()
 end
 
 remotes.Lean.OnServerEvent:Connect(function(plr, dir)
@@ -598,11 +621,21 @@ stanceRemote.OnServerEvent:Connect(function(plr, name)
 	hum.HipHeight = math.max(MIN_HIP, baseHip - st.drop)
 	char:SetAttribute("Stance", name); plr:SetAttribute("Stance", name)
 	if name == "Prone" then char:SetAttribute("Lean", 0) end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if root then root.CanQuery = name ~= "Prone" end -- the invisible middle block stays upright: no hits on it above someone lying down
 	applyPose(char)
 end)
-local function stanceReset(p) p:SetAttribute("Stance", "Stand") end
-Players.PlayerAdded:Connect(function(p) stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end)
-for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Connect(function() stanceReset(p) end) end
+local function stanceReset(p, char)
+	p:SetAttribute("Stance", "Stand")
+	if char then sameSize(char) end
+end
+local function onStancePlayer(p)
+	stanceReset(p, p.Character)
+	p.CharacterAdded:Connect(function(char) stanceReset(p, char) end)
+	p.CharacterAppearanceLoaded:Connect(sameSize) -- the avatar can bring its own sizes along late
+end
+Players.PlayerAdded:Connect(onStancePlayer)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(onStancePlayer, p) end
 
 -- ===== grenades + flashbangs =====
 -- Frag (Grenade bind, X): hold to pull the pin and cook, release to throw; goes off 3.5 s after the pin
@@ -858,7 +891,6 @@ local pendingSave = {}
 settingsRemote.OnServerEvent:Connect(function(p, t)
 	if type(t) ~= "table" then return end
 	for k, v in pairs(t) do applySetting(p, k, v) end
-	if type(t.SoftHit) == "number" and D.SOFT_HIT_OPTIONS[t.SoftHit] then D.SoftHit = t.SoftHit end; t.SoftHit = nil -- test-map sound picker
 	if okStore and not pendingSave[p] then -- save at most every 6 s
 		pendingSave[p] = true
 		task.delay(6, function()

@@ -61,7 +61,9 @@ local function surfaceAhead()
 	return hit
 end
 local function blocked() return _G.MechMenuOpen or _G.Rappelling or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") end
+local function progress(k) if _G.PlaceProgress then _G.PlaceProgress(k) end end -- the bar under the crosshair (GadgetClient)
 local function cancelHold()
+	progress(nil)
 	if holdT then holdT = nil; stopHoldSounds() end
 end
 local function away()
@@ -99,6 +101,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if not hit or blocked() or not Binds.down("Fire") then cancelHold() -- looked away from the wall, opened a menu, climbed: cancel
 		else
 			k = math.clamp(held / PLACE_TIME, 0, 1)
+			progress(k)
 			if stage < 1 and k >= UNFOLD_A then stage = 1; cue("BreachUnfold") end
 			if stage < 2 and k >= UNFOLD_B then stage = 2; cue("BreachPress") end
 		end
@@ -131,6 +134,7 @@ RunService.RenderStepped:Connect(function(dt)
 		else Arms.Pose(rig, side, "Open", gcf * CFrame.new(0, 0.04, 0.28), Arms.Shoulder(cam.CFrame, side)) end
 	end
 	if holdT and k >= 1 then
+		progress(nil)
 		holdT = nil; holdSounds = {} -- placed: let this hold's sounds finish
 		remotes.Plant:FireServer(cam.CFrame.Position, cam.CFrame.LookVector)
 		cue("BreachStick")

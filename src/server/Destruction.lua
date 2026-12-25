@@ -49,10 +49,7 @@ D.SOFT = {BulletsPerHole = 12, WearRadius = 0.55, BulletHole = 0.42}
 -- WallPunch / WallBullet are cut from Mark's recordings (several variants each, picked at random).
 local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
 local Art = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("HoleArt")) -- where bullet holes sit
--- Soft-wall BULLET impact sound, picked in the test map's Settings -> Sound (preview buttons there).
--- 0 = Mark's recording (WallBullet), 1-5 = the earlier candidates. Same order as SOFT_HIT in Settings.client.lua.
-D.SOFT_HIT_OPTIONS = {[0] = "WallBullet", "SoftHit1", "SoftHit2", "SoftHit3", "SoftHit4", "SoftHit5"}
-D.SoftHit = 0
+local BULLET_HIT = "SoftHit5" -- the splinter: the one sound of a bullet going into something (Mark picked it)
 -- an invisible anchor at pos for the dust particles; plays the sound cue there if one is given
 local function sfx(pos, cue, vol)
 	local a = Instance.new("Part")
@@ -1242,7 +1239,7 @@ local function softBullet(data, pos, push, seed)
 	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
 	local tW = data.cf:VectorToWorldSpace(data.tA)
 	local dirT = ((push or Vector3.zero):Dot(tW) >= 0) and 1 or -1 -- direction the bullet travels along tA
-	local fx = sfx(pos, D.SOFT_HIT_OPTIONS[D.SoftHit] or D.SOFT_HIT_OPTIONS[0])
+	local fx = sfx(pos, BULLET_HIT)
 	local color = data.floor and data.baseColor or W.Plaster
 	dust(fx, color, 5, 0.3, 4)
 	local exitPos = data.cf:PointToWorldSpace(data.uA * u + data.vA * v + data.tA * (dirT * data.thick / 2))
@@ -1870,7 +1867,7 @@ function D.HitBarricade(part, pos, kind, push)
 		for i = 1, math.min(B.MeleeSlats, #list) do D.HurtPlank(list[i], math.huge, push) end
 		return
 	end
-	local fx = sfx(pos, "BarricadeBullet")
+	local fx = sfx(pos, BULLET_HIT)
 	dust(fx, Color3.fromRGB(150,160,120), 4, 0.25, 4)
 	splinters(CFrame.new(pos), part.Color, 1, -push)
 	for _, pl in ipairs(planksOf(m)) do

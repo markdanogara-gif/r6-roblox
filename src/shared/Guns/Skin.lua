@@ -90,6 +90,7 @@ local function pieces(name) -- name1, name2... in order
 		table.insert(list, require(m))
 	end
 end
+local kept = {} -- the pictures behind the polish: nothing else in the scripts holds them, and once they're cleaned up what wears them turns white
 local function image(w, h, pixels)
 	local img = AssetService:CreateEditableImage({Size = Vector2.new(w, h)})
 	if not img then error("no image memory left") end
@@ -111,15 +112,20 @@ local done, shiny, wanted, queue, waiting = {}, {}, {}, {}, {} -- queue: names, 
 -- real metal and gloss; these pictures have to stay editable, which costs memory, so only what you hold gets them
 local function polish(name, parts, img)
 	local ok, err = pcall(function()
-		local maps = {ColorMap = Content.fromObject(img)}
+		local maps, pictures = {ColorMap = Content.fromObject(img)}, {img}
+		local function map(w, h, pixels)
+			local picture = image(w, h, pixels)
+			table.insert(pictures, picture)
+			return Content.fromObject(picture)
+		end
 		if CLOTH[name] then
 			local even = buffer.create(8 * 8 * 4)
 			for i = 0, 252, 4 do buffer.writeu32(even, i, math.round(CLOTH[name] * 255) * 0x010101 + 0xFF000000) end
-			maps.RoughnessMap = Content.fromObject(image(8, 8, even))
+			maps.RoughnessMap = map(8, 8, even)
 		else
 			local sw, sh, surface = picture(name .. "_Surface_")
-			maps.RoughnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 0)))
-			maps.MetalnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 1)))
+			maps.RoughnessMap = map(sw, sh, channel(surface, sw, sh, 0))
+			maps.MetalnessMap = map(sw, sh, channel(surface, sw, sh, 1))
 		end
 		local look = AssetService:CreateSurfaceAppearanceAsync(maps)
 		local set = {}
@@ -128,6 +134,7 @@ local function polish(name, parts, img)
 			set[key] = {part = p, c = e.c, w = e.w}
 		end
 		shiny[name] = set
+		kept[name] = pictures
 	end)
 	if not ok then warn("Skin: " .. name .. " without polish: " .. tostring(err)) end
 end

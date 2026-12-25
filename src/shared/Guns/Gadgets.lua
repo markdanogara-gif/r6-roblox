@@ -15,14 +15,18 @@ local rad, sin, cos, pi = math.rad, math.sin, math.cos, math.pi
 -- ===== numbers (distances in studs, times in seconds) =====
 -- way = how it leaves your hands. count = how many a player gets where they are counted; the testing ground gives
 -- endless ones but only keeps `keep` of each on the map, the oldest going first.
+-- Time = setting it up. Published for Siege: hard breach charge 2 s to place and 4 s from then until it goes off (Rainbow Six
+-- wiki, golemsix; Ubisoft's first version on the test server was 3 and 6), claymore lasers on 1.5 s after it's down (same wiki).
+-- Fuse + Burn = those 4 s: a beep, then it burns for as long as Mark's recording of that lasts (3.4 s).
+-- No figure is published for placing the claymore, shield, wire or camera; the shield's 1.4 s was timed from footage.
 Gd.INFO = {
 	Smoke      = {way = "Throw", count = 2, keep = 3, Fuse = 1, Time = 12, Radius = 3.4 * M},
 	EMP        = {way = "Throw", count = 2, keep = 9, Radius = 2 * M, Time = 9},
 	Impact     = {way = "Throw", count = 2, keep = 9, Full = 1 * M, Max = 3 * M, Damage = 60, Hole = 2.9},
 	C4         = {way = "Throw", count = 1, keep = 1, Full = 2.5 * M, Max = 5 * M, Damage = 200, Hole = 4.2, electronic = true, pickup = true},
 	Alarm      = {way = "Throw", count = 2, keep = 2, Radius = 3 * M, Beep = 0.32, electronic = true, pickup = true},
-	HardBreach = {way = "Place", count = 2, keep = 2, Time = 3, Fuse = 4, Burn = 1.6, Hole = 2.05 --[[ half the square's width ]], Damage = 60, Full = 2, Max = 6},
-	Claymore   = {way = "Place", count = 2, keep = 2, Time = 1.2, Laser = 2 * M, Arm = 1.2, Delay = 0.25, Full = 2 * M, Max = 6 * M, Damage = 142, electronic = true, pickup = true},
+	HardBreach = {way = "Place", count = 2, keep = 2, Time = 2, Fuse = 0.6, Burn = 3.4, Hole = 2.05 --[[ half the square's width ]], Damage = 60, Full = 2, Max = 6},
+	Claymore   = {way = "Place", count = 2, keep = 2, Time = 1.2, Laser = 2 * M, Arm = 1.5, Delay = 0.25, Full = 2 * M, Max = 6 * M, Damage = 142, electronic = true, pickup = true},
 	Shield     = {way = "Place", count = 1, keep = 1, Time = 1.4, pickup = true},
 	Wire       = {way = "Place", count = 2, keep = 2, Time = 2, Radius = 1.25 * M, Slow = 0.5, DroneSlow = 0.8, Hits = 2},
 	BPCam      = {way = "Place", count = 1, keep = 1, Time = 1.4, electronic = true, pickup = true},

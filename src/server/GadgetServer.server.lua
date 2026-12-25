@@ -445,17 +445,18 @@ function START.HardBreach(it, frame)
 			if items[it.model] ~= it then return end
 			it.blink = not it.blink; light(it.model, it.blink and Color3.fromRGB(60, 14, 10) or nil)
 		end
-		Sfx.Play("HardBreachBurn", frame.Position)
+		local burn = Sfx.Play("HardBreachBurn", frame.Position)
 		local trims = {}
 		for _, e in ipairs(it.list) do if e[1].Name == "Trim" and e[2].Position.Magnitude < 1.3 then table.insert(trims, e[1]) end end
 		local glow = Instance.new("PointLight"); glow.Color = Color3.fromRGB(255, 150, 60); glow.Range = 14; glow.Brightness = 3; glow.Parent = it.model.PrimaryPart
 		t0 = os.clock()
 		for i, p in ipairs(trims) do -- it burns round the hole
 			while os.clock() - t0 < I.Burn * i / #trims do task.wait() end
-			if items[it.model] ~= it then return end
+			if items[it.model] ~= it then Sfx.Stop(burn); return end
 			p.Material = Enum.Material.Neon; p.Color = Color3.fromRGB(255, 170, 80)
 			if i % 2 == 0 then sparks(p.Position + frame.ZVector * 0.15, 12, Color3.fromRGB(255, 180, 90), 16, 0.14, 0.5) end
 		end
+		Sfx.Stop(burn) -- the recording is longer than the burn
 		if items[it.model] ~= it then return end
 		local owner = it.owner
 		remove(it)

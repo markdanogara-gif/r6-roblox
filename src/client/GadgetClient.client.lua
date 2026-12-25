@@ -356,11 +356,17 @@ task.spawn(function() -- the motor hum while one drives
 		for _, m in ipairs(gadgets:GetChildren()) do
 			if m.Name == "Drone" and m.PrimaryPart then
 				local s = hums[m]
-				if not s and Sfx.idsOf("DroneMotor")[1] then
-					s = Instance.new("Sound"); s.Name = "Motor"; s.SoundId = Sfx.url(Sfx.idsOf("DroneMotor")[1]); s.Looped = true; s.Volume = 0
-					s.PlaybackSpeed = Sfx.CUES.DroneMotor.pitch or 1; s.RollOffMinDistance = 3; s.RollOffMaxDistance = 40; s.Parent = m.PrimaryPart; s:Play(); hums[m] = s
+				local id = Sfx.idsOf("DroneMotor")[1]
+				local on = m:GetAttribute("Rolling") == true
+				if not s and on and id then
+					s = Instance.new("Sound"); s.Name = "Motor"; s:SetAttribute("SfxOwn", true); s.SoundId = Sfx.url(id); s.Looped = true; s.Volume = 0
+					s.RollOffMode = Enum.RollOffMode.InverseTapered; s.RollOffMinDistance = 5; s.RollOffMaxDistance = 60; s.Parent = m.PrimaryPart; hums[m] = s
 				end
-				if s then s.Volume += ((m:GetAttribute("Rolling") and Sfx.CUES.DroneMotor.vol or 0) - s.Volume) * 0.4 end
+				if s then -- stopped, not just turned down, while it stands still
+					s.Volume += ((on and Sfx.CUES.DroneMotor.vol or 0) - s.Volume) * 0.4
+					s.PlaybackSpeed = 0.75 + 0.25 * math.clamp(math.abs(rolling[m] and rolling[m].speed or 0) / 14, 0, 1)
+					if on and not s.IsPlaying then s:Play() elseif not on and s.IsPlaying and s.Volume < 0.01 then s:Stop() end
+				end
 			end
 		end
 		for m in pairs(hums) do if not m.Parent then hums[m] = nil end end

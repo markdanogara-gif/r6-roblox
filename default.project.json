@@ -30,6 +30,7 @@
         "$className": "Folder",
         "$ignoreUnknownInstances": true,
         "Config": { "$path": "src/shared/Guns/Config.lua" },
+        "GunSound": { "$path": "src/shared/Guns/GunSound.lua" },
         "MenuTile1": { "$path": "src/shared/Guns/MenuTile1.lua" },
         "MenuTile2": { "$path": "src/shared/Guns/MenuTile2.lua" },
         "MenuTile3": { "$path": "src/shared/Guns/MenuTile3.lua" },

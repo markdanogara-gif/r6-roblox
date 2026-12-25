@@ -20,9 +20,12 @@
 --   Returns the Sound on the client (so a cancelled action can :Stop() it). On the server it returns a
 --   handle: Sfx.Stop(handle) stops that sound on every client (a cancelled server-side hold).
 --
--- UPLOADS: ids = {} until Mark imports audio/cues (Studio Asset Manager > Import, all at once); then put
--- each file's id in its cue's ids, in the file order listed. While ids is empty the cue uses fallback
--- (the clips already uploaded that hold the same sound), or stays silent if there is none.
+-- UPLOADS: every file has a name (files = Mark's recordings, audio/cues; synth = made by tools/make_weapon_audio.py,
+-- audio/weapons). A file is in the game once its name has an id, from either of these:
+--   * S.FILE_IDS below: ["drone-throw"] = 123, or
+--   * a Sound named like the file (with or without .ogg) put in ReplicatedStorage.SoundImports, SoundService or workspace:
+--     that is what Studio makes when an imported sound is inserted, so nothing has to be typed in.
+-- A cue plays its files, else S.IDS (older uploads), else synth, else fallback (borrowed), else nothing.
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -30,7 +33,7 @@ local RS = game:GetService("ReplicatedStorage")
 local S = {}
 
 -- roll = {min, max} distance in studs (full volume inside min). pv = random pitch variation (+/-).
-local NEAR, MID, FAR = {5, 60}, {8, 90}, {20, 400}
+local NEAR, MID, FAR = {6, 70}, {12, 130}, {45, 600}
 S.CUES = {
 	-- ===== frag grenade (Grenade.wav) =====
 	FragEquip  = {files = {"frag-equip"}, vol = 1.0, roll = NEAR, client = true},   -- taken out, pin pulled (key pressed)
@@ -75,9 +78,9 @@ S.CUES = {
 	BarricadeRemove = {files = {"barricade-remove"}, vol = 1.0, roll = MID,  -- Barricade Removal.wav, 2.57 s -> 1.50 s
 		segments = {{0.28, 0.40}, {0.50, 1.88}}},
 	-- ===== bomb mode: placeholders until there are recordings for the defuser =====
-	DefuserWork = {fallback = {9118047781}, vol = 0.7, pitch = 0.9, roll = MID},          -- hands working while planting / disabling
-	DefuserSet  = {fallback = {9116673771}, vol = 1.0, pitch = 1.1, roll = MID},          -- planted
-	DefuserBeep = {fallback = {94132381437254}, vol = 0.8, pitch = 1.8, roll = {12, 120}}, -- ticking once planted
+	DefuserWork = {synth = {"defuser-work"}, fallback = {9118047781}, vol = 0.7, pitch = 0.9, roll = MID},          -- hands working while planting / disabling
+	DefuserSet  = {synth = {"defuser-set"}, fallback = {9116673771}, vol = 1.0, pitch = 1.1, roll = MID},          -- planted
+	DefuserBeep = {synth = {"defuser-beep"}, fallback = {94132381437254}, vol = 0.8, roll = {12, 120}}, -- ticking once planted
 	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...);
 	-- until then, and for the rest, fallback borrows from sounds that are already here (his are never sped up) =====
 	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {100746223856628}},
@@ -85,12 +88,12 @@ S.CUES = {
 	SmokeImpact = {vol = 1.0, roll = MID, fallback = {116680105100332}},
 	SmokeBounce = {vol = 1.0, roll = MID, pv = 0.05, fallback = {114635677930807, 92157395557550}},
 	SmokeRoll   = {vol = 0.45, roll = MID, pv = 0.05, fallback = {92157395557550}},
-	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.0, roll = FAR, fallback = {"rbxasset://sounds/HalloweenGhost.wav"}},
+	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.0, roll = MID}, -- (borrowed Roblox's HalloweenGhost, a ghostly synth note, until Dec 25; silent until his recording is in)
 	HardBreachEquip  = {files = {"hardbreach-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}},
 	HardBreachPlace  = {files = {"hardbreach-place"}, vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
 	HardBreachSet    = {vol = 1.0, roll = MID, fallback = {84721635015280}},
 	HardBreachArm    = {files = {"hardbreach-arm"}, vol = 1.0, roll = MID, fallback = {94132381437254}},
-	HardBreachBurn   = {files = {"hardbreach-burn"}, vol = 1.0, roll = FAR},
+	HardBreachBurn   = {files = {"hardbreach-burn"}, synth = {"thermite-burn"}, vol = 1.0, roll = FAR},
 	HardBreachBlast  = {files = {"hardbreach-blast"}, vol = 1.4, roll = FAR, loud = true, pitch = 0.85, fallback = {128580210727523}},
 	ClaymoreEquip  = {files = {"claymore-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}},
 	ClaymorePlace  = {files = {"claymore-place"}, vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
@@ -101,9 +104,9 @@ S.CUES = {
 	-- (no borrowed sounds here: Mark doesn't want grenade sounds on the drone, so it's quiet until its own are in)
 	DroneReady = {files = {"drone-ready"}, vol = 1.0, roll = NEAR, client = true},
 	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true},
-	DroneLand  = {vol = 0.8, roll = MID, pv = 0.06},
-	DroneHop   = {vol = 0.6, roll = MID, client = true},
-	DroneMotor = {vol = 0.35, roll = NEAR}, -- looped by GadgetClient while a drone rolls
+	DroneLand  = {synth = {"drone-land"}, vol = 0.8, roll = MID, pv = 0.06},
+	DroneHop   = {synth = {"drone-hop"}, vol = 0.6, roll = MID, client = true},
+	DroneMotor = {synth = {"drone-motor"}, vol = 0.35, roll = NEAR}, -- looped by GadgetClient while a drone rolls
 	EMPEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, EMPThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
 	EMPImpact = {vol = 0.8, roll = MID, fallback = {81580232018657}},
 	EMPBurst = {vol = 1.0, roll = FAR, fallback = {101724816726500}},
@@ -131,6 +134,8 @@ S.CUES = {
 	CamSwitch = {vol = 0.5, fallback = {94132381437254}}, ScanDone = {vol = 0.7, fallback = {94132381437254}},
 	RappelHook = {vol = 1.0, roll = MID, client = true, fallback = {84721635015280}}, RappelClimb = {vol = 0.8, roll = MID, client = true, fallback = {117040995559862}},
 	RappelSwing = {vol = 0.9, roll = MID, client = true, pitch = 0.8, fallback = {117040995559862}}, RappelTurn = {vol = 0.7, roll = NEAR, client = true, pitch = 0.9, fallback = {117040995559862}},
+	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05}, -- (for MeleeClient / MechanicsServer to play)
+	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05},
 	RappelStep = {vol = 0.5, roll = NEAR, client = true, pv = 0.1, pitch = 0.8, fallback = {81604939900257}},
 }
 
@@ -151,14 +156,54 @@ S.IDS = {
 	-- flash-bounce-2 and the claymore / smoke / hard breach / drone files: not found in Mark's uploads yet
 }
 
+-- file name -> uploaded id, for everything imported from now on
+S.FILE_IDS = {
+}
+
+-- Measured from the files (tools/measure_audio.py). START = quiet run-up to skip so a sound lands on its event; GAIN = how
+-- much to raise the handling sounds, which were recorded with the bangs and so sit 15 to 25 dB under them.
+S.START = {
+	[81580232018657] = 0.027, [125152248226078] = 0.04, [116680105100332] = 0.03, [114635677930807] = 0.03, [72861469229007] = 0.028,
+	[94132381437254] = 0.055, [81604939900257] = 0.03, [128580210727523] = 0.022,
+	[72015519820107] = 0.065, [112764747709601] = 0.028,
+	[119892884465101] = 0.025, [129983745203417] = 0.025, [127323666889982] = 0.025, [76519719897843] = 0.025, [131286461665915] = 0.025,
+	[135232841942131] = 0.025, [133029742630054] = 0.023,
+}
+S.GAIN = {
+	[104905198314698] = 2.4, [81580232018657] = 2.4, [101739777625190] = 4.5, [120445031638248] = 3.6, [92556603893040] = 3.6, [120314069757192] = 4,
+	[100746223856628] = 3.2, [92790130135371] = 3, [116680105100332] = 2.4, [114635677930807] = 2.4, [92157395557550] = 4.5,
+	[100640732604676] = 3.6, [78221844873695] = 2, [81604939900257] = 2.4, [84721635015280] = 3.6, [94132381437254] = 5, [112764747709601] = 2,
+}
+S.FILE_START = {["frag-explode"] = 0.04, ["hardbreach-blast"] = 0.085, ["hardbreach-place"] = 0.1, ["drone-ready"] = 0.11, ["drone-throw"] = 0.1, ["claymore-place"] = 0.05,
+	["claymore-arm"] = 0.04, ["hardbreach-arm"] = 0.07}
+S.FILE_GAIN = {["smoke-equip"] = 3, ["smoke-throw"] = 2.5, ["hardbreach-equip"] = 4, ["hardbreach-place"] = 1.6, ["hardbreach-arm"] = 1.8, ["claymore-equip"] = 2.4,
+	["claymore-settle"] = 2.4, ["claymore-arm"] = 2, ["drone-ready"] = 2, ["flash-bounce-2"] = 4}
+-- borrowed one-offs that other scripts still make themselves (the reinforcement); loaded up front so the first one isn't late
+S.PRELOAD = {9116785204, 9116673944, 9113451892, 9118047781, 9114854551, 9116673771}
+
+-- ===== file name -> id =====
+local imported = {} -- name -> SoundId of a Sound somebody inserted under the file's name
+local function plain(n) return (n:lower():gsub("%.%w+$", "")) end
+local function learn(d) if d:IsA("Sound") and d.SoundId ~= "" and not d:GetAttribute("SfxOwn") then imported[plain(d.Name)] = d.SoundId end end
+local function watch(place) for _, d in ipairs(place:GetChildren()) do learn(d) end; place.ChildAdded:Connect(learn) end
+watch(game:GetService("SoundService")); watch(workspace)
+local function drawer(f) if f.Name == "SoundImports" then watch(f) end end
+for _, f in ipairs(RS:GetChildren()) do drawer(f) end
+RS.ChildAdded:Connect(drawer)
+function S.fileId(file) local id = S.FILE_IDS[file]; return id and id ~= 0 and id or imported[file] end
+
+-- the ids a cue can play, and whether they're its own (true) or borrowed; the third result has the file behind each id
 local function idsOf(name)
 	local c = S.CUES[name]
-	if not c then return {} end
-	local up = S.IDS[name]
-	local list = {}
-	if up then for _, id in ipairs(up) do if id and id ~= 0 then table.insert(list, id) end end end
-	if #list == 0 and c.fallback then for _, id in ipairs(c.fallback) do table.insert(list, id) end end
-	return list
+	if not c then return {}, false, {} end
+	local list, names = {}, {}
+	local function add(files) for _, f in ipairs(files or {}) do local id = S.fileId(f); if id then table.insert(list, id); names[id] = f end end end
+	add(c.files)
+	if #list == 0 then for _, id in ipairs(S.IDS[name] or {}) do if id and id ~= 0 then table.insert(list, id) end end end
+	if #list == 0 then add(c.synth) end
+	if #list > 0 then return list, true, names end
+	for _, id in ipairs(c.fallback or {}) do table.insert(list, id) end
+	return list, false, names
 end
 S.idsOf = idsOf
 local function url(id) return type(id) == "string" and id or "rbxassetid://" .. id end -- a string is a sound that ships with Roblox
@@ -172,8 +217,15 @@ if isServer then
 	-- ===== server: broadcast cues; pass client cues on to the other players =====
 	local remote = RS:FindFirstChild(REMOTE)
 	if not remote then remote = Instance.new("RemoteEvent"); remote.Name = REMOTE; remote.Parent = RS end
+	-- An Instance that hasn't reached a client yet (just made, or streamed out) arrives there as nil, which used to play the sound
+	-- flat in everyone's ears. So its position goes along with it.
+	local function spot(w) return typeof(w) == "Instance" and (w:IsA("Attachment") and w.WorldPosition or w:IsA("BasePart") and w.Position) or nil end
 	local budget = {} -- plr -> {t, n}: at most 20 relayed cues per second each
-	remote.OnServerEvent:Connect(function(plr, name, where, vol)
+	remote.OnServerEvent:Connect(function(plr, name, where, vol, key)
+		if name == STOP and type(where) == "number" then -- they let go: stop it for the others too
+			for _, p in ipairs(Players:GetPlayers()) do if p ~= plr then remote:FireClient(p, STOP, plr.UserId .. ":" .. where) end end
+			return
+		end
 		local c = type(name) == "string" and S.CUES[name]
 		if not c or not c.client then return end
 		local char = plr.Character
@@ -193,7 +245,7 @@ if isServer then
 		if b.n > 20 then return end
 		vol = type(vol) == "number" and math.clamp(vol, 0, 2) or 1
 		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= plr then remote:FireClient(p, name, where or root, vol) end
+			if p ~= plr then remote:FireClient(p, name, where or root, vol, type(key) == "number" and plr.UserId .. ":" .. key or nil, spot(where or root)) end
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(p) budget[p] = nil end)
@@ -202,7 +254,7 @@ if isServer then
 	function S.Play(name, where, vol)
 		if not S.CUES[name] then warn("Sfx: no cue " .. tostring(name)); return nil end
 		nextKey += 1
-		remote:FireAllClients(name, where, vol or 1, nextKey)
+		remote:FireAllClients(name, where, vol or 1, nextKey, spot(where))
 		return nextKey
 	end
 	function S.Stop(handle)
@@ -214,14 +266,36 @@ end
 -- ===== client: preload every cue once, then play clones of the ready templates =====
 local SoundService = game:GetService("SoundService")
 local remote = RS:WaitForChild(REMOTE)
+local me = Players.LocalPlayer
+
+-- Everything the game plays runs through one group, World (SfxClient turns it down behind the menus). The flashbang's Hearing
+-- group (GrenadeClient) sits inside it, and guns (Guns/GunSound) inside that, so deafening reaches them all.
+local world = Instance.new("SoundGroup"); world.Name = "World"; world.Volume = 1; world.Parent = SoundService
+S.World = world
+local hearing
+local inside = {} -- groups that belong in Hearing once it exists
+local function adoptGroup(d)
+	if not d:IsA("SoundGroup") or d.Name ~= "Hearing" then return end
+	hearing = d
+	task.defer(function() d.Parent = world; for _, g in ipairs(inside) do g.Parent = d end end)
+end
+for _, d in ipairs(SoundService:GetChildren()) do adoptGroup(d) end
+SoundService.ChildAdded:Connect(adoptGroup)
+function S.Group(name)
+	local g = Instance.new("SoundGroup"); g.Name = name; g.Volume = 1; g.Parent = hearing or world
+	table.insert(inside, g)
+	return g
+end
+
 local templates = Instance.new("Folder"); templates.Name = "SfxTemplates"; templates.Parent = SoundService
 local byId = {}
 local function template(id, loud)
 	local key = url(id)
 	local t = byId[key]
 	if not t then
-		t = Instance.new("Sound"); t.SoundId = key; t.Name = tostring(id)
-		if loud then t:SetAttribute("NoMuffle", true) end -- flashbang deafening doesn't muffle the bangs themselves
+		t = Instance.new("Sound"); t:SetAttribute("SfxOwn", true); t.SoundId = key; t.Name = tostring(id)
+		t.RollOffMode = Enum.RollOffMode.InverseTapered -- fades out to nothing at its range instead of being cut off there
+		if loud then t:SetAttribute("NoMuffle", true); t.SoundGroup = world end -- flashbang deafening doesn't muffle the bangs themselves
 		t.Parent = templates
 		byId[key] = t
 	end
@@ -231,11 +305,24 @@ local all = {}
 for name, c in pairs(S.CUES) do
 	for _, id in ipairs(idsOf(name)) do table.insert(all, template(id, c.loud)) end
 end
+for _, id in ipairs(S.PRELOAD) do table.insert(all, template(id)) end
 task.spawn(function() pcall(function() game:GetService("ContentProvider"):PreloadAsync(all) end) end)
 
 local last = {} -- name -> index of the variant played last (so a variant isn't repeated twice in a row)
-local byKey = {} -- server handle -> Sound still playing (for Sfx.Stop)
-local function play(name, where, vol, key)
+local byKey = {} -- handle -> Sound still playing (for Sfx.Stop)
+local live = {} -- name -> what's playing of it now, oldest first
+local MOST = 6 -- of one cue at a time; one more stops the oldest
+-- A 3D sound sits on its own point in the world, which follows what it was played on. If that is destroyed (a grenade going
+-- off, a body cleared away, a charge breaking) the sound stays where it was and finishes instead of being cut off.
+local following = {} -- point -> the part or attachment it follows
+RunService.Heartbeat:Connect(function()
+	for h, w in pairs(following) do
+		if not h.Parent or not w:IsDescendantOf(workspace) then following[h] = nil
+		else h.WorldPosition = w:IsA("Attachment") and w.WorldPosition or w.Position end
+	end
+end)
+local function play(name, where, vol, key, spot)
+	if where == nil then where = spot end
 	if name == STOP then
 		local s = byKey[where]
 		if s then byKey[where] = nil; s:Stop() end
@@ -243,31 +330,48 @@ local function play(name, where, vol, key)
 	end
 	local c = S.CUES[name]
 	if not c then return nil end
-	local ids = idsOf(name)
+	local ids, own, names = idsOf(name)
 	if #ids == 0 then return nil end
+	local mine = typeof(where) == "Instance" and me.Character ~= nil and where:IsDescendantOf(me.Character)
+	local at = typeof(where) == "Vector3" and where or typeof(where) == "Instance" and not mine and where.Parent and (where:IsA("Attachment") and where.WorldPosition or where:IsA("BasePart") and where.Position) or nil
+	if not at and not mine then at = spot end
+	if typeof(where) == "Instance" and not mine and not at then return nil end -- it was gone before we heard about it
+	local now, list = os.clock(), live[name] or {}
+	live[name] = list
+	local newest = list[#list]
+	if newest and now - newest.t < 0.03 and (newest.at == at or newest.at and at and (newest.at - at).Magnitude < 3) then
+		if key then byKey[key] = newest.s end
+		return newest.s -- the same thing twice in one moment is only louder
+	end
 	local i = math.random(#ids)
 	if #ids > 1 and i == last[name] then i = i % #ids + 1 end
 	last[name] = i
-	local s = template(ids[i], c.loud):Clone()
-	s.Volume = (c.vol or 1) * (vol or 1)
-	s.PlaybackSpeed = (not S.IDS[name] and c.pitch or 1) * -- pitch is for the borrowed sounds: a cue's own recording plays as recorded
-		 (1 + (math.random() * 2 - 1) * (c.pv or 0))
+	local id = ids[i]
+	local s = template(id, c.loud):Clone()
+	local file = names[id]
+	s.Volume = (c.vol or 1) * (vol or 1) * (file and S.FILE_GAIN[file] or S.GAIN[id] or 1)
+	-- pitch is for the borrowed sounds. A recording of the cue's own never plays faster than it was recorded, only a hair slower
+	local pv = c.pv or 0
+	s.PlaybackSpeed = own and 1 - math.random() * pv or (c.pitch or 1) * (1 + (math.random() * 2 - 1) * pv)
+	if not c.loud then s.SoundGroup = hearing or world end
 	local roll = c.roll or MID
 	s.RollOffMinDistance, s.RollOffMaxDistance = roll[1], roll[2]
 	local holder
-	if typeof(where) == "Vector3" then
-		holder = Instance.new("Attachment"); holder.Name = "Sfx_" .. name; holder.WorldPosition = where
-		holder.Parent = workspace.Terrain
+	if at then
+		holder = Instance.new("Attachment"); holder.Name = "Sfx_" .. name
+		holder.Parent = workspace.Terrain; holder.WorldPosition = at
 		s.Parent = holder
-	elseif typeof(where) == "Instance" and where.Parent then
-		s.Parent = where
+		if typeof(where) == "Instance" then following[holder] = where end
 	else
-		s.Parent = SoundService
+		s.Parent = SoundService -- your own hands: not from a point next to one ear
 	end
 	local segs = c.segments
-	if segs then s.TimePosition = segs[1][1] end
+	s.TimePosition = segs and segs[1][1] or file and S.FILE_START[file] or S.START[id] or 0
 	s:Play()
 	if key then byKey[key] = s end
+	local rec = {s = s, t = now, at = at}
+	table.insert(list, rec)
+	if #list > MOST then list[1].quiet = true; list[1].s:Stop() end
 	if segs then
 		-- play the listed pieces back to back: jump the playhead over each gap, stop after the last piece
 		task.spawn(function()
@@ -282,22 +386,35 @@ local function play(name, where, vol, key)
 			end
 		end)
 	end
+	local over = false
 	local function done()
+		if over then return end
+		over = true
 		if key and byKey[key] == s then byKey[key] = nil end
-		if holder then holder:Destroy() else s:Destroy() end
+		local k = table.find(list, rec); if k then table.remove(list, k) end
+		if holder then following[holder] = nil; holder:Destroy() else s:Destroy() end
 	end
 	s.Ended:Connect(done)
-	s.Stopped:Connect(done)
-	task.delay(math.max(s.TimeLength, 8) / s.PlaybackSpeed + 1, function() if s.Parent then done() end end)
-	return s
+	s.Stopped:Connect(function()
+		if rec.told and not rec.quiet and not over then remote:FireServer(STOP, rec.told) end -- cut short here: the others stop hearing it too
+		done()
+	end)
+	task.delay(0.6, function() if not over and not s.IsLoaded and s.TimeLength == 0 then done() end end) -- never came: better silent than late
+	task.delay(math.max(s.TimeLength, 8) / s.PlaybackSpeed + 1, done)
+	return s, rec
 end
 remote.OnClientEvent:Connect(play)
 
+local told = 0
 function S.Play(name, where, vol)
 	if name == STOP then return nil end
-	local s = play(name, where, vol)
+	local s, rec = play(name, where, vol)
 	local c = S.CUES[name]
-	if c and c.client then remote:FireServer(name, where, vol or 1) end
+	if c and c.client then
+		told += 1
+		if rec and not c.segments then rec.told = told end
+		remote:FireServer(name, where, vol or 1, told)
+	end
 	return s
 end
 function S.Stop(s) if typeof(s) == "Instance" and s:IsA("Sound") then s:Stop() end end

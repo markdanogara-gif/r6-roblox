@@ -4,7 +4,6 @@ local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
-local SoundService = game:GetService("SoundService")
 local Debris = game:GetService("Debris")
 local C = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local M = require(RS.Guns:WaitForChild("Models"))
@@ -12,6 +11,7 @@ local Skin = require(RS.Guns:WaitForChild("Skin"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Binds = require(RS:WaitForChild("Binds"))
+local GunSound = require(RS.Guns:WaitForChild("GunSound"))
 local R = RS.Guns:WaitForChild("Remotes")
 local mech = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
@@ -53,34 +53,8 @@ local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
 local stowed, stowing = nil, false     -- gun put away while reinforcing
 
 -- ===== sounds =====
--- Every sound is created and loaded once at start, then cloned per play (no load wait on the first shot).
--- start = seconds of silence at the head of the file to skip, so the bang lines up with the muzzle flash.
-local templates = {}
-local function template(id)
-	local t = templates[id]
-	if not t then
-		t = Instance.new("Sound"); t.SoundId = id; t.Parent = SoundService
-		templates[id] = t
-	end
-	return t
-end
-local function sound(id, vol, pitch, parent, start)
-	local s = template(id):Clone()
-	s.Volume = vol or 0.6; s.PlaybackSpeed = pitch or 1
-	if parent then s.RollOffMaxDistance = 400; s.RollOffMinDistance = 12 end
-	s.Parent = parent or SoundService
-	s.TimePosition = start or 0
-	s:Play()
-	Debris:AddItem(s, 4)
-	return s
-end
-do
-	local all = {}
-	for _, gg in pairs(C.Guns) do table.insert(all, template(gg.Sounds.Fire)) end
-	for _, id in pairs(C.Sounds) do table.insert(all, template(id)) end
-	task.spawn(function() game:GetService("ContentProvider"):PreloadAsync(all) end)
-end
-local function named(key, vol, pitch) return sound(C.Sounds[key], vol, pitch, nil, C.SoundStart[key]) end
+-- (Guns/GunSound: layers, distance, walls, suppressors, and the keys of the handling sounds)
+local function named(key, vol, pitch) GunSound.Foley(key, vol, pitch, cur) end
 
 -- ===== HUD =====
 local gui = Instance.new("ScreenGui"); gui.Name = "GunHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
@@ -197,6 +171,7 @@ local function eject() -- a spent case out of the port
 	p.AssemblyLinearVelocity = at.RightVector * (7 + math.random() * 3) + at.UpVector * (4 + math.random() * 2) + at.LookVector * -1.5 + (me and me.AssemblyLinearVelocity or Vector3.zero)
 	p.AssemblyAngularVelocity = Vector3.new(math.random() * 30 - 15, math.random() * 30 - 15, math.random() * 20)
 	Debris:AddItem(p, 0.7)
+	task.delay(0.42, named, shot and "CasingShell" or "Casing", 0.22)
 end
 
 local function vmRoot()
@@ -345,6 +320,7 @@ local function equip(tool)
 	equipT = os.clock(); reloading = false; adsK = 0; shotIdx = 0
 	lastShot, pumpT, ejected = 0, 0, true
 	nextShot = os.clock() + g.Equip
+	GunSound.Warm(id)
 	buildViewmodel(id)
 	if not vm:GetAttribute("Skinned") then Skin.OnReady(id, function() if cur == id then buildViewmodel(id) end end) end
 	if not vm:GetAttribute("Polished") then Skin.OnReady(id, function() if cur == id then buildViewmodel(id) end end, true) end
@@ -414,7 +390,7 @@ if plr.Character then hookChar(plr.Character) end
 local function rack(case) -- work the pump; case = there's a spent one to throw out
 	pumpT = os.clock()
 	ejected = not case
-	named("Chamber", 0.7, 0.9)
+	named("Pump", 0.7, 0.9)
 end
 local function reload()
 	if not cur or reloading or os.clock() - pumpT < 0.4 then return end
@@ -435,7 +411,7 @@ local function reload()
 	local function still() return reloading and reloadT0 == myT0 and cur == id end
 	if gg.ReloadShell then -- the count comes from the server as each one goes in
 		for i = 1, shells do
-			task.delay(gg.ReloadStart + gg.ReloadShell * (i - 0.4), function() if still() then named("MagIn", 0.45, 1.5) end end)
+			task.delay(gg.ReloadStart + gg.ReloadShell * (i - 0.4), function() if still() then named("ShellIn", 0.5, 1.5) end end)
 		end
 		if reloadEmpty then task.delay(reloadDur - gg.ReloadRack, function() if still() then rack(false) end end) end
 		task.delay(reloadDur, function() if still() then reloading = false; showAmmo() end end)
@@ -535,7 +511,7 @@ local function shoot()
 		local id = cur
 		task.delay(0.12, function() if cur == id and lastShot == now then rack(true) end end)
 	else eject() end
-	sound(g.Sounds.Fire, g.Sounds.FireVol, g.Sounds.FirePitch * (0.97 + math.random() * 0.06), nil, g.Sounds.FireStart)
+	GunSound.Fire(cur, {char = plr.Character})
 	-- recoil: learnable pattern + a little jitter
 	local p = C.Recoil(g, shotIdx)
 	local j = g.RecoilJitter
@@ -557,7 +533,7 @@ R.Shot.OnClientEvent:Connect(function(char, id, endPos)
 	local muzzle = _G.OperatorMuzzle and _G.OperatorMuzzle(char) -- the barrel you actually see (OperatorClient)
 		or tip and tip.WorldCFrame or handle and (handle.CFrame * CFrame.new(sp.Muzzle)) or (head and head.CFrame)
 	if not muzzle then return end
-	sound(gg.Sounds.Fire, gg.Sounds.FireVol, gg.Sounds.FirePitch, handle or head, gg.Sounds.FireStart)
+	GunSound.Fire(id, {char = char, pos = muzzle.Position})
 	flash(CFrame.lookAt(muzzle.Position, endPos))
 	if math.random() < 0.6 then tracer(muzzle.Position, endPos, 0.05, 0.04) end
 end)
@@ -572,7 +548,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	elseif Binds.is(i, "Reload") then reload()
 	elseif Binds.is(i, "FireMode") and #g.Modes > 1 then
 		modeIdx[cur] = ((modeIdx[cur] or 1) % #g.Modes) + 1
-		named("Dry", 0.4, 1.4)
+		named("Select", 0.4, 1.4)
 		showAmmo()
 	end
 end)

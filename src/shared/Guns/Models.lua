@@ -226,6 +226,7 @@ function M.Build(id, anchored, polished)
 	for name, e in pairs(skin or {}) do
 		local p = e.part:Clone()
 		p.Anchored = anchored; p.CastShadow = not anchored
+		if name == "Shell" then p.Transparency = 1 end -- only seen on its way into the tube (GunClient)
 		p.Parent = model
 		table.insert(list, {p, CFrame.new(e.c)})
 	end
@@ -233,7 +234,7 @@ function M.Build(id, anchored, polished)
 		if skin and not (spec.Keep and spec.Keep[d[1]]) then continue end
 		local p = Instance.new("Part")
 		p.Name = d[1]; p.Size = d[2]; p.Color = COL[d[5]]; p.Material = d[6]
-		p.Transparency = d[7] or 0
+		p.Transparency = d[1] == "Shell" and 1 or d[7] or 0
 		p.Anchored = anchored; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
 		p.Massless = true; p.CastShadow = not anchored
 		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth

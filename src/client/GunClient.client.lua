@@ -131,7 +131,6 @@ local function buildViewmodel(id)
 	vm, vmParts = M.Build(id, true, true)
 	vm.Name = "GunViewmodel"
 	arms = Arms.New(vm)
-	for _, e in ipairs(vmParts) do if e[1].Name == "Shell" then e[1].Transparency = 1 end end -- only seen on its way into the tube
 	magAt = CFrame.new(0, -0.4, -0.55)
 	for _, e in ipairs(vmParts) do if e[1].Name == spec.Mag then magAt = CFrame.new(e[2].Position) end end
 	vm.Parent = cam

@@ -8,6 +8,9 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local remotes = RS:WaitForChild("MechRemotes")
 local Binds = require(RS:WaitForChild("Binds"))
+local BodyMotion = require(RS:WaitForChild("Guns"):WaitForChild("BodyMotion"))
+local body = BodyMotion.new()
+local vault = require(RS.Guns:WaitForChild("VaultMotion")).new()
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 -- First person holds the mouse in the middle, and can go on holding it after a menu frees it. So the full-screen menus
@@ -89,9 +92,6 @@ local MOVE = {
 }
 local function setting(name, default) local v = plr:GetAttribute(name); return (type(v) == "number") and v or default end
 local sprinting = false
--- Eye height above the floor. Everyone's head sits at the same heights (MechanicsServer STANCE, Guns/Operator), so with the
--- view level the crosshair is on the heads of whoever is in the same stance.
-local EYE = {Stand = 4.7, Crouch = 2.65, Prone = 1.25}
 _G.MechStance = function() return stance end
 local function updateStatus()
 	local s = {}
@@ -107,8 +107,7 @@ updateStatus()
 -- LowerTorso, UpperTorso and Head do, and they all ride on the root, which the server lowers by the stance's
 -- HipHeight drop. So crouched / prone you fit through any hole as tall as your lowered body (doorway
 -- barricade: the bottom gap plus enough bottom slats shot away), and you can't get up under what's left.
-local STANCE_DROP = {Stand = 0, Crouch = 1.0, Prone = 1.2} -- mirror of MechanicsServer STANCE[*].drop
-local MIN_HIP = 0.6                                        -- and its MIN_HIP
+local STANCE_DROP, MIN_HIP = BodyMotion.DROP, BodyMotion.MIN_HIP
 local TOP = {Stand = 5.3, Crouch = 3.3, Prone = 2}          -- top of the head above the floor
 local RANK = {Prone = 0, Crouch = 1, Stand = 2}
 local roomParams = OverlapParams.new()
@@ -146,6 +145,11 @@ local function setupBody(char)
 	local w = Instance.new("Weld"); w.Part0 = root; w.Part1 = g; w.Parent = g
 	local function fit()
 		local h = hum.HipHeight - 0.25 -- from 0.25 above the floor up to the root's bottom
+		if body.hip and body.hip.x ~= body.hipTo then -- on its way: small at once going down, big again once you're up
+			h = body.hipTo - 0.25
+			if h > g.Size.Y then return end
+		end
+		if g.Parent and math.abs(h - g.Size.Y) < 0.001 then return end
 		if h < 0.2 then g.Parent = nil; return end -- R6 (HipHeight 0): its legs collide themselves
 		g.Size = Vector3.new(root.Size.X + 0.1, h, root.Size.Z + 0.1)
 		w.C0 = CFrame.new(0, -root.Size.Y / 2 - h / 2, 0)
@@ -239,64 +243,72 @@ end)
 -- in locked first person Roblox itself holds the mouse in the middle; only a visible Modal button lets it go
 local unlock = Instance.new("TextButton"); unlock.Name = "FreeMouse"; unlock.Modal = true; unlock.Text = ""; unlock.BackgroundTransparency = 1
 unlock.Size = UDim2.fromOffset(1, 1); unlock.Selectable = false; unlock.Visible = false; unlock.Parent = gui
--- ===== how the view moves between stances =====
--- Down to a crouch is one smooth dip. Going prone takes longer and has weight: you drop to a knee, tip forward onto your
--- hands and land; getting up is a push and then a rise. nod / tip / push are the view's pitch, tilt and slide forward on the way.
-local function ss(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
-local MOVES = {
-	crouch = {time = 0.3, path = ss, nod = 1.2, tip = 0, push = 0, land = 0.5},
-	down = {time = 0.62, path = function(u) return 0.35 * ss(u / 0.55) + 0.65 * ss((u - 0.28) / 0.72) end, nod = 5, tip = 2.5, push = 0.45, land = 1.5},
-	up = {time = 0.7, path = function(u) return 0.4 * ss(u / 0.55) + 0.6 * ss((u - 0.3) / 0.7) end, nod = 3, tip = -2, push = 0.25, land = 0.3},
-}
-local view = {y = EYE.Stand, from = EYE.Stand, to = EYE.Stand, stance = "Stand", u = 1, time = 0.3, move = MOVES.crouch, nod = 0, tip = 0, push = 0, b = 0, bv = 0}
-local function viewStep(dt)
-	if view.stance ~= stance then
-		local a, b = view.stance, stance
-		view.move = b == "Prone" and MOVES.down or a == "Prone" and MOVES.up or MOVES.crouch
-		view.from, view.to = view.y, EYE[b]
-		-- turned round half way, or between crouched and prone: less far to go, so quicker
-		view.time = view.move.time * math.clamp(math.abs(view.to - view.from) / (view.move == MOVES.crouch and 2.05 or 3.45), 0.55, 1)
-		view.u, view.landed, view.stance = 0, false, b
-	end
-	local m = view.move
-	view.u = math.min(1, view.u + dt / view.time)
-	view.y = view.from + (view.to - view.from) * m.path(view.u)
-	if view.u > 0.86 and not view.landed then view.landed = true; view.bv = -m.land end
-	for _ = 1, 2 do -- a short springy settle when the weight lands
-		view.bv += (-300 * view.b - 20 * view.bv) * dt / 2; view.b += view.bv * dt / 2
-	end
-	local s = math.sin(math.pi * view.u)
-	local k = 1 - math.exp(-22 * dt)
-	view.nod += (-math.rad(m.nod) * s - view.nod) * k
-	view.tip += (math.rad(m.tip) * s - view.tip) * k
-	view.push += (m.push * s - view.push) * k
+-- how high the camera would be over the root without any offset, as in Roblox's camera script
+local function headOver(hum, root)
+	return hum.RigType ~= Enum.HumanoidRigType.R15 and 1.5 or hum.AutomaticScalingEnabled == false and 2 or 1.5 + (root.Size.Y - 2) / 2
 end
--- how high the camera would be over the floor without any offset. While a stance changes the body drops at its own pace, so
--- it's measured then; the rest of the time it's known (stairs and kerbs would make a measured one jump).
-local measureUntil = 0
-local function restHeight(char, hum, root)
-	local r15 = hum.RigType == Enum.HumanoidRigType.R15
-	local head = not r15 and 1.5 or hum.AutomaticScalingEnabled == false and 2 or 1.5 + (root.Size.Y - 2) / 2 -- as in Roblox's camera script
-	local rest = hum.HipHeight + root.Size.Y / 2 + (r15 and 0 or 2)
-	if os.clock() < measureUntil and not _G.Rappelling and not plr:GetAttribute("Vaulting") then
-		local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude; p.RespectCanCollide = true; p.FilterDescendantsInstances = {char, cam}
-		local hit = workspace:Raycast(root.Position, Vector3.new(0, -6, 0), p)
-		local h = hit and root.Position.Y - hit.Position.Y
-		if h and h > rest - 1.6 and h < rest + 1.6 then rest = h end
-	end
-	return rest + head
-end
-plr:GetAttributeChangedSignal("Stance"):Connect(function() measureUntil = os.clock() + 0.9 end)
-
--- a value that sets off gently, moves fast and settles without overshooting (critically damped spring)
-local function glide(s, to, w, dt)
-	local d = s.x - to
-	local t = (s.v + w * d) * dt
-	local e = math.exp(-w * dt)
-	s.v = (s.v - w * t) * e; s.x = to + (d + t) * e
-	return s.x
-end
+local glide = BodyMotion.glide
+local eyes, vaultStep -- further down
 local slide, tilt = {x = 0, v = 0}, {x = 0, v = 0} -- the lean: sideways in studs, and over (-1 right to 1 left)
+
+-- ===== where your eyes are =====
+-- This runs just before Roblox's camera reads the character, so the offset it adds belongs to where the body is now, not to
+-- where it was a frame ago. That was the jitter in a crouch: the body dropped about a stud in a tenth of a second, a network trip
+-- after the view had set off, and every frame the camera made up for the wrong bit of it (up to a quarter of a stud).
+local hip -- {hum, base, set, till = 2 s after it last moved}: this player's own HipHeight while a stance is changing or low
+local function bodyHeight(hum, dt)
+	if hip and hip.hum ~= hum then hip = nil end
+	if not hip then
+		if stance == "Stand" then body.hip = nil; return hum.HipHeight end
+		local base = hum:GetAttribute("BaseHipHeight") or hum.HipHeight
+		hip = {hum = hum, base = base, set = hum.HipHeight, till = 0}
+		body.hip = {x = hum.HipHeight, v = 0}
+	end
+	local was = hip.set -- what the body has been riding at since the last frame
+	body.hipTo = math.max(MIN_HIP, hip.base - STANCE_DROP[stance])
+	hip.set = body:Hip(hip.base, stance, dt)
+	if hum.HipHeight ~= hip.set then hum.HipHeight = hip.set end -- (also when the server's late word on it comes in)
+	if body.hip.x ~= body.hipTo then hip.till = os.clock() + 2 elseif stance == "Stand" and os.clock() > hip.till then hip = nil end
+	return was
+end
+local aimK = {x = 0, v = 0}
+function eyes(char, hum, root, dt)
+	local ride = bodyHeight(hum, dt)
+	body:Move(stance, dt)
+	local v = root.AssemblyLinearVelocity
+	local busy = vault.going or _G.Rappelling
+	local aim = glide(aimK, Binds.down("Aim") and not sprinting and 1 or 0, 14, dt)
+	body:Walk(stance, busy and 0 or Vector3.new(v.X, 0, v.Z).Magnitude, dt, aim, setting("GunBob", 1))
+	local push = body.push
+	if push > 0.02 then -- not into a wall
+		local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {char, cam}; rp.FilterType = Enum.RaycastFilterType.Exclude
+		local hit = workspace:Raycast(cam.CFrame.Position, root.CFrame.LookVector * 1.2, rp)
+		if hit then push = math.clamp(hit.Distance - 0.6, 0, push) end
+	end
+	local under = root.Size.Y / 2 + (hum.RigType == Enum.HumanoidRigType.R15 and 0 or 2) + ride
+	local at, look = root.Position.Y - under, false
+	if hip and not busy and os.clock() < hip.till - 1.7 then -- on its way between stances the body trails behind HipHeight: look for the floor itself
+		local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude; p.RespectCanCollide = true; p.FilterDescendantsInstances = {char, cam}
+		local sum, n = 0, 0
+		for i = -2, 2 do -- (across the body, so a flight of stairs is a slope and not a row of jumps)
+			local hit = workspace:Raycast(root.Position + root.CFrame.LookVector * i * 0.25, Vector3.new(0, -6, 0), p)
+			if hit and math.abs(hit.Position.Y - at) < 1.6 then sum += hit.Position.Y; n += 1 end
+		end
+		if n > 0 then at = sum / n; look = true end
+	end
+	local floor = body:Floor(at, dt, busy, look)
+	local y = floor + body.y + body.b + vault.y - root.Position.Y - headOver(hum, root)
+	-- (GadgetKneel: GadgetClient, bending down to set up a shield)
+	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0), -push) + body.gait.cam
+end
+RunService:BindToRenderStep("MechEyes", Enum.RenderPriority.Camera.Value - 1, function(dt)
+	dt = math.min(dt, 0.1)
+	local char = plr.Character
+	local hum, root = char and char:FindFirstChildOfClass("Humanoid"), char and char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root then return end
+	vaultStep(char, hum, root, dt)
+	if not _G.Rappelling then eyes(char, hum, root, dt) end
+end)
 
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local loose = (free or _G.MechMenuOpen) and not _G.CamsOpen and true or false
@@ -324,7 +336,6 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	end
 	off = glide(slide, want, speed * 1.75, dt)
 	glide(tilt, -lean, speed * 1.9, dt)
-	viewStep(dt)
 	-- walk speed: sprint ends when W is released or you slow walk
 	-- right-click during a sprint drops you to walking speed; GunClient brings the sights up at the slower post-sprint rate
 	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or Binds.down("SlowWalk") or Binds.down("Aim")) then sprinting = false; updateStatus() end
@@ -351,33 +362,27 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 			land.Volume = math.clamp(0.2 + 0.6 * v / 16, 0.2, 0.9)
 		end
 	end
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if hum and root then
-		local push = view.push
-		if push > 0.02 then -- not into a wall
-			local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {char, cam}; rp.FilterType = Enum.RaycastFilterType.Exclude
-			local hit = workspace:Raycast(cam.CFrame.Position, root.CFrame.LookVector * 1.2, rp)
-			if hit then push = math.clamp(hit.Distance - 0.6, 0, push) end
-		end
-		local y = view.y + view.b - restHeight(char, hum, root)
-		hum.CameraOffset = Vector3.new(off, y - (_G.GadgetKneel or 0), -push) -- (GadgetClient: bending down to set up a shield)
-	end
+	if _G.Rappelling and hum and char:FindFirstChild("HumanoidRootPart") then eyes(char, hum, char.HumanoidRootPart, dt) end -- (RappelLean turns it round next)
 	-- how much further than the view the gun tilts (GunClient, GadgetClient, MeleeClient; radians, right lean negative)
 	_G.MechLeanRoll = tilt.x * GUN_ROLL
 	-- the gun dips and tips with the body while you go down or get up (GunClient)
-	_G.MechBodySway = CFrame.new(0, -math.abs(view.nod) * 2.2 + view.b * 0.5, 0) * CFrame.Angles(view.nod * 1.6, 0, view.tip * 2)
+	-- (and goes along with your steps when you crouch-walk or crawl)
+	_G.MechBodySway = CFrame.new(0, -math.abs(body.nod) * 2.2 + body.b * 0.5, 0) * CFrame.Angles(body.nod * 1.6, 0, body.tip * 2) * body.gait.gun
 end)
 -- The tilt goes on last, once recoil has turned the view, so it never pulls your aim sideways. Roblox's camera drops it again
 -- every frame; the nod is added and taken away, so your aim ends up where it was.
 local nodded = 0
 RunService:BindToRenderStep("MechTilt", Enum.RenderPriority.Camera.Value + 4, function()
-	local nod = view.nod
+	local nod = body.nod + vault.nod
 	if math.abs(nod) < 1e-4 then nod = 0 end
 	local d = nod - nodded; nodded = nod
 	if _G.CamsOpen or _G.Rappelling or _G.TestMenuOpen then return end -- (RappelClient turns the view itself)
-	local r = tilt.x * VIEW_ROLL + view.tip
+	local r = tilt.x * VIEW_ROLL + body.tip + vault.roll + body.gait.roll
 	if d ~= 0 or math.abs(r) > 1e-4 then cam.CFrame = cam.CFrame * CFrame.Angles(d, 0, 0) * CFrame.Angles(0, 0, r) end
 end)
+
+-- the server sets the same attribute a network trip later; tapping crouch quickly, that would put an old stance back
+plr:GetAttributeChangedSignal("Stance"):Connect(function() if plr:GetAttribute("Stance") ~= stance then plr:SetAttribute("Stance", stance) end end)
 
 _G.StandUp = function() -- on your feet, if there's room (RappelClient)
 	if stance == "Stand" then return true end
@@ -526,6 +531,7 @@ local LIP_H = 0.3                 -- the same for an opening too low to walk thr
 local REACH = 2.6                 -- how close the obstacle has to be
 local CLEAR_MIN = 2.8             -- free space needed above the top (a window opening is 3.2)
 local vaulting = false
+local vaultBody -- {char, hum, root, groups} while you're on your way over
 
 local function rayParams(char, extra) -- solid things only
 	local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude; p.RespectCanCollide = true
@@ -599,8 +605,8 @@ local function vaultFrom(root, start, fwd, feetY, rootOff, glass, params) -- sta
 		-- room to stand where you land
 		if workspace:Raycast(Vector3.new(landXZ.X, landY + 0.2, landXZ.Z), Vector3.new(0, 4.8, 0), params) then return end
 	end
-	-- the root rides as high as the gap allows: normal height over low cover, dipped for a window
-	local peakY = topY + math.clamp(clear - 2.2, 0.8, rootOff + 0.35)
+	-- the body goes over low, hips just clear of the top; lower still for a window, and never lower than you already stand
+	local peakY = math.max(topY + math.clamp(clear - 2.2, 0.8, 1.35), math.min(feetY + rootOff + 0.1, topY + clear - 2.2))
 	local A = root.Position
 	local B = at(front.Position - fwd * 0.4, math.max(peakY, math.min(A.Y, topY + clear - 1)))
 	local C = at(front.Position + fwd * math.min(depth, 1.4) + fwd * 0.2, peakY + 0.1)
@@ -612,7 +618,7 @@ local function vaultFrom(root, start, fwd, feetY, rootOff, glass, params) -- sta
 		local hs = g.Size / 2 + Vector3.new(1, 1, 1)
 		if math.abs(l.X) <= hs.X and math.abs(l.Y) <= hs.Y and math.abs(l.Z) <= hs.Z then table.insert(smash, g) end
 	end
-	return {A, B, C, Dp}, fwd, smash, clear
+	return {A, B, C, Dp, ledge = at(front.Position, topY)}, fwd, smash, clear
 end
 
 local function findVault(char, root)
@@ -648,7 +654,6 @@ local function doVault()
 	vaulting = true
 	plr:SetAttribute("Vaulting", true)
 	for _, g in ipairs(smash) do remotes:WaitForChild("VaultBreak"):FireServer(g, fwd) end
-	local rot = CFrame.lookAt(Vector3.zero, fwd)
 	hum:ChangeState(Enum.HumanoidStateType.Physics)
 	-- the body doesn't collide with the map while it follows the path (collision group "Vaulting", made by
 	-- MechanicsServer), so window frames / sills can't shove it about
@@ -656,26 +661,48 @@ local function doVault()
 	for _, p in ipairs(char:GetDescendants()) do
 		if p:IsA("BasePart") then groups[p] = p.CollisionGroup; p.CollisionGroup = "Vaulting" end
 	end
-	local low = clear < 4.5 -- through a window: a touch slower and lower
-	local segs = {{pts[1], pts[2], low and 0.22 or 0.2}, {pts[2], pts[3], low and 0.22 or 0.18}, {pts[3], pts[4], low and 0.2 or 0.17}}
-	for _, sg in ipairs(segs) do
-		local t0 = os.clock()
-		while true do
-			local a = math.clamp((os.clock() - t0) / sg[3], 0, 1)
-			local e = a * a * (3 - 2 * a)
-			if not root.Parent then break end
-			root.CFrame = CFrame.new(sg[1]:Lerp(sg[2], e)) * rot
-			root.AssemblyLinearVelocity = Vector3.zero
-			if a >= 1 then break end
-			RunService.RenderStepped:Wait()
-		end
-	end
-	for p, g in pairs(groups) do if p.Parent then p.CollisionGroup = g end end
-	root.AssemblyLinearVelocity = fwd * 4
-	hum:ChangeState(Enum.HumanoidStateType.Running)
+	local tool = char:FindFirstChildOfClass("Tool")
+	vault:Start(root.CFrame, pts, fwd, {speed = root.AssemblyLinearVelocity:Dot(fwd), room = clear, armed = tool and tool:GetAttribute("GunId") ~= nil,
+		keep = UIS:IsKeyDown(Enum.KeyCode.W) and math.min(hum.WalkSpeed, 9) or 3})
+	vaultBody = {char = char, hum = hum, root = root, groups = groups}
+	local tell = remotes:FindFirstChild("VaultMove") -- so the others see it (MechanicsServer)
+	if tell then tell:FireServer(vault.t3) end
+end
+local function endVault(b, landed)
+	vaultBody = nil
+	for p, g in pairs(b.groups) do if p.Parent then p.CollisionGroup = g end end
+	if landed then b.root.AssemblyLinearVelocity = vault.fwd * vault.out else vault:Cancel() end
+	if b.hum.Health > 0 then b.hum:ChangeState(Enum.HumanoidStateType.Running) end
 	plr:SetAttribute("Vaulting", nil)
 	vaulting = false
 end
+-- every frame, before the camera: the body is always exactly where the view is drawn from
+function vaultStep(char, hum, root, dt)
+	local b = vaultBody
+	if b and (b.char ~= char or not b.root.Parent or hum.Health <= 0) then endVault(b, false); return end
+	vault:Step(dt)
+	if b then
+		root.CFrame = vault.at
+		root.AssemblyLinearVelocity = vault.vel; root.AssemblyAngularVelocity = Vector3.zero
+		if not vault.going then endVault(b, true) end
+	end
+	_G.VaultPose = vault.gun -- the gun, pulled in out of the way (GunClient, times MechBodySway)
+end
+-- the hand on the ledge. GunClient takes the left hand off the gun while _G.VaultHand is set.
+local vaultHand, vaultRig
+RunService:BindToRenderStep("VaultHand", Enum.RenderPriority.Camera.Value + 5, function()
+	local pose, cf = vault:Hand(cam.CFrame)
+	_G.VaultHand = pose and true or nil
+	if not pose or _G.CamsOpen then
+		if vaultHand then vaultHand:Destroy(); vaultHand, vaultRig = nil, nil end
+		return
+	end
+	if not vaultHand then
+		vaultHand = Instance.new("Model"); vaultHand.Name = "VaultHand"; vaultHand.Parent = cam
+		vaultRig = Arms.New(vaultHand)
+	end
+	Arms.Pose(vaultRig, -1, pose, cf, Arms.Shoulder(cam.CFrame, -1))
+end)
 
 local function bindVault()
 	CAS:UnbindAction("MechVault")
@@ -692,5 +719,5 @@ plr:GetAttributeChangedSignal("Bind_Vault"):Connect(bindVault)
 
 plr.CharacterAdded:Connect(function() lean = 0 -- respawn
 	slide.x, slide.v, tilt.x, tilt.v = 0, 0, 0, 0
-	view.y, view.from, view.to, view.stance, view.u = EYE.Stand, EYE.Stand, EYE.Stand, "Stand", 1
+	body:Reset(); vault:Cancel(); hip = nil
 	_G.MechLeanRoll = 0; updateStatus() end)

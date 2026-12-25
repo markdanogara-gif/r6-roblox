@@ -37,15 +37,10 @@ function M.add(model, role)
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
-	-- both hands forward on the rifle
-	local arms = {
-		["Left Arm"] = CFrame.new(-0.95, 0.35, -0.95) * CFrame.Angles(math.rad(84), 0, math.rad(-28)),
-		["Right Arm"] = CFrame.new(1.05, 0.3, -0.55) * CFrame.Angles(math.rad(80), 0, math.rad(8)),
-	}
 	for _, p in ipairs(model:GetChildren()) do
 		if p:IsA("BasePart") and p ~= root then
 			local w = Instance.new("Weld"); w.Name = "Joint"; w.Part0 = root; w.Part1 = p
-			w.C0 = arms[p.Name] or root.CFrame:ToObjectSpace(p.CFrame)
+			w.C0 = root.CFrame:ToObjectSpace(p.CFrame)
 			w.Parent = p
 			p.CanCollide = p.Name == "Torso" or p.Name == "Head"
 			if p.Name:find("Leg") then p.Color = TROUSERS elseif p.Name ~= "Head" then p.Color = SHIRT[role] end

@@ -307,18 +307,20 @@ local function setupMap(map)
 end
 
 -- ===== dummies =====
+-- These blocks are what bullets hit; players see an operator standing in them (OperatorClient), so they follow its shape:
+-- both hands forward on a rifle.
 local function makeDummy()
 	local m = Instance.new("Model"); m.Name = "TestDummy"
-	local col = Color3.fromRGB(150,150,155)
-	local function part(name, size, y, x)
+	local function part(name, size, cf)
 		local p = Instance.new("Part"); p.Name = name; p.Size = size; p.Anchored = true
-		p.CFrame = CFrame.new(x or 0, y, 0); p.Color = col; p.Parent = m; return p
+		p.CFrame = cf; p.Color = Color3.fromRGB(150,150,155); p.Parent = m; return p
 	end
-	local root = part("HumanoidRootPart", Vector3.new(2,2,1), 3); root.Transparency = 1; root.CanCollide = false
-	part("Torso", Vector3.new(2,2,1), 3)
-	local head = part("Head", Vector3.new(1.2,1.2,1.2), 4.6); head.Color = Color3.fromRGB(200,170,140)
-	part("Left Leg", Vector3.new(1,2,1), 1, -0.5); part("Right Leg", Vector3.new(1,2,1), 1, 0.5)
-	part("Left Arm", Vector3.new(1,2,1), 3, -1.5); part("Right Arm", Vector3.new(1,2,1), 3, 1.5)
+	local V, CF, A, rad = Vector3.new, CFrame.new, CFrame.Angles, math.rad
+	local root = part("HumanoidRootPart", V(2,2,1), CF(0, 3, 0)); root.Transparency = 1; root.CanCollide = false
+	part("Torso", V(1.5,2,1), CF(0, 3.35, 0))
+	part("Head", V(.8,.95,.9), CF(0, 4.8, 0)).Color = Color3.fromRGB(200,170,140)
+	part("Left Leg", V(.65,2.4,.7), CF(-.36, 1.2, 0)); part("Right Leg", V(.65,2.4,.7), CF(.36, 1.2, 0))
+	part("Left Arm", V(.42,1.8,.42), CF(-.18, 3.85, -1.0) * A(rad(84), 0, rad(-26))); part("Right Arm", V(.42,1.3,.42), CF(.55, 3.8, -.35) * A(rad(75), 0, rad(8)))
 	local h = Instance.new("Humanoid"); h.RequiresNeck = false; h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
 	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer; h.Parent = m
 	m.PrimaryPart = root

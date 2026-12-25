@@ -1,9 +1,12 @@
--- Blocky original gun models, built from parts. Origin = the firing hand's grip point.
+-- Gun models. The real ones are textured meshes from Guns/Skin (made by tools/models/guns.py). The part lists below hold the
+-- points the game uses, the see-through bits of the sights (Keep) and a simple stand-in until the mesh is ready. Origin = the firing hand's grip point.
 -- -Z is forward (muzzle), +Y is up. Each part: {name, size, pos, rotXdeg, colour, material}
 -- Points: Sight = where the eye lines up when aiming, Muzzle. RightHand / LeftHand = where the first-person hands
 -- go (see Guns/Arms for what each LeftPose holds).
 
 local M = {}
+local RunService = game:GetService("RunService")
+local Skin = require(script.Parent:WaitForChild("Skin"))
 local COL = {
 	metal = Color3.fromRGB(34, 36, 40),
 	poly = Color3.fromRGB(56, 60, 64),
@@ -39,7 +42,8 @@ M.Specs = {
 			{"SightLens", V(.17,.2,.01), V(0,.66,-.46), 0, "glass", GLS, 0.8},
 			{"Dot", V(.018,.018,.005), V(0,.65,-.47), 0, "dot", NEO},
 		},
-		Sight = V(0,.65,-.46), Muzzle = V(0,.28,-2.75), LeftPose = "Support", LeftHand = CFrame.new(-.02,.11,-1.45), Mag = "Mag",
+		Sight = V(0,.65,-.46), Muzzle = V(0,.28,-2.75), LeftPose = "Support", LeftHand = CFrame.new(-.02,.15,-1.45), Mag = "Mag",
+		Keep = {SightLens = true, Dot = true},
 	},
 	-- SMG 11: compact boxy machine pistol, mag through the grip, short threaded barrel,
 	-- front hand strap, wire stock, top rail with a Holo A style sight (open hood, ring + dot).
@@ -81,12 +85,7 @@ M.Specs = {
 		},
 		Sight = V(0,.69,-.33), Muzzle = V(0,.3,-1.15), LeftPose = "Grip", LeftHand = CFrame.new(0,.02,-.88), Mag = "Mag",
 		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)},
-		-- Blender mesh (tools/blender/smg11.py) imported as ReplicatedStorage.Guns.SMG11Mesh; when it's there
-		-- it replaces every part except the ones in Keep. The Holo A sight stays part-built (clear window,
-		-- reticle on a part), so the mesh's own "Holo" piece is skipped.
-		Mesh = "SMG11Mesh", SkipMesh = {Holo = true},
-		Keep = {HoloMount = true, HoloBody = true, HoloButtons = true, HoloBattery = true, HoloSideL = true,
-			HoloSideR = true, HoloHood = true, HoloLens = true, Reticle = true},
+		Keep = {HoloLens = true, Reticle = true},
 	},
 	Warden = {
 		parts = {
@@ -102,6 +101,7 @@ M.Specs = {
 			{"FrontDot", V(.012,.012,.005), V(0,.43,-.696), 0, "glow", NEO},
 		},
 		Sight = V(0,.43,.08), Muzzle = V(0,.3,-.8), LeftPose = "Hold", LeftHand = CFrame.new(-.05,-.04,-.05), Mag = "Mag",
+		Keep = {FrontDot = true},
 	},
 }
 
@@ -127,28 +127,25 @@ local function shrinkSight(spec, names, pivot, keep)
 end
 shrinkSight(M.Specs.Ridgeback, {SightBase = true, SightPostL = true, SightPostR = true, SightTop = true,
 	SightLens = true, Dot = true}, V(0, .48, -.36), {Dot = true})
-shrinkSight(M.Specs.Hornet, M.Specs.Hornet.Keep, V(0, .44, -.27))
+shrinkSight(M.Specs.Hornet, {HoloMount = true, HoloBody = true, HoloButtons = true, HoloBattery = true, HoloSideL = true,
+	HoloSideR = true, HoloHood = true, HoloLens = true, Reticle = true}, V(0, .44, -.27))
 
--- Returns {model, list of {part, offsetCFrame}}. anchored = true for the first-person viewmodel.
-function M.Build(id, anchored)
+-- Returns {model, list of {part, offsetCFrame}}. anchored = true for the first-person viewmodel and pictures;
+-- polished = the shiny first-person mesh. On the server it is always the simple version (OperatorClient hides it).
+function M.Build(id, anchored, polished)
 	local spec = M.Specs[id]
 	local model = Instance.new("Model"); model.Name = id
 	local list = {}
-	local src = spec.Mesh and script.Parent:FindFirstChild(spec.Mesh)
-	local origin = src and src:FindFirstChild("Origin")
-	if origin then
-		for _, m in ipairs(src:GetDescendants()) do
-			if m:IsA("BasePart") and m ~= origin and not (spec.SkipMesh and spec.SkipMesh[m.Name]) then
-				local p = m:Clone()
-				p.Anchored = anchored; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
-				p.Massless = true; p.CastShadow = not anchored
-				p.Parent = model
-				table.insert(list, {p, origin.CFrame:ToObjectSpace(m.CFrame)})
-			end
-		end
+	local skin = RunService:IsClient() and Skin.Get(id, polished)
+	model:SetAttribute("Skinned", skin ~= nil and skin ~= false)
+	for name, e in pairs(skin or {}) do
+		local p = e.part:Clone()
+		p.Anchored = anchored; p.CastShadow = not anchored
+		p.Parent = model
+		table.insert(list, {p, CFrame.new(e.c)})
 	end
 	for _, d in ipairs(spec.parts) do
-		if origin and not (spec.Keep and spec.Keep[d[1]]) then continue end
+		if skin and not (spec.Keep and spec.Keep[d[1]]) then continue end
 		local p = Instance.new("Part")
 		p.Name = d[1]; p.Size = d[2]; p.Color = COL[d[5]]; p.Material = d[6]
 		p.Transparency = d[7] or 0

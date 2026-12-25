@@ -8,6 +8,7 @@ local SoundService = game:GetService("SoundService")
 local Debris = game:GetService("Debris")
 local C = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local M = require(RS.Guns:WaitForChild("Models"))
+local Skin = require(RS.Guns:WaitForChild("Skin"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Binds = require(RS:WaitForChild("Binds"))
@@ -123,7 +124,7 @@ end)
 -- ===== viewmodel =====
 local function buildViewmodel(id)
 	if vm then vm:Destroy() end
-	vm, vmParts = M.Build(id, true)
+	vm, vmParts = M.Build(id, true, true)
 	vm.Name = "GunViewmodel"
 	arms = Arms.New(vm)
 	magAt = CFrame.new(0, -0.4, -0.55)
@@ -231,6 +232,7 @@ local function equip(tool)
 	equipT = os.clock(); reloading = false; adsK = 0; shotIdx = 0
 	nextShot = os.clock() + g.Equip
 	buildViewmodel(id)
+	if not vm:GetAttribute("Skinned") then Skin.OnReady(id, function() if cur == id then buildViewmodel(id) end end) end
 	showAmmo()
 end
 local function hookChar(char)
@@ -409,7 +411,8 @@ R.Shot.OnClientEvent:Connect(function(char, id, endPos)
 	local head = char:FindFirstChild("Head")
 	local root = char:FindFirstChild("HumanoidRootPart")
 	local tip = root and root:FindFirstChild("Muzzle") -- match bots: the rifle is part of the body
-	local muzzle = tip and tip.WorldCFrame or handle and (handle.CFrame * CFrame.new(sp.Muzzle)) or (head and head.CFrame)
+	local muzzle = _G.OperatorMuzzle and _G.OperatorMuzzle(char) -- the barrel you actually see (OperatorClient)
+		or tip and tip.WorldCFrame or handle and (handle.CFrame * CFrame.new(sp.Muzzle)) or (head and head.CFrame)
 	if not muzzle then return end
 	sound(gg.Sounds.Fire, gg.Sounds.FireVol, gg.Sounds.FirePitch, handle or head, gg.Sounds.FireStart)
 	flash(CFrame.lookAt(muzzle.Position, endPos))

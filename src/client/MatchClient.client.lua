@@ -154,7 +154,7 @@ RunService.RenderStepped:Connect(function()
 	spectate()
 end)
 
--- ===== match bots' legs (they have no animations) =====
+-- ===== match bots' legs, as far as bullets go (OperatorClient draws the walk you see) =====
 RunService.RenderStepped:Connect(function()
 	for _, bot in ipairs(CS:GetTagged("MatchBot")) do
 		local root = bot:FindFirstChild("HumanoidRootPart")
@@ -169,7 +169,7 @@ RunService.RenderStepped:Connect(function()
 					local rest = w:GetAttribute("Rest")
 					if not rest then rest = w.C0; w:SetAttribute("Rest", rest) end
 					local a = math.sin(os.clock() * 9) * math.clamp(speed / 10, 0, 1) * 0.6 * (n == "Left Leg" and 1 or -1)
-					w.C0 = rest * CFrame.new(0, 1, 0) * CFrame.Angles(a, 0, 0) * CFrame.new(0, -1, 0)
+					w.C0 = rest * CFrame.new(0, 1.2, 0) * CFrame.Angles(a, 0, 0) * CFrame.new(0, -1.2, 0)
 				end
 			end
 		end

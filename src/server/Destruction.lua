@@ -43,6 +43,7 @@ D.BARRICADE_REMOVE = {Reach = 0.1, Pops = {0.14, 0.23, 0.33, 0.50, 0.63, 0.77, 0
 -- Soft walls: a bullet on its own only leaves a bullet hole picture (see bulletMark); the wall stays whole.
 -- Bullets wear the spot down though: BulletsPerHole hits within WearRadius studs of each other open a breach
 -- (BulletHole radius), and firing on at its edge widens it. Melee still punches straight through.
+-- GunServer sets these around a shotgun's hits: D.Wear = how many bullets each counts for, D.Quiet = no sound (pellets after the first)
 D.SOFT = {BulletsPerHole = 12, WearRadius = 0.55, BulletHole = 0.42}
 
 -- impact effects + sounds. Sounds are Sfx cues (ReplicatedStorage.Sfx), preloaded on every client:
@@ -56,7 +57,7 @@ local function sfx(pos, cue, vol)
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.Transparency = 1
 	a.Size = Vector3.new(0.1,0.1,0.1); a.Position = pos; a.Parent = workspace
 	Debris:AddItem(a, 3)
-	if cue then Sfx.Play(cue, pos, vol) end
+	if cue and not D.Quiet then Sfx.Play(cue, pos, vol) end
 	return a
 end
 local function dust(at, color, n, size, speed)
@@ -1270,8 +1271,9 @@ local function softBullet(data, pos, push, seed)
 		if (Vector2.new(w.u, w.v) - Vector2.new(u, v)).Magnitude <= S.WearRadius then best = w; break end
 	end
 	if not best then best = {u = u, v = v, n = 0}; table.insert(data.wear, best) end
-	best.n += 1
-	best.u += (u - best.u) / best.n; best.v += (v - best.v) / best.n
+	best.n += D.Wear or 1
+	local k = (D.Wear or 1) / best.n
+	best.u += (u - best.u) * k; best.v += (v - best.v) * k
 	if best.n >= S.BulletsPerHole then
 		table.remove(data.wear, table.find(data.wear, best))
 		local at = data.cf:PointToWorldSpace(data.uA * best.u + data.vA * best.v)

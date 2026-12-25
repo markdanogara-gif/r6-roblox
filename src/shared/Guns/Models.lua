@@ -87,6 +87,90 @@ M.Specs = {
 		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)},
 		Keep = {HoloLens = true, Reticle = true},
 	},
+	-- ===== the Siege weapons (tools/models/siege.py) =====
+	-- Moves = the mesh parts that move and how: d = furthest travel, or turn (degrees) about pivot. lock = stays back when empty.
+	-- Finish = the end of an empty reload: Pull that part back and let go, or hit the bolt Catch; hand = where the left hand is for it.
+	-- Port = where cases come out. MagTurn = the magazine rocks out about this point. Feed... = shells going into a tube.
+	M4 = {
+		parts = {
+			{"Upper", V(.165,.22,.8), V(0,.33,-.25), 0, "olive", MET}, {"Lower", V(.15,.2,.75), V(0,.13,-.2), 0, "olive", MET},
+			{"Handguard", V(.21,.21,1.06), V(0,.322,-1.2), 0, "metal", MET}, {"Barrel", V(.08,.08,.55), V(0,.322,-2.0), 0, "steel", MET},
+			{"Stock", V(.15,.3,.75), V(0,.24,1.05), 0, "tan", PLA}, {"Tube", V(.1,.1,.5), V(0,.31,.5), 0, "metal", MET},
+			{"Grip", V(.14,.42,.22), V(0,-.1,.08), -15, "tan", PLA}, {"Foregrip", V(.12,.4,.12), V(0,.02,-1.01), 0, "tan", PLA},
+			{"Mag", V(.12,.6,.27), V(0,-.25,-.5), 10, "steel", MET}, {"Rail", V(.12,.06,2.0), V(0,.46,-.85), 0, "metal", MET},
+			{"SightBase", V(.165,.11,.33), V(0,.54,-.36), 0, "tan", PLA},
+			{"Lens", V(.17,.182,.008), V(0,.692,-.47), 0, "glass", GLS, 0.88}, {"Reticle", V(.12,.12,.005), V(0,.692,-.462), 0, "glow", PLA, 1},
+		},
+		Sight = V(0,.692,-.46), Muzzle = V(0,.322,-2.28), LeftPose = "Hold", LeftHand = CFrame.new(0,.06,-1.09), Mag = "Mag",
+		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)}, Keep = {Lens = true, Reticle = true},
+		Moves = {Bolt = {d = V(0,0,.3), lock = true}, Charge = {d = V(0,0,.3)}, Trigger = {pivot = V(0,.11,-.16), turn = 14}},
+		Finish = {how = "Pull", part = "Charge", pose = "Hold", hand = CFrame.new(-.1,.5,.02)}, Port = V(.1,.35,-.43),
+	},
+	R4C = {
+		parts = {
+			{"Upper", V(.165,.22,.8), V(0,.33,-.25), 0, "metal", MET}, {"Lower", V(.15,.2,.75), V(0,.13,-.2), 0, "metal", MET},
+			{"Handguard", V(.2,.2,.77), V(0,.322,-1.05), 0, "poly", PLA}, {"Barrel", V(.08,.08,.32), V(0,.322,-1.58), 0, "steel", MET},
+			{"Stock", V(.13,.34,.7), V(0,.23,.83), 0, "poly", PLA}, {"Tube", V(.1,.1,.4), V(0,.31,.4), 0, "metal", MET},
+			{"Grip", V(.14,.42,.22), V(0,-.1,.08), -15, "poly", PLA}, {"Mag", V(.12,.6,.27), V(0,-.25,-.5), 10, "steel", MET},
+			{"Rail", V(.12,.06,1.6), V(0,.46,-.65), 0, "metal", MET}, {"SightBase", V(.165,.11,.33), V(0,.54,-.36), 0, "poly", PLA},
+			{"Lens", V(.17,.182,.008), V(0,.692,-.47), 0, "glass", GLS, 0.88}, {"Reticle", V(.12,.12,.005), V(0,.692,-.462), 0, "glow", PLA, 1},
+		},
+		Sight = V(0,.692,-.46), Muzzle = V(0,.322,-1.75), LeftPose = "Support", LeftHand = CFrame.new(-.02,.21,-1.02), Mag = "Mag",
+		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)}, Keep = {Lens = true, Reticle = true},
+		Moves = {Bolt = {d = V(0,0,.3), lock = true}, Charge = {d = V(0,0,.3)}, Trigger = {pivot = V(0,.11,-.16), turn = 14}},
+		Finish = {how = "Catch", pose = "Hold", hand = CFrame.new(-.2,.24,-.36)}, Port = V(.1,.35,-.43),
+	},
+	AK12 = {
+		parts = {
+			{"Receiver", V(.175,.33,1.15), V(0,.27,-.3), 0, "metal", MET}, {"Handguard", V(.19,.3,.92), V(0,.29,-1.32), 0, "poly", PLA},
+			{"Barrel", V(.07,.07,1.05), V(0,.224,-2.3), 0, "steel", MET}, {"FrontSight", V(.05,.25,.08), V(0,.32,-2.4), 0, "metal", MET},
+			{"Stock", V(.14,.3,.75), V(0,.23,.95), 0, "poly", PLA}, {"Tube", V(.11,.15,.35), V(0,.22,.45), 0, "metal", MET},
+			{"Grip", V(.14,.42,.24), V(0,-.12,.1), -15, "poly", PLA}, {"Mag", V(.13,.75,.28), V(0,-.24,-.6), 14, "poly", PLA},
+			{"Rail", V(.12,.06,1.85), V(0,.47,-.74), 0, "metal", MET}, {"SightTube", V(.2,.2,.3), V(0,.68,-.42), 0, "poly", PLA, 0.7},
+			{"Dot", V(.014,.014,.004), V(0,.657,-.44), 0, "dot", NEO},
+		},
+		Sight = V(0,.657,-.42), Muzzle = V(0,.224,-2.83), LeftPose = "Support", LeftHand = CFrame.new(-.02,.1,-1.3), Mag = "Mag", Keep = {Dot = true},
+		Moves = {Bolt = {d = V(0,0,.32)}, Trigger = {pivot = V(0,.12,-.16), turn = 14}}, MagTurn = {pivot = V(0,.11,-.71), deg = 26},
+		Finish = {how = "Pull", part = "Bolt", pose = "Hold", hand = CFrame.new(-.22,.42,-.94)}, Port = V(.1,.34,-.66),
+	},
+	F2 = {
+		parts = {
+			{"Butt", V(.2,.45,1.1), V(0,.25,.95), 0, "poly", PLA}, {"Body", V(.18,.2,1.5), V(0,.2,-.4), 0, "poly", PLA},
+			{"Handle", V(.11,.09,1.45), V(0,.62,-.4), 0, "metal", MET}, {"HandleBack", V(.11,.35,.14), V(0,.45,.3), 0, "metal", MET},
+			{"HandleFront", V(.11,.35,.14), V(0,.45,-1.09), 0, "metal", MET}, {"Barrel", V(.07,.07,.6), V(0,.287,-1.45), 0, "steel", MET},
+			{"Grip", V(.14,.42,.24), V(0,-.1,.08), -12, "poly", PLA}, {"Mag", V(.115,.6,.25), V(0,-.2,.64), 0, "steel", MET},
+			{"SightTube", V(.2,.2,.3), V(0,.9,-.5), 0, "poly", PLA, 0.7}, {"Dot", V(.014,.014,.004), V(0,.885,-.52), 0, "dot", NEO},
+		},
+		Sight = V(0,.885,-.5), Muzzle = V(0,.287,-1.79), LeftPose = "Support", LeftHand = CFrame.new(-.02,.11,-.78), Mag = "Mag", Keep = {Dot = true},
+		Moves = {Bolt = {d = V(0,0,.32)}, Charge = {d = V(0,0,.46)}, Trigger = {pivot = V(0,.12,-.19), turn = 14}},
+		Finish = {how = "Pull", part = "Charge", pose = "Hold", hand = CFrame.new(-.1,.56,-.5)}, Port = V(.11,.3,.65),
+	},
+	M590A1 = {
+		parts = {
+			{"Receiver", V(.2,.26,.88), V(0,.2,-.41), 0, "metal", MET}, {"Barrel", V(.1,.1,2.22), V(0,.265,-1.95), 0, "metal", MET},
+			{"Tube", V(.09,.09,2.1), V(0,.137,-1.9), 0, "metal", MET}, {"Pump", V(.185,.16,.88), V(0,.13,-1.75), 0, "poly", PLA},
+			{"Wrist", V(.16,.22,.5), V(0,.06,.24), 24, "poly", PLA}, {"Stock", V(.165,.45,1.0), V(0,-.1,.93), 0, "poly", PLA},
+			{"Rail", V(.12,.06,.57), V(0,.36,-.56), 0, "metal", MET}, {"RearSight", V(.07,.02,.03), V(0,.395,-.32), 0, "metal", MET},
+			{"FrontSight", V(.016,.1,.03), V(0,.385,-3.03), 0, "metal", MET}, {"Shell", V(.09,.09,.3), V(0,0,0), 0, "dot", PLA},
+		},
+		Sight = V(0,.435,-.32), Muzzle = V(0,.265,-3.08), LeftPose = "Support", LeftHand = CFrame.new(-.02,.0,-1.5),
+		RightHand = CFrame.new(0,.1,.2) * CFrame.Angles(math.rad(-42),0,0) * CFrame.new(0,.1,-.08),
+		Moves = {Bolt = {d = V(0,0,.32)}, Pump = {d = V(0,0,.42)}, Trigger = {pivot = V(0,.08,-.17), turn = 14}},
+		Port = V(.12,.26,-.6), Feed = CFrame.new(0,.05,-.58) * CFrame.Angles(math.rad(8),0,0), FeedPush = .3, FeedHand = CFrame.new(-.02,.02,.1) * CFrame.Angles(math.rad(-60),0,0),
+	},
+	TCSG12 = {
+		parts = {
+			{"Upper", V(.2,.35,1.03), V(0,.4,-.32), 0, "olive", MET}, {"Lower", V(.18,.3,.9), V(0,.12,-.25), 0, "tan", PLA},
+			{"Handguard", V(.26,.33,.83), V(0,.34,-1.21), 0, "metal", MET}, {"Barrel", V(.11,.11,.25), V(0,.432,-1.73), 0, "metal", MET},
+			{"Stock", V(.13,.5,1.2), V(0,.3,1.0), 0, "tan", PLA}, {"Grip", V(.14,.42,.24), V(0,-.1,.08), -15, "tan", PLA},
+			{"Mag", V(.17,.75,.4), V(0,-.4,-.55), 14, "poly", PLA}, {"Handle", V(.09,.06,.75), V(0,.75,-.35), 0, "metal", MET},
+			{"HandleBack", V(.09,.25,.12), V(0,.65,-.0), 0, "metal", MET}, {"HandleFront", V(.09,.25,.1), V(0,.65,-.77), 0, "metal", MET},
+			{"FrontPost", V(.02,.3,.03), V(0,.63,-1.76), 0, "metal", MET},
+		},
+		Sight = V(0,.78,-.02), Muzzle = V(0,.432,-1.86), LeftPose = "Support", LeftHand = CFrame.new(-.02,.13,-1.2), Mag = "Mag",
+		Moves = {Bolt = {d = V(0,0,.3), lock = true}, Trigger = {pivot = V(0,.11,-.19), turn = 14}},
+		Finish = {how = "Catch", pose = "Hold", hand = CFrame.new(-.22,.22,-.41)}, Port = V(.12,.437,-.54),
+	},
 	Warden = {
 		parts = {
 			{"Slide", V(.16,.2,.86), V(0,.3,-.3), 0, "metal", MET},
@@ -110,6 +194,11 @@ for _, spec in pairs(M.Specs) do -- the firing hand goes round the Grip part
 		if d[1] == "Grip" then spec.RightHand = CFrame.new(d[3]) * CFrame.Angles(math.rad(d[4]), 0, 0) * CFrame.new(0, .1, -.08) end
 	end
 end
+
+-- how a long gun is turned while its magazine is changed; the F2's sits behind the grip, so that gun is held further out
+local PRESENT = CFrame.new(-.2, .2, -.2) * CFrame.Angles(math.rad(26), math.rad(8), math.rad(-34))
+for _, id in ipairs({"Ridgeback", "M4", "R4C", "AK12", "TCSG12"}) do M.Specs[id].Present = PRESENT end
+M.Specs.F2.Present = CFrame.new(-.3, .62, -1.35) * CFrame.Angles(math.rad(30), math.rad(10), math.rad(-38))
 
 -- Optics are shrunk about their foot on the rail (so they stay mounted) to block less of the screen.
 -- The Sight point moves with them, so ADS still lines the reticle up with the crosshair.
@@ -138,9 +227,11 @@ function M.Build(id, anchored, polished)
 	local list = {}
 	local skin = RunService:IsClient() and Skin.Get(id, polished)
 	model:SetAttribute("Skinned", skin ~= nil and skin ~= false)
+	model:SetAttribute("Polished", polished and skin and skin == Skin.Polished(id) or false)
 	for name, e in pairs(skin or {}) do
 		local p = e.part:Clone()
 		p.Anchored = anchored; p.CastShadow = not anchored
+		if name == "Shell" then p.Transparency = 1 end -- only seen on its way into the tube (GunClient)
 		p.Parent = model
 		table.insert(list, {p, CFrame.new(e.c)})
 	end
@@ -148,7 +239,7 @@ function M.Build(id, anchored, polished)
 		if skin and not (spec.Keep and spec.Keep[d[1]]) then continue end
 		local p = Instance.new("Part")
 		p.Name = d[1]; p.Size = d[2]; p.Color = COL[d[5]]; p.Material = d[6]
-		p.Transparency = d[7] or 0
+		p.Transparency = d[1] == "Shell" and 1 or d[7] or 0
 		p.Anchored = anchored; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
 		p.Massless = true; p.CastShadow = not anchored
 		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth

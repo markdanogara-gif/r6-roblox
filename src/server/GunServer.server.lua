@@ -44,6 +44,7 @@ local LIMBS = {
 }
 
 -- one bullet: from origin along dir (unit) through whatever it can get through.
+-- Returns where it ended, whether it hit someone and whether that was the head.
 -- plr fired it, or bot = {damage, headMult, team, name} did (see MatchBots): no one-shot headshots, no team damage
 local function fireBullet(char, id, origin, dir, plr, bot, seed)
 	local g = C.Guns[id]
@@ -51,7 +52,7 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {char}
 	local mult, travelled, from = 1, 0, origin
-	local endPos = origin + dir * C.Shared.MaxRange
+	local endPos, hit, head = origin + dir * C.Shared.MaxRange, false, false
 	for _ = 1, C.Shared.MaxPenetrations + 1 do
 		local res = workspace:Raycast(from, dir * (C.Shared.MaxRange - travelled), params)
 		if not res then break end
@@ -65,10 +66,10 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 			if h.Health > 0 and not friend then
 				local isHead = res.Instance.Name == "Head"
 				local dmg
-				if isHead and C.Shared.HeadKills and not bot then
+				if isHead and C.Shared.HeadKills and not g.HeadMult and not bot then
 					dmg = h.Health + 1
 				else
-					dmg = (bot and bot.damage * (isHead and bot.headMult or 1) or g.Damage) * C.RangeMult(g, travelled) * mult
+					dmg = (bot and bot.damage * (isHead and bot.headMult or 1) or g.Damage * (isHead and g.HeadMult or 1)) * C.RangeMult(g, travelled) * mult
 					if LIMBS[res.Instance.Name] then dmg *= C.Shared.LimbMult end
 					dmg = math.floor(dmg + 0.5)
 				end
@@ -77,25 +78,47 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 				h:SetAttribute("LastHitGun", id)
 				h:SetAttribute("LastHitHead", isHead)
 				h:TakeDamage(dmg)
-				if plr then mechHit:FireClient(plr, isHead) end
+				hit, head = true, isHead
 			end
 			break
 		end
 		endPos = res.Position
 		D.spark(res.Position, res.Normal)
+		D.Wear = g.Wear
 		local soft = D.Damage(res.Instance, res.Position, "bullet", dir, seed)
+		D.Wear = nil
 		if not soft then D.HardMark(res.Instance, res.Position, res.Normal, dir, seed); break end
 		seed = nil -- only the first hole is the shooter's own; the rest are random
 		mult *= g.Penetration
 		from = res.Position + dir * 1.1
 		travelled += 1.1
 	end
+	return endPos, hit, head
+end
+
+-- one pull of the trigger: a bullet, or a shotgun's pellets (spread from the seed, as on the shooter's screen)
+local function fireShot(char, id, origin, dir, plr, bot, seed)
+	local g = C.Guns[id]
+	local endPos, hit, head
+	if g.Pellets then
+		seed = seed or math.random(1, 2 ^ 30)
+		for i, d in ipairs(C.Pellets(g, dir, seed)) do
+			D.Quiet = i > 1
+			local ok, e, h, hd = pcall(fireBullet, char, id, origin, d, plr, bot, seed + i)
+			D.Quiet = nil
+			if not ok then D.Wear = nil; warn("GunServer: " .. tostring(e)); break end
+			endPos = endPos or e; hit = hit or h; head = head or hd
+		end
+	else
+		endPos, hit, head = fireBullet(char, id, origin, dir, plr, bot, seed)
+	end
+	if plr and hit then mechHit:FireClient(plr, head) end
 	-- let everyone else hear and see it
 	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= plr then R.Shot:FireClient(p, char, id, endPos) end
+		if p ~= plr then R.Shot:FireClient(p, char, id, endPos or origin + dir * 50) end
 	end
 end
-_G.GunShot = function(char, id, origin, dir, bot) fireBullet(char, id, origin, dir, nil, bot) end
+_G.GunShot = function(char, id, origin, dir, bot) fireShot(char, id, origin, dir, nil, bot) end
 
 R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed)
 	local held, char = heldGun(plr)
@@ -109,13 +132,14 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed)
 	if s.next - now > 0.35 then return end
 	s.next = math.max(now, s.next) + g.Rate * 0.95
 	s.mag -= 1
+	s.loading = nil -- a shot stops shells going in
 	local head = char:FindFirstChild("Head")
 	if not head then return end
 	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
 	dir = dir.Unit
 	if _G.MatchBots then _G.MatchBots.noise(plr, origin) end
 	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
-	fireBullet(char, id, origin, dir, plr, nil, seed)
+	fireShot(char, id, origin, dir, plr, nil, seed)
 end)
 
 R.Reload.OnServerEvent:Connect(function(plr, id)
@@ -124,12 +148,27 @@ R.Reload.OnServerEvent:Connect(function(plr, id)
 	local g = C.Guns[id]
 	local s = gunState(plr, id)
 	local now = os.clock()
-	if now < s.reloadUntil then return end
+	if now < s.reloadUntil or s.loading then return end
 	local full = g.Mag + (g.Chamber and 1 or 0)
 	if s.mag >= full or s.reserve <= 0 then return end
 	local empty = s.mag <= 0
 	local want = (empty or not g.Chamber) and g.Mag or full
 	local take = math.min(want - s.mag, s.reserve)
+	if g.ReloadShell then -- one shell at a time, until it's full, they fire, or the gun leaves their hands
+		local mine = {}
+		s.loading = mine
+		task.spawn(function()
+			task.wait(g.ReloadStart + g.ReloadShell * 0.6)
+			for i = 1, take do
+				if s.loading ~= mine or heldGun(plr) ~= id or not alive(plr.Character) then break end
+				s.mag += 1; s.reserve -= 1
+				publish(plr, id)
+				if i < take then task.wait(g.ReloadShell) end
+			end
+			if s.loading == mine then s.loading = nil end
+		end)
+		return
+	end
 	s.reloadUntil = now + (empty and g.ReloadEmpty or g.ReloadTac) * 0.85
 	local ends = s.reloadUntil
 	task.delay((empty and g.ReloadEmpty or g.ReloadTac) * 0.85, function()
@@ -139,9 +178,10 @@ R.Reload.OnServerEvent:Connect(function(plr, id)
 	end)
 end)
 
--- melee cancels a reload: no rounds go in, and the gun can fire what's left at once
+-- melee cancels a reload: no more rounds go in, and the gun can fire what's left at once
 _G.GunCancelReload = function(plr)
 	for id, s in pairs(state[plr] or {}) do
+		s.loading = nil
 		if os.clock() < s.reloadUntil then s.reloadUntil = 0; publish(plr, id) end
 	end
 end

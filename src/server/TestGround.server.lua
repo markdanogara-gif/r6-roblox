@@ -3,13 +3,14 @@
 -- then has to be cleared of targets, one floor at a time; when it's empty the drill starts again.
 -- The drill only runs while MatchState.Mode is "Training". A match closes the menu; each round MatchServer asks for
 -- everyone's kit here (matchKit): what they last picked for the side they're on, with a limited number of each.
--- Player attributes: InMenu, TestSide, Operator, TestSecondary, Kit ("Frag,Claymore"). Drill state: MatchState HouseFloor /
+-- Player attributes: InMenu, TestSide, Operator, TestPrimary, TestSecondary, Kit ("Frag,Claymore"). Drill state: MatchState HouseFloor /
 -- HouseLeft / HouseTotal / HouseEnds. Targets are tagged HouseTarget (TestGroundClient draws their markers).
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local CS = game:GetService("CollectionService")
 local L = require(RS:WaitForChild("Loadouts"))
+local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
 local remotes = RS:WaitForChild("MechRemotes")
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
@@ -82,12 +83,22 @@ local inRound = {} -- plr -> loadout for this round of a match
 local function kitOf(plr) if training() then return chosen[plr] end return inRound[plr] end
 local function carry(plr, kit) -- what every script reads
 	plr:SetAttribute("TestSide", kit.Side); plr:SetAttribute("Operator", kit.Operator)
-	plr:SetAttribute("TestSecondary", kit.Secondary)
+	plr:SetAttribute("TestPrimary", kit.Primary); plr:SetAttribute("TestSecondary", kit.Secondary)
 	plr:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
 end
 local function hold(plr, on) -- kept still while the menu is up
 	local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 	if root then root.Anchored = on end
+end
+-- a gun that isn't in everyone's pack: the kept tool if there is one, otherwise a bare one. The gun you see is drawn on
+-- each player's own screen (GunClient, OperatorClient), so the tool only has to say which gun it is.
+local function gunTool(id)
+	local kept = L.Tool[id] and ServerStorage:FindFirstChild(L.Tool[id])
+	if kept then return kept:Clone() end
+	local t = Instance.new("Tool"); t.Name = GunCfg.Guns[id].Name; t.CanBeDropped = false; t:SetAttribute("GunId", id)
+	local h = Instance.new("Part"); h.Name = "Handle"; h.Size = Vector3.new(0.2, 0.2, 0.2); h.Transparency = 1
+	h.CanCollide = false; h.CanQuery = false; h.CanTouch = false; h.Massless = true; h.Parent = t
+	return t
 end
 -- hands out what was picked: the pack every character spawns with has the full kit in it
 local function applyKit(plr, char)
@@ -101,16 +112,16 @@ local function applyKit(plr, char)
 	end
 	task.wait()
 	if kitOf(plr) ~= kit or plr.Character ~= char then return end
-	local allowed = {[kit.Primary] = true, [kit.Secondary] = true}
+	local allowed, has = {[kit.Primary] = true, [kit.Secondary] = true}, {}
 	for _, where in ipairs({pack, char}) do
 		for _, t in ipairs(where:GetChildren()) do
 			local gun = t:IsA("Tool") and t:GetAttribute("GunId")
-			if gun and not allowed[gun] then t:Destroy()
+			if gun and (not allowed[gun] or has[gun]) then t:Destroy()
+			elseif gun then has[gun] = true
 			elseif t:IsA("Tool") and t.Name == "Breach Charge" and not table.find(kit.Gadgets, "Breach") then t:Destroy() end
 		end
 	end
-	local extra = L.Tool[kit.Secondary] and ServerStorage:FindFirstChild(L.Tool[kit.Secondary])
-	if extra then extra:Clone().Parent = pack end
+	for gun in pairs(allowed) do if not has[gun] then gunTool(gun).Parent = pack end end
 	for g in pairs(L.GadgetInfo) do
 		local n = training() and -1 or L.MatchCount[g] or Gd.INFO[g].count
 		plr:SetAttribute(L.CountAttr(g), table.find(kit.Gadgets, g) and n or 0)
@@ -143,7 +154,6 @@ remote.OnServerEvent:Connect(function(plr, what, choice)
 	elseif what == "Deploy" then
 		local kit = L.Check(choice)
 		if not kit or not plr:GetAttribute("InMenu") then return end
-		if L.Tool[kit.Secondary] and not ServerStorage:FindFirstChild(L.Tool[kit.Secondary]) then kit.Secondary = L.Secondary[1] end
 		chosen[plr] = kit
 		bySide[plr] = bySide[plr] or {}; bySide[plr][kit.Side] = kit
 		carry(plr, kit)

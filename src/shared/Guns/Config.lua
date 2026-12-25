@@ -65,9 +65,107 @@ C.Guns = {
 		Sounds = {Fire = "rbxassetid://92967624763578", FirePitch = 1.0, FireVol = 0.8, FireStart = 0.06},
 		HipOffset = {0.5, -0.62, -1.3}, EyeDist = 1.45,
 	},
+	-- ===== the Siege weapons (Dec 25). Damage, fire rate, magazine and reload times follow Siege's own numbers;
+	-- ranges are Siege's metres x 3.25. Mesh and moving parts: Guns/Models and tools/models/siege.py. =====
+	M4 = {
+		Name = "M4", Class = "Assault rifle",
+		Damage = 44, FalloffStart = 85, FalloffEnd = 130, FalloffMin = 0.57,
+		Penetration = 0.6,
+		Rate = 0.08,           -- 750 rpm
+		Modes = {"Auto", "Single"},
+		Mag = 30, Reserve = 150, Chamber = true,
+		ReloadTac = 2.6, ReloadEmpty = 3.4, Equip = 0.5,
+		HipSpread = 2.4, AdsSpread = 0.07, AdsTime = 0.24, AdsFov = 52,
+		recoil = {{.6,.02},{.58,.06},{.56,.1},{.54,.08},{.5,0},{.48,-.08},{.46,-.14},{.44,-.1},{.42,.04},{.42,.14},{.42,.1},{.42,-.06}},
+		recoilLoop = 7, RecoilJitter = 0.06, Recover = 0.35,
+		KickBack = 0.12, KickRot = 2.0,
+		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 0.96, FireVol = 0.9, FireStart = 0.32},
+		HipOffset = {0.62, -0.72, -1.2}, EyeDist = 1.15,
+	},
+	R4C = {
+		Name = "R4-C", Class = "Assault rifle",
+		Damage = 39, FalloffStart = 85, FalloffEnd = 130, FalloffMin = 0.57,
+		Penetration = 0.6,
+		Rate = 60 / 860,
+		Modes = {"Auto", "Single"},
+		Mag = 25, Reserve = 150, Chamber = true,
+		ReloadTac = 2.7, ReloadEmpty = 3.4, Equip = 0.45,
+		HipSpread = 2.3, AdsSpread = 0.07, AdsTime = 0.22, AdsFov = 52,
+		recoil = {{.62,0},{.64,.04},{.66,.1},{.64,.16},{.6,.12},{.58,.02},{.56,-.1},{.54,-.18},{.54,-.1},{.54,.08},{.54,.16},{.54,.06}},
+		recoilLoop = 7, RecoilJitter = 0.08, Recover = 0.32,
+		KickBack = 0.11, KickRot = 2.2,
+		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 1.12, FireVol = 0.9, FireStart = 0.32},
+		HipOffset = {0.62, -0.72, -1.15}, EyeDist = 1.15,
+	},
+	AK12 = {
+		Name = "AK-12", Class = "Assault rifle",
+		Damage = 45, FalloffStart = 85, FalloffEnd = 130, FalloffMin = 0.55,
+		Penetration = 0.65,
+		Rate = 60 / 850,
+		Modes = {"Auto", "Single"},
+		Mag = 30, Reserve = 150, Chamber = true,
+		ReloadTac = 2.6, ReloadEmpty = 3.4, Equip = 0.55,
+		HipSpread = 2.6, AdsSpread = 0.08, AdsTime = 0.26, AdsFov = 52,
+		-- easy for three shots, then it climbs and drifts right
+		recoil = {{.52,0},{.54,.04},{.6,.08},{.78,.2},{.8,.26},{.78,.24},{.74,.1},{.7,-.12},{.68,-.2},{.68,.06},{.7,.26},{.7,.2}},
+		recoilLoop = 6, RecoilJitter = 0.1, Recover = 0.3,
+		KickBack = 0.14, KickRot = 2.6,
+		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 0.86, FireVol = 0.95, FireStart = 0.32},
+		HipOffset = {0.62, -0.72, -1.2}, EyeDist = 1.15,
+	},
+	F2 = {
+		Name = "F2", Class = "Assault rifle",
+		Damage = 37, FalloffStart = 85, FalloffEnd = 130, FalloffMin = 0.57,
+		Penetration = 0.6,
+		Rate = 60 / 980,
+		Modes = {"Auto", "Single"},
+		Mag = 25, Reserve = 150, Chamber = true,
+		ReloadTac = 2.4, ReloadEmpty = 3.1, Equip = 0.5,
+		HipSpread = 2.4, AdsSpread = 0.08, AdsTime = 0.24, AdsFov = 52,
+		recoil = {{.6,-.02},{.66,-.08},{.7,-.12},{.7,-.04},{.66,.1},{.62,.2},{.6,.18},{.58,.02},{.58,-.16},{.58,-.22},{.58,-.06},{.58,.14}},
+		recoilLoop = 5, RecoilJitter = 0.1, Recover = 0.3,
+		KickBack = 0.1, KickRot = 2.0,
+		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 1.22, FireVol = 0.88, FireStart = 0.32},
+		HipOffset = {0.6, -0.74, -1.05}, EyeDist = 1.1,
+	},
+	M590A1 = {
+		-- pump shotgun: 8 pellets a shot, one shell at a time into the tube, and a shot stops the loading
+		Name = "M590A1", Class = "Shotgun",
+		Damage = 48, FalloffStart = 16, FalloffEnd = 36, FalloffMin = 0.35,
+		Penetration = 0.35,
+		Rate = 0.7,            -- ~85 rpm: as fast as the pump goes
+		Modes = {"Pump"},
+		Mag = 6, Reserve = 30, Chamber = true,
+		Pellets = 8, PelletSpread = 2.6, HeadMult = 1.5, -- a single pellet to the head doesn't kill
+		Wear = 1.5,            -- how many bullets each hit counts for on a soft wall
+		ReloadStart = 0.45, ReloadShell = 0.55, ReloadEnd = 0.35, ReloadRack = 0.6, Equip = 0.55,
+		HipSpread = 0.4, AdsSpread = 0, AdsTime = 0.24, AdsFov = 58,
+		recoil = {{2.4,.15},{2.4,-.12}},
+		recoilLoop = 1, RecoilJitter = 0.3, Recover = 0.75,
+		KickBack = 0.3, KickRot = 7,
+		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 0.6, FireVol = 1.25, FireStart = 0.32},
+		HipOffset = {0.6, -0.7, -1.2}, EyeDist = 0.95,
+	},
+	TCSG12 = {
+		-- semi-automatic shotgun that fires slugs: one hard, accurate round a pull
+		Name = "TCSG12", Class = "Slug shotgun",
+		Damage = 63, FalloffStart = 55, FalloffEnd = 100, FalloffMin = 0.75,
+		Penetration = 0.7,
+		Rate = 60 / 450,
+		Modes = {"Single"},
+		Mag = 10, Reserve = 50, Chamber = true,
+		Wear = 6,              -- two slugs in one place open a soft wall
+		ReloadTac = 2.5, ReloadEmpty = 3.2, Equip = 0.55,
+		HipSpread = 2.2, AdsSpread = 0.05, AdsTime = 0.26, AdsFov = 52,
+		recoil = {{1.7,.08},{1.8,-.1},{1.8,.12}},
+		recoilLoop = 1, RecoilJitter = 0.2, Recover = 0.55,
+		KickBack = 0.24, KickRot = 5,
+		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 0.7, FireVol = 1.1, FireStart = 0.32},
+		HipOffset = {0.62, -0.72, -1.2}, EyeDist = 0.9,
+	},
 }
 
-C.Order = {"Ridgeback", "Hornet"} -- pistol removed from the loadout (Dec 19); its stats stay above
+C.Order = {"Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
 
 C.Sounds = {
 	MagOut = "rbxassetid://73101374043473",
@@ -84,6 +182,16 @@ function C.RangeMult(g, dist)
 	if dist <= g.FalloffStart then return 1 end
 	local k = math.clamp((dist - g.FalloffStart) / (g.FalloffEnd - g.FalloffStart), 0, 1)
 	return 1 + (g.FalloffMin - 1) * k
+end
+
+-- where a shotgun's pellets go: the same on the shooter's screen and the server, from the shot's seed
+function C.Pellets(g, dir, seed)
+	local rng, aim, out = Random.new(seed), CFrame.lookAt(Vector3.zero, dir), {}
+	for i = 1, g.Pellets do
+		local r, a = math.rad(g.PelletSpread) * math.sqrt(rng:NextNumber()), rng:NextNumber() * math.pi * 2
+		out[i] = (aim * CFrame.Angles(math.sin(a) * r, math.cos(a) * r, 0)).LookVector
+	end
+	return out
 end
 
 function C.Recoil(g, i)

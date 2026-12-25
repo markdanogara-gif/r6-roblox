@@ -3,7 +3,7 @@
 -- which tools/models makes in Blender. Nothing has to be imported. One after another in the background, a little each frame;
 -- until one is ready (or if a client can't build meshes) the simple part-built versions show instead.
 --   Skin.Get(name, shiny)  -> {Part = {part = MeshPart to clone, c = its middle, w = wrist}} or nil (then it starts loading)
---   Skin.OnReady(name, fn) -> fn() once it's there (at once if it already is)
+--   Skin.OnReady(name, fn, shiny) -> fn() once it's there (at once if it already is)
 -- shiny = the first-person set: real metal and polish for guns, matt cloth for gloves and sleeves. Left limbs and hands: "L" .. name of the right one.
 local AssetService = game:GetService("AssetService")
 local RS = game:GetService("ReplicatedStorage")
@@ -16,7 +16,8 @@ local digit = {}
 for i = 1, BASE do digit[string.byte(ALPHABET, i)] = i - 1 end
 local MIRROR = {Hands = {"Grip", "Hold", "Support", "Open", "Press"}, SleeveAttack = {}, SleeveDefense = {},
 	Attacker = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}, Defender = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}}
-local SHINY = {Ridgeback = true, Hornet = true, Warden = true}
+local SHINY = {Ridgeback = true, Hornet = true, Warden = true, M4 = true, R4C = true, AK12 = true, F2 = true, M590A1 = true, TCSG12 = true}
+local POLISHED = 3 -- how many guns stay polished at once: each keeps its pictures in the limited editable memory
 local CLOTH = {Hands = 0.85, SleeveAttack = 0.95, SleeveDefense = 0.95} -- how rough: without this they shine like plastic up close
 
 local slice = os.clock()
@@ -93,19 +94,21 @@ end
 local kept = {} -- the pictures behind the polish: they have to live as long as anything wears them
 -- Seen in Studio: if nothing on screen wears a polish for a moment (your hands come off a shield and the gun isn't back yet), it's
 -- plain white from then on. So a speck of each stays in view, too small and faint to see.
-local specks = {}
-local function speck(p)
+local specks = {} -- name -> part
+local function speck(name, p)
 	p = p:Clone(); p.Name = "PolishKeep"; p.Size = Vector3.new(0.02, 0.02, 0.02); p.Transparency = 0.98; p.CastShadow = false
-	if #specks == 0 then
+	if next(specks) == nil then
 		game:GetService("RunService"):BindToRenderStep("PolishKeep", Enum.RenderPriority.Last.Value, function()
 			local cam = workspace.CurrentCamera
-			for i, s in ipairs(specks) do
+			local i = 0
+			for _, s in pairs(specks) do
+				i += 1
 				if s.Parent ~= cam then s.Parent = cam end
 				s.CFrame = cam.CFrame * CFrame.new(i * 0.03, 0, -4)
 			end
 		end)
 	end
-	table.insert(specks, p)
+	specks[name] = p
 end
 local function image(w, h, pixels)
 	local img = AssetService:CreateEditableImage({Size = Vector2.new(w, h)})
@@ -125,23 +128,22 @@ local function channel(pixels, w, h, c) -- one colour of a picture as grey
 end
 
 local done, shiny, wanted, queue, waiting = {}, {}, {}, {}, {} -- queue: names, then jobs for later
+local used, asked, shinyWaiting = {}, {}, {} -- polished guns: when last asked for, whether asked for, who waits
 -- real metal and gloss; these pictures have to stay editable, which costs memory, so only what you hold gets them
 local function polish(name, parts, img)
+	local keep = {}
 	local ok, err = pcall(function()
-		local maps, pictures = {ColorMap = Content.fromObject(img)}, {img}
-		local function map(w, h, pixels)
-			local picture = image(w, h, pixels)
-			table.insert(pictures, picture)
-			return Content.fromObject(picture)
-		end
+		if not img then img = image(picture(name .. "_Colour_")) end
+		keep[1] = img
+		local maps = {ColorMap = Content.fromObject(img)}
 		if CLOTH[name] then
 			local even = buffer.create(8 * 8 * 4)
 			for i = 0, 252, 4 do buffer.writeu32(even, i, math.round(CLOTH[name] * 255) * 0x010101 + 0xFF000000) end
-			maps.RoughnessMap = map(8, 8, even)
+			keep[2] = image(8, 8, even); maps.RoughnessMap = Content.fromObject(keep[2])
 		else
 			local sw, sh, surface = picture(name .. "_Surface_")
-			maps.RoughnessMap = map(sw, sh, channel(surface, sw, sh, 0))
-			maps.MetalnessMap = map(sw, sh, channel(surface, sw, sh, 1))
+			keep[2] = image(sw, sh, channel(surface, sw, sh, 0)); maps.RoughnessMap = Content.fromObject(keep[2])
+			keep[3] = image(sw, sh, channel(surface, sw, sh, 1)); maps.MetalnessMap = Content.fromObject(keep[3])
 		end
 		local look = AssetService:CreateSurfaceAppearanceAsync(maps)
 		local set = {}
@@ -150,10 +152,27 @@ local function polish(name, parts, img)
 			set[key] = {part = p, c = e.c, w = e.w}
 		end
 		shiny[name] = set
-		kept[name] = pictures
-		speck((select(2, next(set))).part)
 	end)
-	if not ok then warn("Skin: " .. name .. " without polish: " .. tostring(err)) end
+	if not ok then
+		for i = SHINY[name] and 1 or 2, 3 do if keep[i] then keep[i]:Destroy() end end
+		warn("Skin: " .. name .. " without polish: " .. tostring(err)); return
+	end
+	kept[name] = keep
+	speck(name, (select(2, next(shiny[name]))).part)
+	for _, fn in ipairs(shinyWaiting[name] or {}) do task.spawn(fn) end
+	shinyWaiting[name] = nil
+end
+local function makeRoom(name) -- before one more gun is polished, the one unused for longest goes back to the simple look
+	local n, old = 0, nil
+	for k in pairs(kept) do
+		if SHINY[k] then n += 1 end
+		if SHINY[k] and k ~= name and (not old or used[k] < used[old]) then old = k end
+	end
+	if n < POLISHED or not old then return end
+	shiny[old], asked[old] = nil, nil
+	specks[old]:Destroy(); specks[old] = nil
+	for _, img in pairs(kept[old]) do img:Destroy() end
+	kept[old] = nil
 end
 local function load(name)
 	local parts, made = {}, {}
@@ -178,21 +197,23 @@ local function load(name)
 	done[name] = parts
 	for _, fn in ipairs(waiting[name] or {}) do task.spawn(fn) end
 	waiting[name] = nil
-	if SHINY[name] or CLOTH[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
+	if CLOTH[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
 	if small then img:Destroy() end
 end
 
 local working = false
-local function want(name)
-	if wanted[name] then return end
-	wanted[name] = true
-	table.insert(queue, name)
+local function push(job)
+	table.insert(queue, job)
 	if working then return end
 	working = true
 	task.spawn(function()
 		while #queue > 0 do
 			local n = table.remove(queue, 1)
-			if type(n) == "function" then n(); continue end
+			if type(n) == "function" then
+				local ok, err = pcall(n)
+				if not ok then warn("Skin: " .. tostring(err)) end
+				continue
+			end
 			local ok, more = pcall(load, n)
 			if not ok then warn("Skin: simple " .. n .. " instead: " .. tostring(more))
 			elseif more then table.insert(queue, more) end
@@ -200,12 +221,35 @@ local function want(name)
 		working = false
 	end)
 end
+local function want(name)
+	if wanted[name] then return end
+	wanted[name] = true
+	push(name)
+end
 
 function S.Get(name, polished)
 	want(name)
+	if polished and SHINY[name] then
+		used[name] = os.clock()
+		if not asked[name] then
+			asked[name] = true
+			push(function()
+				if not done[name] then return end
+				makeRoom(name); polish(name, done[name])
+			end)
+		end
+	end
 	return polished and shiny[name] or done[name]
 end
-function S.OnReady(name, fn)
+function S.Polished(name) return shiny[name] end
+function S.OnReady(name, fn, polished)
+	if polished then
+		S.Get(name, true)
+		if shiny[name] then fn(); return end
+		shinyWaiting[name] = shinyWaiting[name] or {}
+		table.insert(shinyWaiting[name], fn)
+		return
+	end
 	if done[name] then fn(); return end
 	waiting[name] = waiting[name] or {}
 	table.insert(waiting[name], fn)

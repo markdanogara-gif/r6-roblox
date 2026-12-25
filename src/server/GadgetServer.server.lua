@@ -464,7 +464,7 @@ function START.HardBreach(it, frame)
 		if D.HardBreach(frame.Position - n * 0.1, n, I.Hole) then
 			local e = Instance.new("Explosion"); e.Position = frame.Position; e.BlastRadius = 0; e.BlastPressure = 0; e.DestroyJointRadiusPercent = 0; e.Parent = workspace
 			D.GadgetBlast(frame.Position, I.Hole)
-		else D.Blast(frame.Position - n * 0.3, I.Hole, {noHurt = true, normal = n}) end
+		else D.Blast(frame.Position - n * 0.3, I.Hole, {noHurt = true, normal = n, square = true}) end
 		-- once, from inside the hole, so nobody is hit from both sides of the wall; from the front if nothing opened
 		local through = not workspace:Raycast(frame.Position + n * 0.3, n * -1.6, rayParams(folder))
 		D.Hurt(frame.Position + n * (through and -0.3 or 0.3), I, owner, "HardBreach")

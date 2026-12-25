@@ -78,7 +78,7 @@ local function wallAt(w, s, y, rp) -- is there still building in front of you th
 end
 local function find()
 	local char, hum, root = body()
-	if not char or plr:GetAttribute("TestSide") ~= "Attack" or MS:GetAttribute("Mode") == "Match" or plr:GetAttribute("InMenu") then return end
+	if not char or plr:GetAttribute("TestSide") ~= "Attack" or plr:GetAttribute("InMenu") then return end
 	if _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("Vaulting") or root.Anchored then return end
 	local look = V(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 	if look.Magnitude < 0.05 then return end
@@ -268,7 +268,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	end
 end)
 plr.CharacterAdded:Connect(function() on = nil; _G.Rappelling = nil; groups = nil; holding = nil; plr:SetAttribute("Rappelling", nil) end)
-MS:GetAttributeChangedSignal("Mode"):Connect(function() if MS:GetAttribute("Mode") == "Match" then release() end end)
+MS:GetAttributeChangedSignal("Mode"):Connect(function() release() end)
 
 local lastLook, creak = 0, 0
 RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, function(dt)

@@ -27,6 +27,7 @@ local equipped, holdT, vm, vmList, rig = false, nil, nil, nil, nil
 local shownK = 0
 local function show()
 	if not equipped then plr:SetAttribute("AmmoText", ""); return end
+	if plr:GetAttribute("Has_Breach") == 0 and not plr:GetAttribute("ChargePlanted") then plr:SetAttribute("AmmoText", "BREACH CHARGE: none left"); return end
 	plr:SetAttribute("AmmoText", plr:GetAttribute("ChargePlanted") and ("CHARGE SET: " .. Binds.label(L.BindFor(plr, "Breach") or "Detonate") .. " to blow")
 		or ("BREACH CHARGE: hold " .. Binds.label("Interact") .. " on a wall"))
 end
@@ -80,7 +81,7 @@ end)
 tool.Unequipped:Connect(away)
 UIS.InputBegan:Connect(function(i, gp)
 	if gp or not equipped or blocked() then return end
-	if Binds.is(i, "Interact") and not plr:GetAttribute("ChargePlanted") and not holdT and surfaceAhead() then
+	if Binds.is(i, "Interact") and not plr:GetAttribute("ChargePlanted") and plr:GetAttribute("Has_Breach") ~= 0 and not holdT and surfaceAhead() then
 		holdT = os.clock(); stage = 0; holdSounds = {}
 	end
 end)
@@ -116,7 +117,7 @@ RunService.RenderStepped:Connect(function(dt)
 	if press > 0 then rel = lerpCF(rel, pressed, press) end
 	local frame = cam.CFrame * rel
 	-- once it's on the wall there's nothing left in your hands
-	local hide = plr:GetAttribute("ChargePlanted") and 1 or 0
+	local hide = (plr:GetAttribute("ChargePlanted") or plr:GetAttribute("Has_Breach") == 0) and 1 or 0
 	for _, d in ipairs(vm:GetDescendants()) do
 		if d:IsA("BasePart") then d.LocalTransparencyModifier = hide elseif d:IsA("SurfaceGui") then d.Enabled = hide == 0 end
 	end

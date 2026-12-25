@@ -6,7 +6,6 @@ local D = require(script.Parent:WaitForChild("Destruction"))
 local remotes = RS:WaitForChild("MechRemotes")
 local remote = Instance.new("RemoteEvent"); remote.Name = "Rappel"; remote.Parent = remotes
 
-local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local ropes = {} -- player -> {anchor, waist, point, n, top, root}
 local function legs(char, on) -- hips bent so the feet are on the wall, for everyone watching
 	for side, deg in pairs({Left = 44, Right = 34}) do
@@ -34,7 +33,7 @@ remote.OnServerEvent:Connect(function(plr, what, a, b, c)
 	if what == "Stop" or not root then stop(plr); return end
 	if what == "Start" then
 		if plr:GetAttribute("TestSide") ~= "Attack" or typeof(a) ~= "Vector3" or typeof(b) ~= "Vector3" or type(c) ~= "number" then return end
-		if MS:GetAttribute("Mode") == "Match" or plr:GetAttribute("InMenu") then return end
+		if plr:GetAttribute("MatchFrozen") or plr:GetAttribute("InMenu") then return end
 		b = Vector3.new(b.X, 0, b.Z)
 		if not ((a - root.Position).Magnitude < 16 and b.Magnitude > 0.5 and c > a.Y - 1 and c < a.Y + 80) then return end -- (NaN fails too)
 		b = b.Unit

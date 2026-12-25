@@ -1,6 +1,6 @@
 -- Bots for bomb mode: how one bot sees, hears, aims, shoots and walks. What it should be doing (hold a spot,
 -- plant, disable) is decided by MatchServer, which gives it goals. Difficulty is the BOT table in MatchRules.
--- They can't see through walls or barricades, need a moment to react, and their first shots are wild.
+-- They can't see through walls, barricades or smoke, are slowed by barbed wire, need a moment to react, and their first shots are wild.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local PFS = game:GetService("PathfindingService")
@@ -131,7 +131,7 @@ local function visiblePart(b, char)
 	local eye = b.model.Head.Position
 	for _, n in ipairs({"HumanoidRootPart", "Head"}) do
 		local p = char:FindFirstChild(n)
-		if p and clear(eye, p.Position, {b.model, char}) then return p end
+		if p and clear(eye, p.Position, {b.model, char}) and not (_G.Gadgets and _G.Gadgets.smoked(eye, p.Position)) then return p end
 	end
 end
 local function sense(b, now, enemies)
@@ -225,6 +225,7 @@ local function smash(b, dir, now)
 			D.Damage(hit.Instance, hit.Position, "melee", dir)
 			return
 		end
+		if hit and _G.Gadgets and _G.Gadgets.ram(hit.Instance, b.role) then return end
 	end
 end
 local function walk(b, now)
@@ -244,6 +245,7 @@ local function walk(b, now)
 	while wp and flat(wp.Position - b.root.Position).Magnitude < 1.2 do b.at += 1; wp = b.path[b.at] end
 	local to = flat((wp and wp.Position or g.pos) - b.root.Position)
 	if to.Magnitude < 0.3 then b.path = nil; return end
+	b.hum.WalkSpeed = B.WalkSpeed * (_G.Gadgets and _G.Gadgets.slow(b.root.Position, b.role) or 1)
 	b.moving = to.Unit
 	b.hum:Move(b.moving)
 	if flat(b.root.Position - b.movePos).Magnitude > 1 then b.moveT = now; b.movePos = b.root.Position end

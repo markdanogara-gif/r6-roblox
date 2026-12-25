@@ -1,7 +1,8 @@
 -- The testing ground: Testing map 1 played like a clear-the-house drill, apart from live bomb matches (MatchServer).
 -- You start on the selection menu (TestMenu: side, operator, loadout) and only enter once you deploy. The house
 -- then has to be cleared of targets, one floor at a time; when it's empty the drill starts again.
--- Only runs while MatchState.Mode is "Training"; a match closes the menu and hands everyone the full kit as before.
+-- The drill only runs while MatchState.Mode is "Training". A match closes the menu; each round MatchServer asks for
+-- everyone's kit here (matchKit): what they last picked for the side they're on, with a limited number of each.
 -- Player attributes: InMenu, TestSide, Operator, TestSecondary, Kit ("Frag,Claymore"). Drill state: MatchState HouseFloor /
 -- HouseLeft / HouseTotal / HouseEnds. Targets are tagged HouseTarget (TestGroundClient draws their markers).
 local Players = game:GetService("Players")
@@ -9,6 +10,7 @@ local RS = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local CS = game:GetService("CollectionService")
 local L = require(RS:WaitForChild("Loadouts"))
+local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
 local remotes = RS:WaitForChild("MechRemotes")
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local remote = Instance.new("RemoteEvent"); remote.Name = "TestMenu"; remote.Parent = remotes
@@ -75,14 +77,22 @@ end
 
 -- ===== kit =====
 local chosen = {} -- plr -> loadout from L.Check
+local bySide = {} -- plr -> {Attack = the last one picked for that side, Defense = ...}
+local inRound = {} -- plr -> loadout for this round of a match
+local function kitOf(plr) if training() then return chosen[plr] end return inRound[plr] end
+local function carry(plr, kit) -- what every script reads
+	plr:SetAttribute("TestSide", kit.Side); plr:SetAttribute("Operator", kit.Operator)
+	plr:SetAttribute("TestSecondary", kit.Secondary)
+	plr:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
+end
 local function hold(plr, on) -- kept still while the menu is up
 	local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 	if root then root.Anchored = on end
 end
 -- hands out what was picked: the pack every character spawns with has the full kit in it
 local function applyKit(plr, char)
-	local kit = chosen[plr]
-	if not kit or not training() then return end
+	local kit = kitOf(plr)
+	if not kit then return end
 	local pack = plr:WaitForChild("Backpack", 5)
 	if not pack or plr.Character ~= char then return end
 	for i = 1, 20 do -- the pack fills a moment after the character appears
@@ -90,7 +100,7 @@ local function applyKit(plr, char)
 		task.wait(0.05)
 	end
 	task.wait()
-	if chosen[plr] ~= kit or not training() or plr.Character ~= char then return end
+	if kitOf(plr) ~= kit or plr.Character ~= char then return end
 	local allowed = {[kit.Primary] = true, [kit.Secondary] = true}
 	for _, where in ipairs({pack, char}) do
 		for _, t in ipairs(where:GetChildren()) do
@@ -101,7 +111,10 @@ local function applyKit(plr, char)
 	end
 	local extra = L.Tool[kit.Secondary] and ServerStorage:FindFirstChild(L.Tool[kit.Secondary])
 	if extra then extra:Clone().Parent = pack end
-	for g in pairs(L.GadgetInfo) do plr:SetAttribute(L.CountAttr(g), table.find(kit.Gadgets, g) and -1 or 0) end
+	for g in pairs(L.GadgetInfo) do
+		local n = training() and -1 or L.MatchCount[g] or Gd.INFO[g].count
+		plr:SetAttribute(L.CountAttr(g), table.find(kit.Gadgets, g) and n or 0)
+	end
 end
 local function onCharacter(plr, char)
 	char:WaitForChild("HumanoidRootPart", 10)
@@ -130,9 +143,8 @@ remote.OnServerEvent:Connect(function(plr, what, choice)
 		if not kit or not plr:GetAttribute("InMenu") then return end
 		if L.Tool[kit.Secondary] and not ServerStorage:FindFirstChild(L.Tool[kit.Secondary]) then kit.Secondary = L.Secondary[1] end
 		chosen[plr] = kit
-		plr:SetAttribute("TestSide", kit.Side); plr:SetAttribute("Operator", kit.Operator)
-		plr:SetAttribute("TestSecondary", kit.Secondary)
-		plr:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
+		bySide[plr] = bySide[plr] or {}; bySide[plr][kit.Side] = kit
+		carry(plr, kit)
 		plr:SetAttribute("InMenu", nil)
 		if floorNo == 0 then startDrill() end
 		plr:LoadCharacter()
@@ -140,29 +152,29 @@ remote.OnServerEvent:Connect(function(plr, what, choice)
 end)
 
 while not _G.MechRange do task.wait(0.1) end -- MechanicsServer has set up the range
-_G.TestGround = {restart = startDrill} -- the Reset pedestal starts the drill again too
+local function matchKit(plr, side) -- MatchServer, at the start of each round
+	local last, mine = chosen[plr] or {}, bySide[plr] or {}
+	inRound[plr] = mine[side] or L.Check({Side = side, Primary = last.Primary, Secondary = last.Secondary}) -- never picked for this side: the first two gadgets
+	carry(plr, inRound[plr])
+end
+_G.TestGround = {restart = startDrill, matchKit = matchKit} -- the Reset pedestal starts the drill again too
 Players.PlayerAdded:Connect(onPlayer)
 for _, p in ipairs(Players:GetPlayers()) do onPlayer(p) end
-Players.PlayerRemoving:Connect(function(p) chosen[p], lastAsk[p] = nil, nil end)
+Players.PlayerRemoving:Connect(function(p) chosen[p], lastAsk[p], bySide[p], inRound[p] = nil, nil, nil, nil end)
 
 -- a live match takes over the map and the players; the testing ground comes back when it ends
 MS:GetAttributeChangedSignal("Mode"):Connect(function()
 	if training() then
 		for _, p in ipairs(Players:GetPlayers()) do
 			local kit = chosen[p]
-			if kit then p:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
-			else p:SetAttribute("InMenu", true) end -- joined during the match
+			if kit then carry(p, kit) else p:SetAttribute("TestSide", nil); p:SetAttribute("InMenu", true) end -- (nil: joined during the match)
 		end
+		table.clear(inRound)
 		startDrill()
 	else
 		clearTargets()
 		for _, p in ipairs(Players:GetPlayers()) do
-			p:SetAttribute("InMenu", nil); hold(p, false)
-			p:SetAttribute("Kit", nil)
-			for g in pairs(L.GadgetInfo) do -- the match kit isn't counted by these (frags and flashbangs are)
-				local a = L.CountAttr(g)
-				if a:sub(1, 4) == "Has_" then p:SetAttribute(a, nil) end
-			end
+			if p:GetAttribute("InMenu") then p:SetAttribute("InMenu", nil); hold(p, false) end
 		end
 	end
 end)

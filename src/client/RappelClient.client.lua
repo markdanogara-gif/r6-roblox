@@ -3,7 +3,7 @@
 --   W / S up and down, A / D along the wall, hold Sprint to go faster, Crouch (C) turns you upside down and back.
 --   Vault (Space) at a window or door swings you in, through the glass and any barricade. At the top it takes you onto
 --   the roof, near the ground it drops you. The body leans out from the wall with its feet on it. Upside
---   down the view is upside down too, for as long as you hang that way: the mouse, A / D and leaning follow the picture.
+--   down the view is upside down too, for as long as you hang that way: every control follows the picture, so W goes head first down the wall.
 -- _G.Rappelling = true while on the rope. FPControls passes the Vault key on through _G.RappelKey(down), which returns
 -- true when it was used here. The rope everyone sees is made by RappelServer.
 local Players = game:GetService("Players")
@@ -296,6 +296,7 @@ RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, func
 		x = (UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0)
 		y = (UIS:IsKeyDown(Enum.KeyCode.W) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.S) and 1 or 0)
 		if cam.CFrame.RightVector:Dot(w.t) < -0.3 then x = -x end -- looking away from the wall: D is still your right
+		if o.inv > 0.5 then y = -y end -- hanging upside down, W is up the picture, which is down the wall
 	end
 	local fast = Binds.down("Sprint")
 	local rp = solid()
@@ -325,7 +326,7 @@ RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, func
 		lastLook = os.clock()
 		local k = Binds.label("Vault")
 		o.tip = o.y > w.top - 3.2 and o.inv < 0.5 and (k .. "  CLIMB ONTO THE ROOF") or opening() and (k .. "  GO IN") or o.y - w.ground < w.off + 3.5 and (k .. "  LET GO")
-			or ("W / S  CLIMB     A / D  SIDEWAYS     " .. Binds.label("Crouch") .. (o.wantInv == 0 and "  UPSIDE DOWN" or "  TURN UPRIGHT"))
+			or ((o.wantInv == 0 and "W / S  UP / DOWN" or "W / S  DOWN / UP") .. "     A / D  SIDEWAYS     " .. Binds.label("Crouch") .. (o.wantInv == 0 and "  UPSIDE DOWN" or "  TURN UPRIGHT"))
 		hint.Text = o.tip
 	end
 end)
@@ -361,7 +362,7 @@ RunService:BindToRenderStep("RappelFlip", Enum.RenderPriority.Camera.Value + 3, 
 	local pitch, yaw = cam.CFrame:ToEulerAnglesYXZ()
 	if flip > 0.5 and lastYaw then -- the picture is turned over, so the mouse (and recoil) has to turn with it
 		local dy, dp = (yaw - lastYaw + math.pi) % (2 * math.pi) - math.pi, pitch - lastPitch
-		if math.abs(dy) < 0.6 and math.abs(dp) < 0.6 then
+		if math.abs(dy) < 1.5 and math.abs(dp) < 1.5 then
 			yaw, pitch = lastYaw - dy, math.clamp(lastPitch - dp, -1.39, 1.39)
 		end
 	end

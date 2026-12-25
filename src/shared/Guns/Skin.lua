@@ -91,6 +91,7 @@ local function pieces(name) -- name1, name2... in order
 		table.insert(list, require(m))
 	end
 end
+local kept = {} -- the pictures behind the polish: nothing else in the scripts holds them, and once they're cleaned up what wears them turns white
 local function image(w, h, pixels)
 	local img = AssetService:CreateEditableImage({Size = Vector2.new(w, h)})
 	if not img then error("no image memory left") end
@@ -109,7 +110,7 @@ local function channel(pixels, w, h, c) -- one colour of a picture as grey
 end
 
 local done, shiny, wanted, queue, waiting = {}, {}, {}, {}, {} -- queue: names, then jobs for later
-local used, asked, pictures, shinyWaiting = {}, {}, {}, {} -- polished guns: when last asked for, whether asked for, their live pictures, who waits
+local used, asked, shinyWaiting = {}, {}, {} -- polished guns: when last asked for, whether asked for, who waits
 -- real metal and gloss; these pictures have to stay editable, which costs memory, so only what you hold gets them
 local function polish(name, parts, img)
 	local keep = {}
@@ -120,7 +121,7 @@ local function polish(name, parts, img)
 		if CLOTH[name] then
 			local even = buffer.create(8 * 8 * 4)
 			for i = 0, 252, 4 do buffer.writeu32(even, i, math.round(CLOTH[name] * 255) * 0x010101 + 0xFF000000) end
-			maps.RoughnessMap = Content.fromObject(image(8, 8, even))
+			keep[2] = image(8, 8, even); maps.RoughnessMap = Content.fromObject(keep[2])
 		else
 			local sw, sh, surface = picture(name .. "_Surface_")
 			keep[2] = image(sw, sh, channel(surface, sw, sh, 0)); maps.RoughnessMap = Content.fromObject(keep[2])
@@ -138,21 +139,20 @@ local function polish(name, parts, img)
 		for i = 2, 3 do if keep[i] then keep[i]:Destroy() end end
 		warn("Skin: " .. name .. " without polish: " .. tostring(err)); return
 	end
-	if not SHINY[name] then return end
-	pictures[name] = keep
+	kept[name] = keep
 	for _, fn in ipairs(shinyWaiting[name] or {}) do task.spawn(fn) end
 	shinyWaiting[name] = nil
 end
 local function makeRoom(name) -- before one more gun is polished, the one unused for longest goes back to the simple look
 	local n, old = 0, nil
-	for k in pairs(pictures) do
-		n += 1
-		if k ~= name and (not old or used[k] < used[old]) then old = k end
+	for k in pairs(kept) do
+		if SHINY[k] then n += 1 end
+		if SHINY[k] and k ~= name and (not old or used[k] < used[old]) then old = k end
 	end
 	if n < POLISHED or not old then return end
 	shiny[old], asked[old] = nil, nil
-	for _, img in pairs(pictures[old]) do img:Destroy() end
-	pictures[old] = nil
+	for _, img in pairs(kept[old]) do img:Destroy() end
+	kept[old] = nil
 end
 local function load(name)
 	local parts, made = {}, {}

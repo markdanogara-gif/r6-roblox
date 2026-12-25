@@ -13,7 +13,7 @@ local plr = Players.LocalPlayer
 local folder = Instance.new("Folder"); folder.Name = "Operators"; folder.Parent = workspace
 local FAR = 260 -- studs: further away they aren't moved
 local LIE, MOST = 14, 10 -- how long (s) the fallen stay, and how many at once
-local bodies = {} -- {o, gone = when to clear it away}, oldest first
+local bodies = {} -- {o, gone = when to clear it away, at = where he died}, oldest first
 local actors = {} -- character -> {o, root, hum, phase, ...}
 local LOOK = {Attack = "Attacker", Defense = "Defender"}
 
@@ -126,7 +126,7 @@ local function step(a, dt, eye)
 		a.dead = os.clock()
 		local push, head = pushFrom(char, hum, root)
 		Operator.Fall(a.o, a.vel or Vector3.zero, push, head)
-		table.insert(bodies, {o = a.o, gone = a.dead + LIE})
+		table.insert(bodies, {o = a.o, gone = a.dead + LIE, at = root.Position})
 		if me then mine = {o = a.o, t = a.dead, look = workspace.CurrentCamera.CFrame.LookVector, char = char} end
 		return
 	end
@@ -152,6 +152,11 @@ local function step(a, dt, eye)
 	if not a.o then
 		a.o = Operator.New(who, folder, gunOf(char))
 		if not a.o then return end
+		if not a.shown and not me and not Players:GetPlayerFromCharacter(char) then -- a target back on its spot: not on top of its own body
+			for i = #bodies, 1, -1 do
+				if (bodies[i].at - root.Position).Magnitude < 3 then Operator.Remove(table.remove(bodies, i).o) end
+			end
+		end
 		a.shown = true
 		if not me then hide(a, true) end
 	end

@@ -12,11 +12,17 @@ L.Operators = {
 	Defense = {{Id = "Recruit", Name = "RECRUIT", Unit = "DEFENDERS", Specialties = "ANCHOR\nSUPPORT", Difficulty = 1, Speed = 2, Health = 2}},
 }
 -- guns: ids in Guns/Config. Tool = where a gun that isn't in everyone's pack is kept (ServerStorage)
-L.Primary = {"Ridgeback"}
+L.Primary = {"M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Ridgeback"} -- one recruit a side for now, so both sides get them all
 L.Secondary = {"Hornet", "Warden"}
 L.Tool = {Warden = "OldWardenP9"}
 L.GunInfo = {
 	Ridgeback = {Destruction = "Medium", Control = 2, Attachments = {"RED DOT SIGHT", "MUZZLE BRAKE"}},
+	M4 = {Destruction = "Medium", Control = 2, Attachments = {"HOLO SIGHT", "VERTICAL GRIP"}},
+	R4C = {Destruction = "Medium", Control = 3, Attachments = {"HOLO SIGHT", "FLASH HIDER"}},
+	AK12 = {Destruction = "Medium", Control = 4, Attachments = {"RED DOT SIGHT", "MUZZLE BRAKE"}},
+	F2 = {Destruction = "Medium", Control = 4, Attachments = {"RED DOT SIGHT", "FLASH HIDER"}},
+	M590A1 = {Destruction = "High", Control = 2, Attachments = {"GHOST RING SIGHTS"}},
+	TCSG12 = {Destruction = "High", Control = 3, Attachments = {"IRON SIGHTS", "SLUGS"}},
 	Hornet = {Destruction = "Low", Control = 4, Attachments = {"HOLO SIGHT", "FOLDING STOCK"}},
 	Warden = {Destruction = "Low", Control = 1, Attachments = {"IRON SIGHTS"}},
 }

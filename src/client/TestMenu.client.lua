@@ -260,11 +260,11 @@ function pages.OPERATORS()
 	for _, id in ipairs(L.Primary) do table.insert(all, id) end
 	for _, id in ipairs(L.Secondary) do table.insert(all, id) end
 	for i, id in ipairs(all) do
-		local x, y = px + ((i - 1) % 2) * 300, 294 + ((i - 1) // 2) * 134
-		text(content, string.upper(C.Guns[id].Class), 18, x, y, 280, 22, WHITE, FB); text(content, C.Guns[id].Name, 18, x, y + 22, 280, 22, DIM, FM)
-		picture(content, x, y + 46, 220, 74, id)
+		local x, y = px + ((i - 1) % 4) * 200, 290 + ((i - 1) // 4) * 108
+		text(content, string.upper(C.Guns[id].Class), 15, x, y, 196, 20, WHITE, FB); text(content, C.Guns[id].Name, 16, x, y + 18, 196, 20, DIM, FM)
+		picture(content, x, y + 38, 170, 58, id)
 	end
-	local gy = 294 + math.ceil(#all / 2) * 134 + 10
+	local gy = 290 + math.ceil(#all / 4) * 108 + 8
 	text(content, "GADGETS", 30, px, gy, 400, 36, WHITE, FN)
 	local gs = L.Gadgets[pick.Side]
 	for i, g in ipairs(gs) do
@@ -335,11 +335,11 @@ function pages.LOADOUT()
 			text(stats, label, 18, 22, yy, 210, 22, DIM, FB); text(stats, value, 22, 22, yy + 22, 210, 26, WHITE, FN)
 			box(stats, 22, yy + 50, 214, 5, WHITE, 0.75); box(stats, 22, yy + 50, 214 * math.clamp(k, 0, 1), 5, WHITE)
 		end
-		meter("DAMAGE", tostring(g.Damage), g.Damage / 100, y)
-		meter("FIRE RATE", table.find(g.Modes, "Auto") and math.floor(60 / g.Rate / 10 + 0.5) * 10 .. " RPM" or "SINGLE SHOT", 60 / g.Rate / 1200, y + 68)
+		meter("DAMAGE", g.Pellets and g.Damage .. " x " .. g.Pellets or tostring(g.Damage), g.Damage / 100, y)
+		meter("FIRE RATE", table.find(g.Modes, "Auto") and math.floor(60 / g.Rate / 10 + 0.5) * 10 .. " RPM" or g.Modes[1] == "Pump" and "PUMP ACTION" or "SINGLE SHOT", 60 / g.Rate / 1200, y + 68)
 		text(stats, "DESTRUCTION", 18, 268, y, 220, 22, DIM, FB)
 		local ic = box(stats, 268, y + 26, 30, 30, WHITE)
-		for n, p in ipairs({{5, 5, 8}, {17, 9, 7}, {8, 18, 7}, {20, 20, 5}}) do if n <= (info.Destruction == "Low" and 2 or 4) then round(box(ic, p[1], p[2], p[3], p[3], DARK)) end end
+		for n, p in ipairs({{5, 5, 8}, {17, 9, 7}, {8, 18, 7}, {20, 20, 5}}) do if n <= (info.Destruction == "Low" and 2 or info.Destruction == "Medium" and 3 or 4) then round(box(ic, p[1], p[2], p[3], p[3], DARK)) end end
 		text(stats, info.Destruction, 22, 310, y + 26, 180, 30, WHITE, FB)
 		text(stats, "CONTROL DIFFICULTY", 18, 268, y + 68, 240, 22, DIM, FB); dots(stats, 268, y + 98, info.Control, 5, 14)
 		for n, a in ipairs(info.Attachments) do

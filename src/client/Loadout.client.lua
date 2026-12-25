@@ -1,5 +1,5 @@
 -- Loadout + weapon switching (replaces Roblox's default backpack bar):
---   Primary (1) = assault rifle, Secondary (2) = SMG 11 (or what was picked on the selection menu), mouse wheel cycles between the two guns.
+--   Primary (1) and Secondary (2) = what was picked on the selection menu, mouse wheel cycles between the two guns.
 --   The breach charge's key (3) takes it out; once one is placed, the same key or Detonate (4) blows it. A thrown nitro
 --   cell goes off the same way. Other gadgets: GadgetClient (placed) and GrenadeClient (thrown).
 -- Keys come from the Binds module, so they follow the Settings > Controls rebinds.
@@ -22,10 +22,11 @@ local L = require(RS:WaitForChild("Loadouts"))
 local GUNS = {"Ridgeback", "Hornet"}
 local MatchState = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local function pickedGuns() -- what was picked on the selection menu
+	GUNS[1] = plr:GetAttribute("TestPrimary") or "Ridgeback"
 	GUNS[2] = plr:GetAttribute("TestSecondary") or "Hornet"
 end
 pickedGuns()
-plr:GetAttributeChangedSignal("TestSecondary"):Connect(pickedGuns)
+for _, a in ipairs({"TestPrimary", "TestSecondary"}) do plr:GetAttributeChangedSignal(a):Connect(pickedGuns) end
 local CHARGE = "Breach Charge"
 local function findTool(match)
 	for _, where in ipairs({plr.Character, plr:FindFirstChild("Backpack")}) do

@@ -121,6 +121,57 @@ function Icons.pistol(c, col)     -- 64 x 22, handgun
 	rect(c, 20, 10, 8, 12, col, -14, 2)
 	rect(c, 29, 11, 6, 2, col); rect(c, 34, 11, 2, 4, col)
 end
+function Icons.M4(c, col)         -- 64 x 22, carbine with a collapsing stock and a front sight tower
+	rect(c, 0, 5, 9, 4, col, nil, 1); rect(c, 0, 5, 3, 9, col, nil, 1); rect(c, 3, 9, 6, 2, col, 12) -- stock
+	rect(c, 9, 6, 6, 2, col)
+	rect(c, 14, 5, 17, 8, col, nil, 1)
+	rect(c, 30, 5, 17, 6, col, nil, 1)
+	rect(c, 47, 7, 14, 2, col); rect(c, 50, 2, 2, 6, col); rect(c, 60, 6, 4, 4, col)
+	rect(c, 14, 3, 32, 2, col); rect(c, 18, 0, 9, 4, col, nil, 1)
+	rect(c, 25, 12, 5, 9, col, 9, 1); rect(c, 14, 12, 4, 8, col, -18, 1)
+end
+function Icons.R4C(c, col)        -- the short one, with a grip under the handguard
+	rect(c, 3, 5, 9, 4, col, nil, 1); rect(c, 3, 5, 3, 9, col, nil, 1)
+	rect(c, 12, 6, 6, 2, col)
+	rect(c, 17, 5, 17, 8, col, nil, 1)
+	rect(c, 33, 5, 19, 6, col, nil, 1); rect(c, 42, 11, 4, 8, col, nil, 1)
+	rect(c, 52, 7, 5, 2, col); rect(c, 56, 6, 5, 4, col)
+	rect(c, 17, 3, 34, 2, col); rect(c, 21, 0, 9, 4, col, nil, 1)
+	rect(c, 28, 12, 5, 9, col, 9, 1); rect(c, 17, 12, 4, 8, col, -18, 1)
+end
+function Icons.AK12(c, col)       -- curved magazine, gas tube over the barrel
+	rect(c, 0, 5, 3, 11, col, nil, 1); rect(c, 2, 6, 12, 4, col); rect(c, 2, 11, 9, 2, col, -14)
+	rect(c, 13, 5, 20, 7, col, nil, 1)
+	rect(c, 32, 5, 14, 6, col, nil, 1); rect(c, 45, 4, 8, 3, col)
+	rect(c, 46, 8, 14, 2, col); rect(c, 53, 3, 2, 6, col); rect(c, 58, 7, 6, 4, col)
+	rect(c, 15, 3, 30, 2, col); rect(c, 19, 0, 8, 4, col, nil, 1)
+	rect(c, 27, 11, 6, 6, col, 10, 1); rect(c, 30, 15, 6, 6, col, 28, 1)
+	rect(c, 15, 11, 4, 9, col, -18, 1)
+end
+function Icons.F2(c, col)         -- bullpup: long carry handle, magazine behind the grip
+	rect(c, 4, 6, 26, 9, col, nil, 2); rect(c, 4, 6, 4, 12, col, nil, 1)
+	rect(c, 28, 7, 20, 7, col, nil, 1)
+	rect(c, 20, 1, 27, 3, col, nil, 1); rect(c, 20, 2, 3, 6, col); rect(c, 44, 2, 3, 6, col)
+	rect(c, 47, 9, 13, 2, col); rect(c, 57, 8, 6, 4, col)
+	rect(c, 16, 14, 6, 8, col, nil, 1); rect(c, 30, 13, 4, 8, col, -12, 1)
+	rect(c, 34, 18, 11, 2, col); rect(c, 43, 13, 2, 6, col)
+end
+function Icons.M590A1(c, col)     -- pump shotgun: barrel over a tube
+	rect(c, 0, 8, 3, 9, col, nil, 1); rect(c, 2, 9, 14, 4, col, -8, 1); rect(c, 2, 11, 9, 4, col, nil, 1)
+	rect(c, 14, 5, 15, 8, col, nil, 1)
+	rect(c, 28, 5, 36, 3, col); rect(c, 28, 9, 30, 3, col, nil, 1)
+	rect(c, 36, 8, 13, 6, col, nil, 1)
+	rect(c, 61, 3, 2, 3, col); rect(c, 18, 3, 4, 2, col)
+	rect(c, 19, 13, 7, 2, col); rect(c, 12, 11, 4, 7, col, 24, 1)
+end
+function Icons.TCSG12(c, col)     -- rifle-shaped shotgun: fat handguard, deep straight magazine
+	rect(c, 0, 5, 3, 11, col, nil, 1); rect(c, 2, 6, 13, 6, col)
+	rect(c, 14, 5, 19, 8, col, nil, 1)
+	rect(c, 33, 4, 17, 8, col, nil, 2)
+	rect(c, 50, 6, 12, 4, col); rect(c, 52, 2, 2, 5, col)
+	rect(c, 14, 3, 19, 2, col); rect(c, 19, 0, 9, 4, col, nil, 1)
+	rect(c, 25, 12, 7, 10, col, 4, 1); rect(c, 14, 12, 4, 8, col, -18, 1)
+end
 Icons.Ridgeback, Icons.Hornet, Icons.Warden = Icons.rifle, Icons.smg, Icons.pistol
 function Icons.camera(c)          -- 30 x 20, drone camera
 	rect(c, 0, 2, 20, 16, WHITE, nil, 3)
@@ -861,7 +912,7 @@ local ammo = {}
 for _, id in ipairs(GunCfg.Order) do local g = GunCfg.Guns[id]; ammo[id] = {g.Mag + (g.Chamber and 1 or 0), g.Reserve} end
 local equipped, lastPrimary = nil, nil
 local loadout = {}
-local function isSecondary(id) local g = GunCfg.Guns[id]; return g and g.Class == "Pistol" end
+local function isSecondary(id) return table.find(Loadouts.Secondary, id) ~= nil end
 function drawGun(c, id, col)
 	for _, d in ipairs(c:GetChildren()) do if d:IsA("GuiObject") then d:Destroy() end end -- keep the icon's UIScale
 	local fn = Icons[id] or Icons.rifle

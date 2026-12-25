@@ -30,6 +30,9 @@ local trigger, aiming, adsK = false, false, 0
 local nextShot, lastShot, shotIdx = 0, 0, 0
 local pendP, pendY, recoverPool = 0, 0, 0
 local kick, swayX, swayY, bobT = 0, 0, 0, 0
+local vmAt -- where the gun was drawn last frame
+local pumpT = 0 -- when the pump last started moving
+local shells, ejected = 0, true -- shells to load in this reload; whether the last case has been thrown out
 local inspectT = nil -- I: weapon inspect start time
 -- declared up here because vmRoot / unequip use them (declaring them further down made them nil globals
 -- there, which errored every frame and broke ADS and firing)
@@ -105,16 +108,17 @@ task.spawn(function()
 end)
 
 local function mode() return g and g.Modes[modeIdx[cur] or 1] or "" end
+local function shellByShell() return g ~= nil and g.ReloadShell ~= nil end
 local function showAmmo()
 	if not cur then plr:SetAttribute("AmmoText", ""); plr:SetAttribute("FireMode", ""); return end
 	local a = ammo[cur]
-	plr:SetAttribute("AmmoText", reloading and "RELOADING" or (a[1] .. " / " .. a[2]))
+	plr:SetAttribute("AmmoText", reloading and not shellByShell() and "RELOADING" or (a[1] .. " / " .. a[2]))
 	plr:SetAttribute("FireMode", mode())
 end
 
 R.State.OnClientEvent:Connect(function(id, mag, reserve)
 	ammo[id] = {mag, reserve}
-	if id == cur and not reloading then showAmmo() end
+	if id == cur and (not reloading or shellByShell()) then showAmmo() end
 end)
 
 mech.Hit.OnClientEvent:Connect(function(head)
@@ -127,12 +131,74 @@ local function buildViewmodel(id)
 	vm, vmParts = M.Build(id, true, true)
 	vm.Name = "GunViewmodel"
 	arms = Arms.New(vm)
+	for _, e in ipairs(vmParts) do if e[1].Name == "Shell" then e[1].Transparency = 1 end end -- only seen on its way into the tube
 	magAt = CFrame.new(0, -0.4, -0.55)
 	for _, e in ipairs(vmParts) do if e[1].Name == spec.Mag then magAt = CFrame.new(e[2].Position) end end
 	vm.Parent = cam
 end
 
 local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+
+-- ===== moving parts (spec.Moves in Guns/Models) =====
+-- how far back the bolt is, 0 to 1: it cycles with every shot and stays back on an empty magazine
+local function boltBack(now)
+	local u = (now - lastShot) / math.min(g.Rate * 0.9, 0.1)
+	local back = u < 0.35 and u / 0.35 or math.max(0, 1 - (u - 0.35) / 0.65)
+	local f = spec.Finish
+	if reloading and reloadEmpty and f then
+		local k = (now - reloadT0) / reloadDur
+		if f.how == "Catch" then return k < 0.8 and 1 or math.max(0, 1 - (k - 0.8) / 0.02) end
+		return ease((k - 0.75) / 0.08) * (1 - math.clamp((k - 0.845) / 0.025, 0, 1))
+	end
+	if spec.Moves.Bolt and spec.Moves.Bolt.lock and ammo[cur][1] <= 0 and u > 0.35 then return 1 end
+	return back
+end
+local function pumpBack(now) local u = now - pumpT; return ease(u / 0.15) * (1 - ease((u - 0.2) / 0.17)) end
+-- loading shells: seconds into the reload -> which part of the current shell's trip we're in (0 to 1), or nil
+local function shellTrip(now)
+	if not (reloading and g.ReloadShell) then return nil end
+	local t = now - reloadT0 - g.ReloadStart
+	if t < 0 or t >= shells * g.ReloadShell then return nil end
+	return (t % g.ReloadShell) / g.ReloadShell
+end
+-- where a named part is: its place in the gun, then whatever moves it
+local function partAt(name, o, now)
+	local m = spec.Moves and spec.Moves[name]
+	if not m then return o end
+	local k = name == "Trigger" and ((trigger or now - lastShot < 0.08) and 1 or 0) or (name == "Pump" or spec.Moves.Pump) and pumpBack(now) or name == "Charge" and 0 or boltBack(now)
+	if name == "Charge" and reloading and reloadEmpty and spec.Finish and spec.Finish.part == "Charge" then k = boltBack(now) end
+	if m.turn then return CFrame.new(m.pivot) * CFrame.Angles(math.rad(m.turn) * k, 0, 0) * CFrame.new(-m.pivot) * o end
+	return CFrame.new(m.d * k) * o
+end
+-- the magazine on its way out and in: straight down, or rocked about its front edge first (spec.MagTurn = {pivot, degrees})
+local function magMove()
+	local k = (os.clock() - reloadT0) / reloadDur
+	local out = ease((k - 0.15) / 0.15) * (1 - ease((k - 0.5) / 0.15))
+	local cf = CFrame.new(0, -1.2 * out, 0.2 * out)
+	local t = spec.MagTurn
+	if t then
+		local turn = math.rad(t.deg) * math.min(1, out * 2.5)
+		cf = CFrame.new(0, -1.2 * math.max(0, out - 0.15), 0.1 * out) * CFrame.new(t.pivot) * CFrame.Angles(turn, 0, 0) * CFrame.new(-t.pivot)
+	end
+	return cf, k, out
+end
+local function eject() -- a spent case out of the port
+	if not spec.Port or not vm or not vmAt then return end
+	ejected = true
+	local shot = g.Class:find("hotgun") ~= nil
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Cylinder; p.Size = shot and Vector3.new(0.26, 0.085, 0.085) or Vector3.new(0.17, 0.04, 0.04)
+	p.Color = shot and Color3.fromRGB(150, 32, 26) or Color3.fromRGB(196, 158, 84)
+	p.Material = shot and Enum.Material.SmoothPlastic or Enum.Material.Metal
+	p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	local at = vmAt * CFrame.new(spec.Port)
+	p.CFrame = at * CFrame.Angles(0, math.rad(90), 0)
+	p.Parent = workspace
+	local me = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+	p.AssemblyLinearVelocity = at.RightVector * (7 + math.random() * 3) + at.UpVector * (4 + math.random() * 2) + at.LookVector * -1.5 + (me and me.AssemblyLinearVelocity or Vector3.zero)
+	p.AssemblyAngularVelocity = Vector3.new(math.random() * 30 - 15, math.random() * 30 - 15, math.random() * 20)
+	Debris:AddItem(p, 0.7)
+end
 
 local function vmRoot()
 	if not vm then return end
@@ -160,7 +226,17 @@ local function vmRoot()
 	if reloading then
 		local k = (os.clock() - reloadT0) / reloadDur
 		local t = ease(k / 0.18) * (1 - ease((k - 0.82) / 0.18))
-		off = off * CFrame.new(-0.15 * t, -0.15 * t, 0.1 * t) * CFrame.Angles(math.rad(12) * t, 0, math.rad(28) * t)
+		if g.ReloadShell then -- muzzle up and rolled away, so the loading port underneath faces you
+			local now = os.clock() - reloadT0
+			t = ease(now / 0.35) * (1 - ease((now - g.ReloadStart - shells * g.ReloadShell) / 0.3))
+			off = off * CFrame.new(-0.12 * t, 0.08 * t, 0.1 * t) * CFrame.Angles(math.rad(20) * t, math.rad(8) * t, math.rad(-38) * t)
+		else
+			off = off * CFrame.new(-0.15 * t, -0.15 * t, 0.1 * t) * CFrame.Angles(math.rad(12) * t, 0, math.rad(28) * t)
+		end
+	end
+	if spec.Moves and spec.Moves.Pump then -- racking tugs the gun about
+		local p = pumpBack(os.clock())
+		off = off * CFrame.new(0, -0.03 * p, 0.07 * p) * CFrame.Angles(math.rad(-2.5) * p, 0, math.rad(4) * p)
 	end
 	-- idle pose: muzzle angled slightly in toward the crosshair, slight roll (gone when aiming)
 	local hipK = 1 - ease(adsK)
@@ -191,30 +267,65 @@ local function vmRoot()
 end
 
 local function poseViewmodel(root)
+	local now = os.clock()
+	vmAt = root
+	local magCf, k, out = magMove()
+	local swap = reloading and not g.ReloadShell
+	-- the left hand first: a shell in its fingers moves with it
+	local pose, lHand = spec.LeftPose, spec.LeftHand
+	if spec.Moves and spec.Moves.Pump then lHand = CFrame.new(spec.Moves.Pump.d * pumpBack(now)) * lHand end
+	local shellCf
+	if swap then
+		local onMag = magCf * magAt * CFrame.new(0, -0.04, -0.08)
+		local f = reloadEmpty and spec.Finish
+		local reach = ease(k / 0.14) * (1 - ease((k - (f and 0.66 or 0.68)) / (f and 0.08 or 0.16)))
+		if reach > 0.5 then pose = "Hold" end
+		lHand = lHand:Lerp(onMag, reach)
+		if f and k > 0.66 then -- then the bolt: pull it back and let go, or hit its catch
+			local onBolt = f.hand
+			if f.how == "Pull" then onBolt = CFrame.new(spec.Moves[f.part].d * boltBack(now)) * onBolt
+			else onBolt = CFrame.new(-0.12 * (1 - ease((k - 0.76) / 0.04)), 0, 0) * onBolt end
+			local on = ease((k - 0.67) / 0.07) * (1 - ease((k - 0.87) / 0.12))
+			lHand = (k < 0.74 and onMag or spec.LeftHand):Lerp(onBolt, on)
+			pose = on > 0.45 and f.pose or (k < 0.74 and "Hold" or spec.LeftPose)
+		end
+	elseif reloading then
+		local p = shellTrip(now)
+		local t = now - reloadT0
+		local feed = spec.Feed -- where a shell goes in; from below and behind, then pushed forward
+		local low = feed * CFrame.new(-0.25, -0.95, 0.35)
+		if p then
+			local up, push = ease((p - 0.1) / 0.42), ease((p - 0.52) / 0.2)
+			local back = ease((p - 0.8) / 0.2)
+			shellCf = low:Lerp(feed, up) * CFrame.new(0, 0, -spec.FeedPush * push)
+			if p > 0.76 then shellCf = nil end
+			lHand = low:Lerp(feed, up * (1 - back)) * CFrame.new(0, 0, -spec.FeedPush * 0.6 * push * (1 - back)) * spec.FeedHand
+			if t < g.ReloadStart + 0.12 then lHand = spec.LeftHand:Lerp(lHand, ease((t - g.ReloadStart) / 0.12 + 0.5)) end
+			pose = "Hold"
+		elseif t < g.ReloadStart then
+			lHand = lHand:Lerp(low * spec.FeedHand, ease(t / g.ReloadStart) * 0.5)
+		else
+			local e = ease((t - g.ReloadStart - shells * g.ReloadShell) / math.max(0.05, g.ReloadEnd * 0.8))
+			lHand = (low * spec.FeedHand):Lerp(lHand, e)
+		end
+	end
 	for _, e in ipairs(vmParts) do
 		local p, o = e[1], e[2]
-		if p.Name == spec.Mag and reloading then
-			local k = (os.clock() - reloadT0) / reloadDur
-			local out = ease((k - 0.15) / 0.15) * (1 - ease((k - 0.5) / 0.15))
-			o = CFrame.new(0, -1.2 * out, 0.2 * out) * o
-			p.Transparency = (k > 0.3 and k < 0.5) and 1 or 0
-		elseif p.Name == spec.Mag then p.Transparency = 0 end
+		if p.Name == spec.Mag then
+			p.Transparency = (swap and k > 0.3 and k < 0.5) and 1 or 0
+			if swap then o = magCf * o end
+		elseif p.Name == "Shell" then
+			p.Transparency = shellCf and 0 or 1
+			if shellCf then o = shellCf end
+		else o = partAt(p.Name, o, now) end
 		p.CFrame = root * o
 	end
-	-- arms: right hand on the grip, left on the handguard (or on the magazine while reloading)
+	if not ejected and now - pumpT > 0.12 then eject() end
+	-- arms: right hand on the grip, left on the handguard (or busy with the reload)
 	local view = cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0)
 	Arms.Pose(arms, 1, "Grip", root * spec.RightHand, Arms.Shoulder(view, 1))
 	if Melee.Knife() then Arms.Hide(arms, -1); return end -- that arm is stabbing (MeleeClient)
-	local pose, lHand = spec.LeftPose, root * spec.LeftHand
-	if reloading then
-		local k = (os.clock() - reloadT0) / reloadDur
-		local out = ease((k - 0.15) / 0.15) * (1 - ease((k - 0.5) / 0.15)) -- same as the magazine
-		local onMag = root * CFrame.new(0, -1.2 * out, 0.2 * out) * magAt * CFrame.new(0, -0.04, -0.08)
-		local reach = ease(k / 0.14) * (1 - ease((k - 0.68) / 0.16))
-		if reach > 0.5 then pose = "Hold" end
-		lHand = lHand:Lerp(onMag, reach)
-	end
-	Arms.Pose(arms, -1, pose, lHand, Arms.Shoulder(view, -1))
+	Arms.Pose(arms, -1, pose, root * lHand, Arms.Shoulder(view, -1))
 end
 
 -- ===== equip / unequip =====
@@ -230,9 +341,11 @@ local function equip(tool)
 	if not C.Guns[id] then return end
 	cur, curTool, g, spec = id, tool, C.Guns[id], M.Specs[id]
 	equipT = os.clock(); reloading = false; adsK = 0; shotIdx = 0
+	lastShot, pumpT, ejected = 0, 0, true
 	nextShot = os.clock() + g.Equip
 	buildViewmodel(id)
 	if not vm:GetAttribute("Skinned") then Skin.OnReady(id, function() if cur == id then buildViewmodel(id) end end) end
+	if not vm:GetAttribute("Polished") then Skin.OnReady(id, function() if cur == id then buildViewmodel(id) end end, true) end
 	showAmmo()
 end
 local function hookChar(char)
@@ -249,6 +362,15 @@ local function hookChar(char)
 	local hum = char:WaitForChild("Humanoid")
 	hum.Died:Connect(unequip)
 end
+-- have what was picked ready, polish and all, before it's drawn
+local function warm()
+	for _, a in ipairs({"TestSecondary", "TestPrimary"}) do
+		local id = plr:GetAttribute(a)
+		if id and C.Guns[id] then Skin.Get(id, true) end
+	end
+end
+for _, a in ipairs({"TestPrimary", "TestSecondary"}) do plr:GetAttributeChangedSignal(a):Connect(warm) end
+warm()
 -- ===== put the gun away while reinforcing =====
 -- FPControls shows gloved hands pushing the plate; the held tool is unequipped for the hold
 -- (so no second pair of arms, and other players see it put away), then re-equipped after.
@@ -287,20 +409,36 @@ end)
 if plr.Character then hookChar(plr.Character) end
 
 -- ===== reload =====
+local function rack(case) -- work the pump; case = there's a spent one to throw out
+	pumpT = os.clock()
+	ejected = not case
+	named("Chamber", 0.7, 0.9)
+end
 local function reload()
-	if not cur or reloading then return end
+	if not cur or reloading or os.clock() - pumpT < 0.4 then return end
 	local a = ammo[cur]
 	local full = g.Mag + (g.Chamber and 1 or 0)
 	if a[1] >= full or a[2] <= 0 then return end
 	local id, gg = cur, g
 	reloadEmpty = a[1] <= 0
 	reloading, reloadT0 = true, os.clock()
-	reloadDur = reloadEmpty and gg.ReloadEmpty or gg.ReloadTac
+	if gg.ReloadShell then
+		shells = math.min((reloadEmpty and gg.Mag or full) - a[1], a[2])
+		reloadDur = gg.ReloadStart + shells * gg.ReloadShell + gg.ReloadEnd + (reloadEmpty and gg.ReloadRack or 0)
+	else reloadDur = reloadEmpty and gg.ReloadEmpty or gg.ReloadTac end
 	trigger = false
 	R.Reload:FireServer(id)
 	showAmmo()
 	local myT0 = reloadT0
 	local function still() return reloading and reloadT0 == myT0 and cur == id end
+	if gg.ReloadShell then -- the count comes from the server as each one goes in
+		for i = 1, shells do
+			task.delay(gg.ReloadStart + gg.ReloadShell * (i - 0.4), function() if still() then named("MagIn", 0.45, 1.5) end end)
+		end
+		if reloadEmpty then task.delay(reloadDur - gg.ReloadRack, function() if still() then rack(false) end end) end
+		task.delay(reloadDur, function() if still() then reloading = false; showAmmo() end end)
+		return
+	end
 	task.delay(reloadDur * 0.2, function() if still() then named("MagOut", 0.5) end end)
 	task.delay(reloadDur * 0.55, function() if still() then named("MagIn", 0.6) end end)
 	if reloadEmpty then task.delay(reloadDur * 0.82, function() if still() then named("Chamber", 0.6) end end) end
@@ -383,15 +521,18 @@ local function shoot()
 	-- local effects
 	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {plr.Character, cam}
-	local res = workspace:Raycast(cf.Position, dir * C.Shared.MaxRange, params)
-	local hitPos = res and res.Position or cf.Position + dir * C.Shared.MaxRange
-	if res and _G.BulletHole then _G.BulletHole(res, dir, seed) end -- shown at once, before the server answers
 	local root = vmRoot()
-	if root then
-		local muzzle = root * CFrame.new(spec.Muzzle)
-		flash(muzzle)
-		if math.random() < 0.6 then tracer(muzzle.Position, hitPos, 0.035, 0.03) end
+	local muzzle = root and root * CFrame.new(spec.Muzzle)
+	for i, d in ipairs(g.Pellets and C.Pellets(g, dir, seed) or {dir}) do
+		local res = workspace:Raycast(cf.Position, d * C.Shared.MaxRange, params)
+		if res and _G.BulletHole then _G.BulletHole(res, d, g.Pellets and seed + i or seed) end -- shown at once, before the server answers
+		if muzzle and math.random() < 0.6 then tracer(muzzle.Position, res and res.Position or cf.Position + d * C.Shared.MaxRange, 0.035, 0.03) end
 	end
+	if muzzle then flash(muzzle) end
+	if spec.Moves and spec.Moves.Pump then
+		local id = cur
+		task.delay(0.12, function() if cur == id and lastShot == now then rack(true) end end)
+	else eject() end
 	sound(g.Sounds.Fire, g.Sounds.FireVol, g.Sounds.FirePitch * (0.97 + math.random() * 0.06), nil, g.Sounds.FireStart)
 	-- recoil: learnable pattern + a little jitter
 	local p = C.Recoil(g, shotIdx)
@@ -471,10 +612,15 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 	if cur then
 		local now = os.clock()
 		local free = cursorFree()
+		if trigger and reloading and g.ReloadShell and ammo[cur][1] > 0 and not free then -- a shot stops the loading
+			reloading = false
+			if reloadEmpty then rack(false) end
+			nextShot = now + (reloadEmpty and 0.5 or 0.2)
+		end
 		if trigger and not free and not reloading and not Melee.State() and now >= nextShot then
 			shoot()
 			nextShot = (now - nextShot > g.Rate) and (now + g.Rate) or (nextShot + g.Rate)
-			if mode() == "Single" then trigger = false end
+			if mode() ~= "Auto" then trigger = false end
 		end
 		local want = (aiming and not reloading and not Melee.State() and not free) and 1 or 0
 		-- coming straight out of a sprint (or right-clicking during one) the sights come up ~1.8x slower

@@ -16,6 +16,12 @@ local SIDES = {1, -1}
 local FLIP = {[1] = "", [-1] = "L"}
 local HOLD = { -- where the grip is from the chest, and how far along the gun the other hand holds it
 	Ridgeback = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.15, -1.18), pose = "Support"},
+	M4 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.15, -1.15), pose = "Support"},
+	R4C = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.15, -1.12), pose = "Support"},
+	AK12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.15, -1.18), pose = "Support"},
+	F2 = {at = V(0.32, 0.84, -1.30), left = CF(-0.02, 0.13, -0.72), pose = "Support"},
+	M590A1 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.08, -1.18), pose = "Support"},
+	TCSG12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.12, -1.18), pose = "Support"},
 	Hornet = {at = V(0.32, 0.88, -1.0), left = CF(-0.02, 0.05, -0.62), pose = "Support"},
 	Warden = {at = V(0.12, 0.98, -1.42), pose = "Hold"},
 }

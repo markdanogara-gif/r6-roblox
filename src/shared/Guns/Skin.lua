@@ -4,7 +4,7 @@
 -- until one is ready (or if a client can't build meshes) the simple part-built versions show instead.
 --   Skin.Get(name, shiny)  -> {Part = {part = MeshPart to clone, c = its middle, w = wrist}} or nil (then it starts loading)
 --   Skin.OnReady(name, fn) -> fn() once it's there (at once if it already is)
--- shiny = the first-person set: real metal and polish, only for guns. Left limbs and hands: "L" .. name of the right one.
+-- shiny = the first-person set: real metal and polish for guns, matt cloth for gloves and sleeves. Left limbs and hands: "L" .. name of the right one.
 local AssetService = game:GetService("AssetService")
 local RS = game:GetService("ReplicatedStorage")
 local Skins = script.Parent:WaitForChild("Skins")
@@ -17,6 +17,7 @@ for i = 1, BASE do digit[string.byte(ALPHABET, i)] = i - 1 end
 local MIRROR = {Hands = {"Grip", "Hold", "Support", "Open", "Press"}, SleeveAttack = {}, SleeveDefense = {},
 	Attacker = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}, Defender = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}}
 local SHINY = {Ridgeback = true, Hornet = true, Warden = true}
+local CLOTH = {Hands = 0.85, SleeveAttack = 0.95, SleeveDefense = 0.95} -- how rough: without this they shine like plastic up close
 
 local slice = os.clock()
 local me = game:GetService("Players").LocalPlayer
@@ -107,17 +108,24 @@ local function channel(pixels, w, h, c) -- one colour of a picture as grey
 end
 
 local done, shiny, wanted, queue, waiting = {}, {}, {}, {}, {} -- queue: names, then jobs for later
--- real metal and gloss; these pictures have to stay editable, which costs memory, so only the guns get them
+-- real metal and gloss; these pictures have to stay editable, which costs memory, so only what you hold gets them
 local function polish(name, parts, img)
 	local ok, err = pcall(function()
-		local sw, sh, surface = picture(name .. "_Surface_")
-		local look = AssetService:CreateSurfaceAppearanceAsync({ColorMap = Content.fromObject(img),
-			RoughnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 0))),
-			MetalnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 1)))})
+		local maps = {ColorMap = Content.fromObject(img)}
+		if CLOTH[name] then
+			local even = buffer.create(8 * 8 * 4)
+			for i = 0, 252, 4 do buffer.writeu32(even, i, math.round(CLOTH[name] * 255) * 0x010101 + 0xFF000000) end
+			maps.RoughnessMap = Content.fromObject(image(8, 8, even))
+		else
+			local sw, sh, surface = picture(name .. "_Surface_")
+			maps.RoughnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 0)))
+			maps.MetalnessMap = Content.fromObject(image(sw, sh, channel(surface, sw, sh, 1)))
+		end
+		local look = AssetService:CreateSurfaceAppearanceAsync(maps)
 		local set = {}
 		for key, e in pairs(parts) do
 			local p = e.part:Clone(); look:Clone().Parent = p
-			set[key] = {part = p, c = e.c}
+			set[key] = {part = p, c = e.c, w = e.w}
 		end
 		shiny[name] = set
 	end)
@@ -146,7 +154,7 @@ local function load(name)
 	done[name] = parts
 	for _, fn in ipairs(waiting[name] or {}) do task.spawn(fn) end
 	waiting[name] = nil
-	if SHINY[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
+	if SHINY[name] or CLOTH[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
 	if small then img:Destroy() end
 end
 

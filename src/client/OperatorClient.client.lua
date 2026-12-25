@@ -65,10 +65,10 @@ for _, p in ipairs(Players:GetPlayers()) do player(p) end
 -- match bots are tagged (they sit in the round's folder); targets are put straight into the workspace
 CS:GetInstanceAddedSignal("MatchBot"):Connect(add)
 for _, m in ipairs(CS:GetTagged("MatchBot")) do add(m) end
-local function dummy(m)
-	if m:IsA("Model") and m ~= plr.Character and not Players:GetPlayerFromCharacter(m) and m:FindFirstChildOfClass("Humanoid") and m:FindFirstChild("Torso") then add(m) end
+local function dummy(m) -- by name: the body can arrive from the server a moment after the model
+	if m:IsA("Model") and (m.Name == "TestDummy" or m.Name == "Target") then add(m) end
 end
-workspace.ChildAdded:Connect(function(m) task.defer(dummy, m) end)
+workspace.ChildAdded:Connect(dummy)
 for _, m in ipairs(workspace:GetChildren()) do dummy(m) end
 
 local function step(a, dt, eye)

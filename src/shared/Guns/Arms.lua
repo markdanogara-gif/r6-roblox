@@ -84,7 +84,7 @@ if game:GetService("RunService"):IsClient() then ready() end -- start building t
 
 local function make(rig, key, side, sleeve)
 	if rig.skin then
-		local set = Skin.Get(sleeve and rig.skin or "Hands")
+		local set = Skin.Get(sleeve and rig.skin or "Hands", true)
 		local e = set[(side < 0 and not sleeve) and "L" .. key or key]
 		local p = e.part:Clone(); p.CastShadow = false
 		return p, e

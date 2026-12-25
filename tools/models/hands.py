@@ -56,13 +56,13 @@ def sleeve(who):
         q = i / (n - 1); z = q - .5; r = .098 + .052 * min(1, q / .62) ** .8 - .012 * max(0, (q - .7) / .3)
         for j in range(k):
             t = 2 * math.pi * j / k
-            w = (.009 * math.sin(q * 44 + 1.9 * math.sin(t * 2 + q * 9)) * (.3 + q) + .006 * math.sin(q * 71 + t * 3 + 2 * math.sin(t))) if q > .07 else 0
+            w = .7 * (.009 * math.sin(q * 44 + 1.9 * math.sin(t * 2 + q * 9)) * (.3 + q) + .006 * math.sin(q * 71 + t * 3 + 2 * math.sin(t))) if q > .07 else 0
             v.append(((r + w) * 1.06 * math.cos(t), (r + w) * .95 * math.sin(t) - .012 * math.sin(math.pi * q), z))
     for i in range(n - 1):
         for j in range(k): p, q = i * k + j, i * k + (j + 1) % k; f.append((p, q, q + k, p + k))
     f += [tuple(range(k))[::-1], tuple(range((n - 1) * k, n * k))]
     o = fromdata(v, f, m); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
-    d = o.modifiers.new('d', 'DECIMATE'); d.ratio = .5
+    d = o.modifiers.new('d', 'DECIMATE'); d.ratio = .8
     lathe(hem, [(-.02, .100), (-.015, .110), (.028, .110), (.033, .100)], (0, 0, -.46), n=22)
 if __name__ == '__main__':
     reset(); ends = hands(); o, groups = join(); smooth(o, 50); unwrap(o, .002); im = bake(o, 'Hands', 1024, 16, surface=False)

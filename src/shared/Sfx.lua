@@ -103,10 +103,11 @@ S.CUES = {
 	ClaymoreArm    = {files = {"claymore-arm"}, vol = 1.0, roll = MID, fallback = {94132381437254}},
 	ClaymoreTrip   = {vol = 1.0, roll = MID, fallback = {94132381437254}},
 	ClaymoreBlast  = {vol = 1.2, roll = FAR, loud = true, fallback = {125152248226078}},
-	DroneReady = {files = {"drone-ready"}, vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}},
-	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true, fallback = {117040995559862}},
-	DroneLand  = {vol = 0.8, roll = MID, pv = 0.06, fallback = {101739777625190, 120445031638248}},
-	DroneHop   = {vol = 0.6, roll = MID, client = true, fallback = {117040995559862}},
+	-- (no borrowed sounds here: Mark doesn't want grenade sounds on the drone, so it's quiet until its own are in)
+	DroneReady = {files = {"drone-ready"}, vol = 1.0, roll = NEAR, client = true},
+	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true},
+	DroneLand  = {vol = 0.8, roll = MID, pv = 0.06},
+	DroneHop   = {vol = 0.6, roll = MID, client = true},
 	DroneMotor = {vol = 0.35, roll = NEAR}, -- looped by GadgetClient while a drone rolls
 	EMPEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, EMPThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
 	EMPImpact = {vol = 0.8, roll = MID, fallback = {81580232018657}},

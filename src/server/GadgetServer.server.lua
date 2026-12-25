@@ -682,8 +682,8 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 		local body = a.PrimaryPart
 		local from, to = body.Position, b.Position
 		local go = to - from
-		-- a little faster than it can drive or hop, saved up for two seconds so a slow connection doesn't matter; falling is free
-		it.budget = math.min(26, it.budget + (now - it.driven) * 17)
+		-- a little faster than it can drive or hop, saved up for a second so a slow connection doesn't matter; falling is free
+		it.budget = math.min(26, it.budget + (now - it.driven) * I.Boost * 1.3)
 		it.driven = now
 		local cost = math.max((go * V(1, 0, 1)).Magnitude, go.Y)
 		if cost > it.budget + 0.5 or not clearWay(from, to, chars()) then
@@ -696,7 +696,7 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 	end
 end)
 
--- ===== scanning from a camera: marks an enemy for everyone on your side =====
+-- ===== scanning from a camera: marks the enemies in view for everyone on your side =====
 local function seenBy(side, target) -- a working camera or drone of theirs has a clear line to it
 	local rp = rayParams(folder)
 	for m, it in pairs(items) do
@@ -720,13 +720,19 @@ local function seenBy(side, target) -- a working camera or drone of theirs has a
 	return false
 end
 local lastScan = {}
-scan.OnServerEvent:Connect(function(plr, target)
+scan.OnServerEvent:Connect(function(plr, targets)
 	local side = sideOf(plr)
-	if not side or not alive(plr.Character) or typeof(target) ~= "Instance" or not alive(target) then return end
+	if not side or not alive(plr.Character) or type(targets) ~= "table" then return end
 	if lastScan[plr] and os.clock() - lastScan[plr] < 0.8 then return end
 	lastScan[plr] = os.clock()
-	if not table.find(foes(side), target) or not seenBy(side, target) then return end
-	for _, p in ipairs(Players:GetPlayers()) do if sideOf(p) == side then scan:FireClient(p, target, 5) end end
+	local all, done = foes(side), {}
+	for i = 1, math.min(#targets, 12) do
+		local target = targets[i]
+		if typeof(target) == "Instance" and not done[target] and table.find(all, target) and alive(target) and seenBy(side, target) then
+			done[target] = true
+			for _, p in ipairs(Players:GetPlayers()) do if sideOf(p) == side then scan:FireClient(p, target, 5) end end
+		end
+	end
 end)
 
 -- ===== resets =====

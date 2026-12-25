@@ -147,6 +147,13 @@ local function defuserPlanted(bomb, pos, by)
 	clearDropped()
 	for _, b in ipairs(r.bombs) do b.plantPrompt:Destroy() end
 	local flat = Vector3.new(bomb.pos.X - pos.X, 0, bomb.pos.Z - pos.Z)
+	if flat.Magnitude < Props.BOMB_HALF + 1.4 then -- not inside the bomb's cage: on the floor beside it, towards whoever plants it
+		local byAt = by and rootOf(by.Character); byAt = byAt and byAt.Position
+		local out = byAt and Vector3.new(byAt.X - bomb.pos.X, 0, byAt.Z - bomb.pos.Z) or -flat
+		out = out.Magnitude > 0.1 and out.Unit or Vector3.xAxis
+		pos = bomb.pos + out * (Props.BOMB_HALF + 1.4) + Vector3.new(0, pos.Y - bomb.pos.Y, 0)
+		flat = out * -(Props.BOMB_HALF + 1.4)
+	end
 	local floor = groundAt(pos, r.bots)
 	local m, base = Props.defuser(flat.Magnitude > 0.1 and CFrame.lookAt(floor, floor + flat) or CFrame.new(floor), true)
 	base:SetAttribute("Label", "D")
@@ -570,6 +577,7 @@ do
 	local top = Instance.new("Part"); top.Name = "Button"; top.Anchored = true
 	top.Size = Vector3.new(1.4, 0.3, 1.4); top.Position = Vector3.new(-10, 3.65, 52)
 	top.Color = Color3.fromRGB(230, 228, 220); top.Material = Enum.Material.SmoothPlastic; top.Parent = m
+	Props.bomb(CFrame.lookAt(Vector3.new(-15, 0, 51), Vector3.new(0, 0, 58)), "Display").Parent = m -- one to look at (does nothing)
 	startPrompt = prompt(top, "MatchStart", "Start bomb match", 0.8)
 	CS:RemoveTag(startPrompt, "MatchPrompt")
 	startPrompt.MaxActivationDistance = 9

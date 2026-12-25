@@ -39,11 +39,19 @@ local function buildMesh(d, mirror)
 		x = x / top - 0.5
 		ids[i] = mesh:AddVertex(Vector3.new((mirror and -x or x) * d.size.X, (y / top - 0.5) * d.size.Y, (z / top - 0.5) * d.size.Z))
 	end
+	local tint -- a colour for each corner (the bomb): d.pal is hex colours, d.cols says which one each corner has
+	if d.cols then
+		local pal = {}
+		for i = 1, #d.pal, 6 do table.insert(pal, mesh:AddColor(Color3.fromHex(d.pal:sub(i, i + 5)), 1)) end
+		tint, s, at = {}, d.cols, 1
+		for i = 1, #ids do tint[ids[i]] = pal[read() + 1] end
+	end
 	s, at = d.tris, 1
 	for _ = 1, #s // 6 do
 		local a, b, c = ids[read() + 1], ids[read() + 1], ids[read() + 1]
 		if mirror then b, c = c, b end
-		mesh:AddTriangle(a, b, c)
+		local face = mesh:AddTriangle(a, b, c)
+		if tint then mesh:SetFaceColors(face, {tint[a], tint[b], tint[c]}) end
 	end
 	local content = Content.fromObject(mesh)
 	-- a finished copy takes far less memory than an editable one
@@ -54,7 +62,7 @@ local function buildMesh(d, mirror)
 	if small then mesh:Destroy() end
 	return part
 end
-A.BuildMesh = buildMesh -- also builds the menu's Recruit figure (RecruitMesh)
+A.BuildMesh = buildMesh -- also builds the menu's Recruit figure (RecruitMesh) and the bomb (BombClient)
 task.spawn(function()
 	local ok, err = pcall(function()
 		for _, side in ipairs({1, -1}) do

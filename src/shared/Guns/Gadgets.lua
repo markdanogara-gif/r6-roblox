@@ -26,7 +26,7 @@ Gd.INFO = {
 	Shield     = {way = "Place", count = 1, keep = 1, Time = 1.8, pickup = true},
 	Wire       = {way = "Place", count = 2, keep = 2, Time = 2, Radius = 1.25 * M, Slow = 0.5, DroneSlow = 0.8, Hits = 2},
 	BPCam      = {way = "Place", count = 1, keep = 1, Time = 1.4, electronic = true, pickup = true},
-	Drone      = {keep = 2, Speed = 13, Jump = 3, JumpWait = 3, Size = 0.23, pickup = true},
+	Drone      = {keep = 2, Speed = 13, Boost = 20, Jump = 3, JumpWait = 3, Size = 0.23, pickup = true},
 	SecCam     = {electronic = true},
 }
 

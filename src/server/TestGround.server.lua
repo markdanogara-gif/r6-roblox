@@ -135,6 +135,8 @@ remote.OnServerEvent:Connect(function(plr, what, choice)
 	if what == "Open" then
 		if plr:GetAttribute("InMenu") then return end
 		plr:SetAttribute("InMenu", true); hold(plr, true)
+	elseif what == "Play" then -- the main menu: a bomb match, which closes everyone's menus (or the one already starting)
+		if plr:GetAttribute("InMenu") and _G.StartMatch then task.spawn(_G.StartMatch) end
 	elseif what == "Close" then -- back without changing anything (only once you've been in)
 		if not chosen[plr] or not plr:GetAttribute("InMenu") then return end
 		plr:SetAttribute("InMenu", nil); hold(plr, false)

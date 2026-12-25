@@ -588,12 +588,17 @@ do
 	t.Font = Enum.Font.GothamMedium; t.Text = "Bomb match (hold F)"; t.Parent = sign
 	m.Parent = workspace
 end
-startPrompt.Triggered:Connect(function()
-	if match then match.stop = true; return end
+local running = false
+local function startMatch()
+	if running then return end
+	running = true
 	local ok, err = pcall(runMatch)
 	if not ok then warn("MatchServer: match stopped: " .. tostring(err)) end
 	backToTraining()
-end)
+	running = false
+end
+startPrompt.Triggered:Connect(function() if match then match.stop = true else startMatch() end end)
+_G.StartMatch = startMatch -- Play on the main menu (TestGround)
 
 -- the defending team shares one pool of reinforcements (MechanicsServer refuses holds when it's empty)
 PPS.PromptTriggered:Connect(function(pr, plr)

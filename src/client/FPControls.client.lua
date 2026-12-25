@@ -10,7 +10,22 @@ local remotes = RS:WaitForChild("MechRemotes")
 local Binds = require(RS:WaitForChild("Binds"))
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
-plr.CameraMode = Enum.CameraMode.LockFirstPerson
+-- First person holds the mouse in the middle, and can go on holding it after a menu frees it. So the full-screen menus
+-- (MainMenu, TestMenu) stand the camera back instead, from the very first frame, and first person starts as they close.
+local menuView
+local minZoom, maxZoom = plr.CameraMinZoomDistance, plr.CameraMaxZoomDistance
+local function setMenuView(on)
+	if on == menuView then return end
+	menuView = on
+	if on then
+		plr.CameraMode = Enum.CameraMode.Classic
+		plr.CameraMaxZoomDistance = 10; plr.CameraMinZoomDistance = 10
+	else
+		plr.CameraMinZoomDistance = minZoom; plr.CameraMaxZoomDistance = maxZoom
+		plr.CameraMode = Enum.CameraMode.LockFirstPerson
+	end
+end
+setMenuView(true)
 
 -- HUD
 local gui = Instance.new("ScreenGui"); gui.Name = "MechHUD"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
@@ -230,6 +245,7 @@ unlock.Size = UDim2.fromOffset(1, 1); unlock.Selectable = false; unlock.Visible 
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local loose = (free or _G.MechMenuOpen) and not _G.CamsOpen and true or false
 	if unlock.Visible ~= loose then unlock.Visible = loose end
+	setMenuView(_G.TestMenuOpen == true)
 	if loose then
 		UIS.MouseBehavior = Enum.MouseBehavior.Default; UIS.MouseIconEnabled = true
 	else

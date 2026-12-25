@@ -1,7 +1,7 @@
 -- Gadgets you put down by hand: hard breach charge, claymore, deployable shield, barbed wire, bulletproof camera.
 --   The gadget's key (Loadouts.Keys: 3, or middle mouse for a second one) takes it out; again puts it away.
 --   A see-through green copy shows where it will go. Where it doesn't fit there's no copy, and a red line says why.
---   Hold Interact (F) or Fire to set it up. You stand still while you do; let go early to stop.
+--   Hold Fire (left click) to set it up. You stand still while you do; let go early to stop.
 -- Also here: throwing a drone (DroneThrow, 6), being slowed by barbed wire, drone wheels turning, and hiding pick up
 -- prompts on things that aren't yours. Thrown gadgets are in GrenadeClient. The server side is GadgetServer.
 -- _G.GadgetBusy = true while setting something up (FPControls keeps you still), _G.MechSlow = barbed wire's speed share.
@@ -157,10 +157,10 @@ UIS.InputBegan:Connect(function(i, gp)
 			return
 		end
 	end
-	if out and (Binds.is(i, "Interact") or Binds.is(i, "Fire")) then begin() end
+	if out and Binds.is(i, "Fire") then begin() end
 end)
 UIS.InputEnded:Connect(function(i)
-	if Binds.is(i, "Interact") and not Binds.down("Fire") or Binds.is(i, "Fire") and not Binds.down("Interact") then stop() end
+	if Binds.is(i, "Fire") then stop() end
 end)
 local function hook(char)
 	local function held(c)
@@ -212,7 +212,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 	if h then
 		k = math.min(1, (os.clock() - h.t0) / info.Time)
 		if h.look:Dot((cam.CFrame * ANG(-dip, 0, 0)).LookVector) < 0.8 or (h.origin - cam.CFrame.Position - V(0, kneel, 0)).Magnitude > 2
-			or not Binds.down("Interact") and not Binds.down("Fire") then stop(); return end -- (a release can go missing when the window loses focus)
+			or not Binds.down("Fire") then stop(); return end -- (a release can go missing when the window loses focus)
 		local go = ease((k - 0.03) / 0.35)
 		local to = h.frame * (out.kind == "Wire" and CF(0, 0.32, 0) or CFrame.identity)
 		if shield then frame = shieldFrame(view, carried, to, os.clock() - h.t0)
@@ -249,7 +249,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 	elseif out.ghost.Parent then out.ghost.Parent = nil end
 	bar.Visible = h ~= nil; fill.Size = UDim2.fromScale(k, 1)
 	if os.clock() > noteUntil then
-		note.Text = h and "" or gf and ("HOLD " .. Binds.label("Interact") .. " TO SET UP") or why or ""
+		note.Text = h and "" or gf and ("HOLD " .. Binds.label("Fire") .. " TO SET UP") or why or ""
 		note.TextColor3 = (gf or h) and Color3.fromRGB(225, 225, 225) or BAD
 	end
 	local mid = frame * CF(c.mid:Lerp(V(0, c.mid.Y, c.mid.Z), u))
@@ -298,7 +298,7 @@ end)
 local rattle = 0
 RunService.Heartbeat:Connect(function()
 	local char = plr.Character
-	-- with a gadget or breach charge in hand, F only sets that up: no prompts (nor while watching cameras), and not until F has been let go after
+	-- no prompts with a gadget or breach charge in hand (nor while watching cameras), and not until F has been let go after
 	local prompts = not out and not _G.CamsOpen and not (char and char:FindFirstChild("Breach Charge") and not plr:GetAttribute("ChargePlanted")) and (PPS.Enabled or not Binds.down("Interact"))
 	if PPS.Enabled ~= prompts then PPS.Enabled = prompts end
 	local root = char and char:FindFirstChild("HumanoidRootPart")

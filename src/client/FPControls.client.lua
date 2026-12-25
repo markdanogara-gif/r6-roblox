@@ -40,7 +40,7 @@ help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
 local function helpText()
 	local L = Binds.label
 	help.Text = string.format("%s fire · %s reload · %s/%s lean · %s crouch · %s prone · %s melee · %s, %s and %s gadgets (hold %s to set up) · %s cameras / drones · %s throw a drone · hold %s at an outside wall to rappel · %s inspect · %s/%s or wheel: weapons · %s ping · %s settings · W + tap %s sprint · hold %s slow walk · %s cursor",
-		L("Fire"), L("Reload"), L("LeanLeft"), L("LeanRight"), L("Crouch"), L("Prone"), L("Melee"), L("Grenade"), L("Flash"), L("Breach"), L("Interact"),
+		L("Fire"), L("Reload"), L("LeanLeft"), L("LeanRight"), L("Crouch"), L("Prone"), L("Melee"), L("Grenade"), L("Flash"), L("Breach"), L("Fire"),
 		L("Drone"), L("DroneThrow"), L("Vault"), L("Inspect"), L("Primary"), L("Secondary"), L("Ping"), L("Settings"), L("Sprint"), L("SlowWalk"), L("Cursor"))
 end
 helpText()

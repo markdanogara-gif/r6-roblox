@@ -1,8 +1,8 @@
 -- Breach charge: Breach (3) takes it out - it's shown folded in your hands.
--- Hold Interact (F) for 2 s facing a wall/hatch within reach to place it: the charge folds out in your
+-- Hold Fire (left click) for 2 s facing a wall/hatch within reach to place it: the charge folds out in your
 -- hands (top half swings up, then the side wings) and you press it onto the surface. Let go early to cancel.
 -- Then Breach (3) or Detonate (4) blows it (Loadout handles those keys, even after you've switched back to a gun).
--- While it's out, interaction prompts (reinforce, barricade) are switched off (GadgetClient) so F only places the charge.
+-- While it's out, interaction prompts (reinforce, barricade) are switched off (GadgetClient).
 -- Model, fold animation, timing and sound ids: ReplicatedStorage.Guns.BreachCharge.
 local tool = script.Parent
 local Players = game:GetService("Players")
@@ -29,7 +29,7 @@ local function show()
 	if not equipped then plr:SetAttribute("AmmoText", ""); return end
 	if plr:GetAttribute("Has_Breach") == 0 and not plr:GetAttribute("ChargePlanted") then plr:SetAttribute("AmmoText", "BREACH CHARGE: none left"); return end
 	plr:SetAttribute("AmmoText", plr:GetAttribute("ChargePlanted") and ("CHARGE SET: " .. Binds.label(L.BindFor(plr, "Breach") or "Detonate") .. " to blow")
-		or ("BREACH CHARGE: hold " .. Binds.label("Interact") .. " on a wall"))
+		or ("BREACH CHARGE: hold " .. Binds.label("Fire") .. " on a wall"))
 end
 plr:GetAttributeChangedSignal("ChargePlanted"):Connect(show)
 
@@ -81,11 +81,11 @@ end)
 tool.Unequipped:Connect(away)
 UIS.InputBegan:Connect(function(i, gp)
 	if gp or not equipped or blocked() then return end
-	if Binds.is(i, "Interact") and not plr:GetAttribute("ChargePlanted") and plr:GetAttribute("Has_Breach") ~= 0 and not holdT and surfaceAhead() then
+	if Binds.is(i, "Fire") and not plr:GetAttribute("ChargePlanted") and plr:GetAttribute("Has_Breach") ~= 0 and not holdT and surfaceAhead() then
 		holdT = os.clock(); stage = 0; holdSounds = {}
 	end
 end)
-UIS.InputEnded:Connect(function(i) if Binds.is(i, "Interact") then cancelHold() end end)
+UIS.InputEnded:Connect(function(i) if Binds.is(i, "Fire") then cancelHold() end end)
 
 local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 local function lerpCF(a, b, t) return a:Lerp(b, t) end
@@ -96,7 +96,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local k = 0
 	if holdT then
 		local held = os.clock() - holdT
-		if not hit or blocked() or not Binds.down("Interact") then cancelHold() -- looked away from the wall, opened a menu, climbed: cancel
+		if not hit or blocked() or not Binds.down("Fire") then cancelHold() -- looked away from the wall, opened a menu, climbed: cancel
 		else
 			k = math.clamp(held / PLACE_TIME, 0, 1)
 			if stage < 1 and k >= UNFOLD_A then stage = 1; cue("BreachUnfold") end

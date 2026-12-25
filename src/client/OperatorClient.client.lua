@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
+local CS = game:GetService("CollectionService")
 local Guns = RS:WaitForChild("Guns")
 local Operator = require(Guns:WaitForChild("Operator"))
 local Skin = require(Guns:WaitForChild("Skin"))
@@ -61,7 +62,9 @@ local function player(p)
 end
 Players.PlayerAdded:Connect(player)
 for _, p in ipairs(Players:GetPlayers()) do player(p) end
--- targets and bots are both target dummies put straight into the workspace
+-- match bots are tagged (they sit in the round's folder); targets are put straight into the workspace
+CS:GetInstanceAddedSignal("MatchBot"):Connect(add)
+for _, m in ipairs(CS:GetTagged("MatchBot")) do add(m) end
 local function dummy(m)
 	if m:IsA("Model") and m ~= plr.Character and not Players:GetPlayerFromCharacter(m) and m:FindFirstChildOfClass("Humanoid") and m:FindFirstChild("Torso") then add(m) end
 end
@@ -94,7 +97,8 @@ local function step(a, dt, eye)
 	-- the floor under the feet; HipHeight is lower when crouched
 	local cf = root.CFrame
 	local stand = hum:GetAttribute("BaseHipHeight") or hum.HipHeight
-	local ground = cf * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight, 0)
+	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or 0 -- an old six-part body (the targets) stands on its legs, not on HipHeight
+	local ground = cf * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight - legs, 0)
 	local v = root.AssemblyLinearVelocity
 	local move = cf:VectorToObjectSpace(Vector3.new(v.X, 0, v.Z))
 	local k = math.min(1, dt * 12)

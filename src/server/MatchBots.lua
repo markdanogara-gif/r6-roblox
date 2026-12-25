@@ -37,7 +37,6 @@ function M.add(model, role)
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
-	model:SetAttribute("Side", role) -- which operator OperatorClient draws
 	for _, p in ipairs(model:GetChildren()) do
 		if p:IsA("BasePart") and p ~= root then
 			local w = Instance.new("Weld"); w.Name = "Joint"; w.Part0 = root; w.Part1 = p

@@ -136,7 +136,7 @@ local function polish(name, parts, img)
 		shiny[name] = set
 	end)
 	if not ok then
-		for i = 2, 3 do if keep[i] then keep[i]:Destroy() end end
+		for i = SHINY[name] and 1 or 2, 3 do if keep[i] then keep[i]:Destroy() end end
 		warn("Skin: " .. name .. " without polish: " .. tostring(err)); return
 	end
 	kept[name] = keep

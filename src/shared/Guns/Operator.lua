@@ -22,7 +22,7 @@ local HOLD = { -- where the grip is from the chest, and how far along the gun th
 	R4C = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.15, -1.12), pose = "Support"},
 	AK12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.15, -1.18), pose = "Support"},
 	F2 = {at = V(0.32, 0.84, -1.30), left = CF(-0.02, 0.13, -0.72), pose = "Support"},
-	M590A1 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.08, -1.18), pose = "Support"},
+	M590A1 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.08, -1.18), pose = "Support", right = CF(0, 0.02, 0.18) * ANG(math.rad(-8), 0, 0)},
 	TCSG12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.12, -1.18), pose = "Support"},
 	Hornet = {at = V(0.32, 0.88, -1.0), left = CF(-0.02, 0.05, -0.62), pose = "Support"},
 	Warden = {at = V(0.12, 0.98, -1.42), pose = "Hold"},
@@ -161,7 +161,7 @@ function O.Pose(o, ground, s)
 		o.gunCF = g
 		for _, e in ipairs(o.gunList) do e[1].CFrame = g * e[2] end
 		local function on(cf) return g * CF(cf.Position * GUN) * cf.Rotation end
-		hands[1] = {"Grip", on(spec.RightHand)}
+		hands[1] = {"Grip", on(hold.right or spec.RightHand)}
 		hands[-1] = {hold.pose, on(hold.left or spec.LeftHand)}
 	else
 		for _, side in ipairs(SIDES) do

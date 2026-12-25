@@ -403,8 +403,8 @@ def tcsg():
     cut(ha, box(D, (.052, .2, 1.0), (0, A.y(38), A.z(860)), 0)) # channel you look along
     cyl(S, .044, .03, (.06, A.y(72), A.z(800)), 'x', 18, .006); pin(S, A.z(806), A.y(154), .10, .02); pin(S, A.z(1086), A.y(160), .10, .02)
     for i in range(8): xf(box(D, (.034, .092, .010), (0, 0, 0), .002, seg=1), (.06, A.y(72), A.z(800)), (22.5 * i, 0, 0))
-    ys = .78; zr = A.z(752); box(D, (.05, .05, .018), (0, A.y(62), zr), .002, seg=1)
-    ring = lathe(D, [(-.01, .032), (.01, .032)], (0, ys, zr), n=18, bev=.003); cut(ring, cyl(D, .016, .3, (0, ys, zr), 'z', 16, 0))
+    ys = .78; zr = A.z(752); box(D, (.05, .05, .018), (0, ys - .052, zr), .002, seg=1)
+    ring = lathe(D, [(-.01, .032), (.01, .032)], (0, ys, zr), n=18, bev=.003); cut(ring, cyl(D, .021, .3, (0, ys, zr), 'z', 16, 0))
     # quad-rail handguard with slanted ports
     z0, z1 = A.z(1090), A.z(1450); y0 = A.y(255); w, h = .125, .165
     hg = oct8(D, z0, z1, y0, w, h, .055)

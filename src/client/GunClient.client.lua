@@ -229,6 +229,8 @@ local function vmRoot()
 			local now = os.clock() - reloadT0
 			t = ease(now / 0.35) * (1 - ease((now - g.ReloadStart - shells * g.ReloadShell) / 0.3))
 			off = off * CFrame.new(-0.12 * t, 0.08 * t, 0.1 * t) * CFrame.Angles(math.rad(20) * t, math.rad(8) * t, math.rad(-38) * t)
+		elseif spec.Present then -- muzzle up and the underside turned towards you, to see the magazine change
+			off = off:Lerp(off * spec.Present, t)
 		else
 			off = off * CFrame.new(-0.15 * t, -0.15 * t, 0.1 * t) * CFrame.Angles(math.rad(12) * t, 0, math.rad(28) * t)
 		end

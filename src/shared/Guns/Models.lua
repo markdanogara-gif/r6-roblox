@@ -195,6 +195,11 @@ for _, spec in pairs(M.Specs) do -- the firing hand goes round the Grip part
 	end
 end
 
+-- how a long gun is turned while its magazine is changed; the F2's sits behind the grip, so that gun is held further out
+local PRESENT = CFrame.new(-.2, .2, -.2) * CFrame.Angles(math.rad(26), math.rad(8), math.rad(-34))
+for _, id in ipairs({"Ridgeback", "M4", "R4C", "AK12", "TCSG12"}) do M.Specs[id].Present = PRESENT end
+M.Specs.F2.Present = CFrame.new(-.3, .62, -1.35) * CFrame.Angles(math.rad(30), math.rad(10), math.rad(-38))
+
 -- Optics are shrunk about their foot on the rail (so they stay mounted) to block less of the screen.
 -- The Sight point moves with them, so ADS still lines the reticle up with the crosshair.
 -- keep = parts whose size stays (tiny dots that would get too small), only their position moves.

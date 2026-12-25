@@ -23,9 +23,9 @@ local function smoke(model)
 		e.Parent = p
 		return e
 	end
-	vent(Vector3.new(3, 0.5, 3), Vector3.new(0, 0.6, 0), 9, 3.6, 4, 0.9, 0.66) -- low round the base
-	vent(Vector3.new(1.6, 0.2, 1.6), Vector3.new(0, 3.3, 0), 4, 2.2, 2.6, 0.7, 0.74) -- off the drum's lid
-	vent(Vector3.new(0.9, 0.1, 0.8), Vector3.new(0, 6.4, 0.05), 3, 1.3, 2, 1, 0.78) -- off the bottles
+	vent(Vector3.new(3, 0.5, 3), Vector3.new(0, 0.6, 0), 12, 5, 4.5, 1.3, 0.5) -- low round the base
+	vent(Vector3.new(1.6, 0.2, 1.6), Vector3.new(0, 3.3, 0), 6, 3, 3, 0.9, 0.6) -- off the drum's lid
+	vent(Vector3.new(0.9, 0.1, 0.8), Vector3.new(0, 6.4, 0.05), 5, 2, 2.4, 1.2, 0.66) -- off the bottles
 end
 
 local template

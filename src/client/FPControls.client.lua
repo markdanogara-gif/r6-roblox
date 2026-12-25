@@ -272,7 +272,7 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 			land.Volume = math.clamp(0.2 + 0.6 * v / 16, 0.2, 0.9)
 		end
 	end
-	if hum then hum.CameraOffset = Vector3.new(off, yOff, 0) end
+	if hum then hum.CameraOffset = Vector3.new(off, yOff - (_G.GadgetKneel or 0), 0) end -- (GadgetClient: bending down to set up a shield)
 	-- Siege-style lean: the view slides sideways but the screen does NOT roll.
 	-- Only the body (server tilts the waist) and the gun viewmodel tilt.
 	-- GunClient reads _G.MechLeanRoll (radians, right lean negative) and rolls the viewmodel by it.
@@ -414,73 +414,77 @@ RunService.RenderStepped:Connect(function()
 end)
 -- ===== VAULT =====
 -- Space vaults over anything in front of you whose top is MIN_H..MAX_H above your feet: low cover, half walls,
--- window sills (through the window), or climbs onto a deep ledge. It only needs CLEAR_MIN studs of space above
--- the top, so low openings like windows work: the body goes through low and the path dips to fit.
+-- window sills (through the window), blasted holes, or climbs onto a deep ledge. It only needs CLEAR_MIN studs of
+-- space above the top, so low openings work: the body goes through low and the path dips to fit.
+-- Walls are hollow once they've been cut and a hole's edge is ragged, so the top is felt out at several depths and
+-- across the body's width, and if straight ahead is too tight it tries a little to each side.
 -- Window glass in the way is smashed (server checks + breaks it via MechRemotes.VaultBreak). Barricades block.
 -- Jumping stays disabled; Space does nothing when there's nothing to vault.
 local CAS = game:GetService("ContextActionService")
 local MIN_H, MAX_H = 0.8, 4.2     -- obstacle top above your feet
+local LIP_H = 0.3                 -- the same for an opening too low to walk through upright
 local REACH = 2.6                 -- how close the obstacle has to be
 local CLEAR_MIN = 2.8             -- free space needed above the top (a window opening is 3.2)
 local vaulting = false
 
-local function rayParams(char, extra)
-	local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude
+local function rayParams(char, extra) -- solid things only
+	local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude; p.RespectCanCollide = true
 	local list = {char, cam}
 	for _, e in ipairs(extra or {}) do table.insert(list, e) end
 	p.FilterDescendantsInstances = list; return p
 end
 
-local function findVault(char, root)
-	local fwd = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-	if fwd.Magnitude < 0.1 then return end
-	fwd = fwd.Unit
-	-- glass nearby is ignored by every test (it gets smashed on the way through)
-	local glass = {}
-	for _, g in ipairs(workspace:GetPartBoundsInRadius(root.Position, REACH + 6)) do
-		if g:GetAttribute("Glass") then table.insert(glass, g) end
-	end
-	local params = rayParams(char, glass)
-	local down = workspace:Raycast(root.Position, Vector3.new(0, -8, 0), params)
-	if not down then return end
-	local feetY = down.Position.Y
-	local rootOff = root.Position.Y - feetY
+local function vaultFrom(root, start, fwd, feetY, rootOff, glass, params) -- start: where the body lines up, maybe a step to the side
+	local function at(xz, y) return Vector3.new(xz.X, y, xz.Z) end
+	local right = fwd:Cross(Vector3.yAxis)
 	-- front face: knee height, then waist height (low lips / overhangs)
 	local front
-	for _, hgt in ipairs({0.6, 1.2, 0.35}) do
-		local r = workspace:Raycast(Vector3.new(root.Position.X, feetY + hgt, root.Position.Z), fwd * (REACH + 1), params)
-		if r and r.Instance.CanCollide and math.abs(r.Normal.Y) <= 0.5 then front = r; break end
+	for _, hgt in ipairs({0.6, 1.2, 0.35, 0.15}) do
+		local r = workspace:Raycast(at(start, feetY + hgt), fwd * (REACH + 1), params)
+		if r and math.abs(r.Normal.Y) <= 0.5 then front = r; break end
 	end
 	if not front then return end
-	local flatRoot = Vector3.new(root.Position.X, 0, root.Position.Z)
-	local hitDist = (Vector3.new(front.Position.X, 0, front.Position.Z) - flatRoot).Magnitude
+	local hitDist = (at(front.Position, 0) - at(start, 0)).Magnitude
 	if hitDist > REACH + 1 then return end
-	-- too tall: something solid right at the face just above the max height
-	local over = workspace:Raycast(Vector3.new(root.Position.X, feetY + MAX_H + 0.25, root.Position.Z), fwd * (hitDist + 0.5), params)
-	if over then return end
-	-- top of the obstacle, from just above the max height
-	local probe = front.Position + fwd * 0.3
-	local top = workspace:Raycast(Vector3.new(probe.X, feetY + MAX_H + 0.2, probe.Z), Vector3.new(0, -(MAX_H + 0.2), 0), params)
-	if not top then return end
-	local h = top.Position.Y - feetY
-	if h < MIN_H or h > MAX_H then return end
-	local topY = top.Position.Y
-	-- space above the top (windows: up to the head of the opening)
-	local up = workspace:Raycast(top.Position + Vector3.new(0, 0.05, 0), Vector3.new(0, 8, 0), params)
-	local clear = up and (up.Position.Y - topY) or 8
-	if clear < CLEAR_MIN then return end
-	-- depth: step along the top until it drops away
-	local depth = 4
+	-- the top of the obstacle and the head of the opening over it, across the body's width and the wall's thickness
+	local function feel(y)
+		local lo, hi = -math.huge, math.huge
+		for _, d in ipairs({0.05, 0.3, 0.55, 0.8}) do
+			for _, side in ipairs({0, -0.45, 0.45}) do
+				local q = at(front.Position + fwd * d + right * side, feetY + y + 0.3)
+				local down = workspace:Raycast(q, Vector3.new(0, -(y + 0.3), 0), params)
+				local up = workspace:Raycast(q, Vector3.new(0, 8, 0), params)
+				if down then lo = math.max(lo, down.Position.Y) end
+				if up then hi = math.min(hi, up.Position.Y) end
+			end
+		end
+		return lo, math.min(hi - lo, 8)
+	end
+	-- lowest place you can see through that's big enough (a bullet hole under a window isn't)
+	local topY, clear
+	for y = LIP_H, MAX_H + 0.3, 0.15 do
+		if not workspace:Raycast(at(start, feetY + y), fwd * (hitDist + 0.8), params) then
+			local lo, room = feel(y)
+			local h = lo - feetY
+			if room >= CLEAR_MIN and h <= MAX_H and h >= (room < 5 and LIP_H or MIN_H) then topY, clear = lo, room; break end
+		end
+	end
+	if not topY then return end
+	-- depth: step along the top until it drops away for good (a cut wall is hollow in the middle)
+	local depth, gap = 0.15, 0
 	for d = 0.3, 4, 0.25 do
 		local q = front.Position + fwd * d
-		local r = workspace:Raycast(Vector3.new(q.X, topY + 0.3, q.Z), Vector3.new(0, -0.6, 0), params)
-		if not r then depth = d - 0.15; break end
+		if workspace:Raycast(at(q, topY + 0.3), Vector3.new(0, -0.9, 0), params) then depth, gap = d + 0.1, 0
+		else gap += 0.25; if gap >= 0.75 then break end end
 	end
-	-- body path: a crouched-size box carried over the top must fit
-	local boxH = math.min(clear - 0.25, 3.2)
-	local boxCF = CFrame.new(Vector3.new(root.Position.X, topY + 0.15 + boxH / 2, root.Position.Z))
-	local path = workspace:Blockcast(boxCF, Vector3.new(1.4, boxH, 1.0), fwd * (hitDist + math.min(depth, 3) + 1.3), params)
-	if path then return end
+	-- body path: a crouched-size box carried over the top must fit; tucked in tighter for a ragged hole
+	local fits = false
+	for _, b in ipairs({{1.4, 3.2, 0.15}, {1.2, 2.7, 0.25}, {1, 2.4, 0.35}}) do
+		local boxH = math.min(clear - b[3] - 0.1, b[2])
+		local boxCF = CFrame.lookAt(Vector3.zero, fwd) + at(start, topY + b[3] + boxH / 2)
+		if not workspace:Blockcast(boxCF, Vector3.new(b[1], boxH, 1.0), fwd * (hitDist + math.min(depth, 3) + 1.3), params) then fits = true; break end
+	end
+	if not fits then return end
 	local landXZ, landY
 	if depth > 3 then
 		-- deep: climb onto it
@@ -497,9 +501,8 @@ local function findVault(char, root)
 	end
 	-- the root rides as high as the gap allows: normal height over low cover, dipped for a window
 	local peakY = topY + math.clamp(clear - 2.2, 0.8, rootOff + 0.35)
-	local function at(xz, y) return Vector3.new(xz.X, y, xz.Z) end
 	local A = root.Position
-	local B = at(front.Position - fwd * 0.4, math.max(peakY, A.Y))
+	local B = at(front.Position - fwd * 0.4, math.max(peakY, math.min(A.Y, topY + clear - 1)))
 	local C = at(front.Position + fwd * math.min(depth, 1.4) + fwd * 0.2, peakY + 0.1)
 	local Dp = at(landXZ, landY + rootOff)
 	-- glass actually in the way of the body
@@ -510,6 +513,28 @@ local function findVault(char, root)
 		if math.abs(l.X) <= hs.X and math.abs(l.Y) <= hs.Y and math.abs(l.Z) <= hs.Z then table.insert(smash, g) end
 	end
 	return {A, B, C, Dp}, fwd, smash, clear
+end
+
+local function findVault(char, root)
+	local fwd = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+	if fwd.Magnitude < 0.1 then return end
+	fwd = fwd.Unit
+	-- glass nearby is ignored by every test (it gets smashed on the way through)
+	local glass = {}
+	for _, g in ipairs(workspace:GetPartBoundsInRadius(root.Position, REACH + 6)) do
+		if g:GetAttribute("Glass") then table.insert(glass, g) end
+	end
+	local params = rayParams(char, glass)
+	local down = workspace:Raycast(root.Position, Vector3.new(0, -8, 0), params)
+	if not down then return end
+	local feetY = down.Position.Y
+	for _, side in ipairs({0, 0.5, -0.5, 1, -1}) do
+		local step = fwd:Cross(Vector3.yAxis) * side
+		if side == 0 or not workspace:Raycast(root.Position, step * 1.3, params) then
+			local pts, f, smash, clear = vaultFrom(root, root.Position + step, fwd, feetY, root.Position.Y - feetY, glass, params)
+			if pts then return pts, f, smash, clear end
+		end
+	end
 end
 
 local function doVault()

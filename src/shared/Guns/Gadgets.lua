@@ -3,7 +3,7 @@
 -- Own designs after Mark's pictures in references/gadgets.
 --
 --   Gd.Build(kind, anchored) -> model, list of {part, offset, group}   (same list shape as Grenade.Build)
---   Gd.Pose(kind, list, frame, u)      u = 0 folded in the hands .. 1 set up
+--   Gd.Pose(kind, list, frame, u)      u = barbed wire: 0 bunched up .. 1 sprung open; nothing else folds
 --   Gd.Find(kind, origin, look, ignore) -> frame, hit, or nil and why it can't go there
 -- Frames: things that stand on the floor face -Z with their feet at y = 0. Things that go on a surface have their back
 -- on it at z = 0 and face +Z.
@@ -18,12 +18,12 @@ local rad, sin, cos, pi = math.rad, math.sin, math.cos, math.pi
 Gd.INFO = {
 	Smoke      = {way = "Throw", count = 2, keep = 3, Fuse = 1, Time = 12, Radius = 3.4 * M},
 	EMP        = {way = "Throw", count = 2, keep = 9, Radius = 2 * M, Time = 9},
-	Impact     = {way = "Throw", count = 2, keep = 9, Full = 1 * M, Max = 3 * M, Damage = 60, Hole = 2.3},
+	Impact     = {way = "Throw", count = 2, keep = 9, Full = 1 * M, Max = 3 * M, Damage = 60, Hole = 2.9},
 	C4         = {way = "Throw", count = 1, keep = 1, Full = 2.5 * M, Max = 5 * M, Damage = 200, Hole = 4.2, electronic = true, pickup = true},
 	Alarm      = {way = "Throw", count = 2, keep = 2, Radius = 3 * M, Beep = 0.32, electronic = true, pickup = true},
-	HardBreach = {way = "Place", count = 2, keep = 2, Time = 3, Fuse = 4, Burn = 1.6, Hole = 1.9, Damage = 60, Full = 2, Max = 6},
+	HardBreach = {way = "Place", count = 2, keep = 2, Time = 3, Fuse = 4, Burn = 1.6, Hole = 2.05 --[[ half the square's width ]], Damage = 60, Full = 2, Max = 6},
 	Claymore   = {way = "Place", count = 2, keep = 2, Time = 1.2, Laser = 2 * M, Arm = 1.2, Delay = 0.25, Full = 2 * M, Max = 6 * M, Damage = 142, electronic = true, pickup = true},
-	Shield     = {way = "Place", count = 1, keep = 1, Time = 1.8, pickup = true},
+	Shield     = {way = "Place", count = 1, keep = 1, Time = 1.4, pickup = true},
 	Wire       = {way = "Place", count = 2, keep = 2, Time = 2, Radius = 1.25 * M, Slow = 0.5, DroneSlow = 0.8, Hits = 2},
 	BPCam      = {way = "Place", count = 1, keep = 1, Time = 1.4, electronic = true, pickup = true},
 	Drone      = {keep = 2, Speed = 13, Boost = 20, Jump = 3, JumpWait = 3, Size = 0.23, pickup = true},
@@ -197,7 +197,7 @@ function MAKE.Claymore() -- curved olive case on scissor legs, sensor eye on top
 		for _, k in ipairs({-1, 1}) do blade("Leg", V(x, 0.42, 0.03 + k * 0.012), V(x + k * 0.075, 0, k * 0.14), 0.045, 0.014, STEEL) end
 	end
 end
--- hard breach: a cloth panel on a pipe frame, with a round hole in the middle. Folds in quarters. Front +Z
+-- hard breach: a cloth panel on a pipe frame, with a round hole in the middle. Front +Z
 local HB, HR = 1.75, 1.2 -- half width, hole radius
 Gd.HB_HALF = HB
 local function quarter(x, y) return (y >= 0 and "T" or "B") .. (x >= 0 and "R" or "L") end
@@ -240,7 +240,7 @@ function MAKE.HardBreach()
 	for k, x in ipairs({-0.32, -0.26}) do rod("WireRed", V(x, HB - 0.32, 0.13), V(x - 0.05 * k, HR * 0.955, 0.09), 0.022, k == 1 and RED or BLACK, PLA) end
 	group = "Body"
 end
--- shield: two leaves on a hinge, each a lower plate and an upper one that slides up. Stands on the floor, faces -Z
+-- shield: two leaves in a shallow V, each a lower and an upper plate. Always open. Stands on the floor, faces -Z
 local SW, SH1, SH2 = 2.15, 1.9, 1.75 -- leaf width, lower and upper plate heights
 function MAKE.Shield()
 	local dark, rail, rib = RGB(66, 69, 73), RGB(88, 92, 96), RGB(140, 144, 147)
@@ -275,7 +275,8 @@ function MAKE.Shield()
 		group = g .. "B"
 		add("Foot", V(0.16, 0.1, 1.0), CF(s * (SW - 0.15), 0.05, 0.35), rail, MET)
 		rod("Brace", V(s * (SW - 0.15), 0.1, 0.8), V(s * (SW - 0.15), 1.3, 0.07), 0.08, rib)
-		add("Handle", V(0.5, 0.07, 0.07), CF(s * SW / 2, 1.2, 0.2), BLACK); for _, x in ipairs({-0.22, 0.22}) do add("HandleArm", V(0.06, 0.06, 0.16), CF(s * SW / 2 + x, 1.2, 0.12), BLACK) end
+		local grip = CF(s * SW / 2, 2.0, 0.3) * ANG(0, 0, rad(s * 40)) -- slanted grips, one for each hand
+		add("Handle", V(0.09, 0.74, 0.09), grip, BLACK); for _, y in ipairs({-0.33, 0.33}) do add("HandleArm", V(0.07, 0.07, 0.26), grip * CF(0, y, -0.12), BLACK) end
 	end
 	group = "LB"; rod("Hinge", V(0, 0, 0.05), V(0, SH1, 0.05), 0.15, rib)
 	group = "Body"
@@ -408,25 +409,13 @@ function Gd.Build(kind, anchored)
 	return model, list
 end
 
--- ===== folding =====
+-- ===== posing =====
 local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 Gd.ease = ease
-local function groupCF(kind, g, u)
-	if kind == "HardBreach" then -- the top folds down behind, then the right half behind the left
-		local top, side = pi * (1 - ease(u / 0.5)), pi * (1 - ease((u - 0.45) / 0.55))
-		local cf = CFrame.identity
-		if g:sub(1, 1) == "T" then cf = ANG(-top, 0, 0) end
-		if g:sub(2, 2) == "R" then cf = ANG(0, side, 0) * cf end
-		return cf * CF()
-	elseif kind == "Shield" then -- opens like a book, then the top plates slide up
-		local open = ease(u / 0.6)
-		local s = g:sub(1, 1) == "L" and -1 or 1
-		local cf = ANG(0, rad(s > 0 and -160 * (1 - open) - 10 * open or 10 * open), 0)
-		if g:sub(2, 2) == "T" then cf = cf * CF(0, -(SH1 - 0.15) * (1 - ease((u - 0.5) / 0.5)), 0) end
-		return cf
-	end
-	return CFrame.identity
-end
+local LEAF = {L = ANG(0, rad(10), 0), R = ANG(0, rad(-10), 0)} -- the shield's two halves
+local function groupCF(kind, g) return kind == "Shield" and LEAF[g:sub(1, 1)] or CFrame.identity end
+Gd.SHIELD_TOP = SH1 + SH2 - 0.1
+function Gd.ShieldGrip(side) return LEAF[side < 0 and "L" or "R"] * CF(side * SW / 2, 2.0, 0.3) * ANG(0, 0, rad(side * 40)) end -- where a hand holds it
 Gd.HEAD = CF(0, -0.02, 0.36) -- where a wall camera's head turns on its bracket
 function Gd.Pose(kind, list, frame, u, head) -- head: which way a wall camera's head is turned
 	u = u or 1
@@ -441,7 +430,7 @@ function Gd.Pose(kind, list, frame, u, head) -- head: which way a wall camera's 
 	local g = {}
 	for _, e in ipairs(list) do
 		local c = g[e[3]]
-		if not c then c = e[3] == "Head" and Gd.HEAD * (head or CFrame.identity) or groupCF(kind, e[3], u); g[e[3]] = c end
+		if not c then c = e[3] == "Head" and Gd.HEAD * (head or CFrame.identity) or groupCF(kind, e[3]); g[e[3]] = c end
 		e[1].CFrame = frame * c * e[2]
 	end
 end
@@ -488,7 +477,7 @@ function Gd.Find(kind, origin, look, ignore)
 	local flat = V(look.X, 0, look.Z)
 	if flat.Magnitude < 0.05 then return nil, "AIM AT THE FLOOR AHEAD" end
 	flat = flat.Unit
-	local far = kind == "Shield" and 3.2 or kind == "Wire" and 4.6 or 4
+	local far = kind == "Shield" and 2.7 or kind == "Wire" and 4.6 or 4
 	local ahead = workspace:Raycast(origin, look * 7.5, rp)
 	local dist = far
 	if kind == "Claymore" and ahead and ahead.Normal.Y > 0.7 then dist = math.clamp(((ahead.Position - origin) * V(1, 0, 1)).Magnitude, 1.6, 5) end

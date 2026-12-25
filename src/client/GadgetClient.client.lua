@@ -27,11 +27,11 @@ local INFO, ease = Gd.INFO, Gd.ease
 local V, CF, ANG, rad = Vector3.new, CFrame.new, CFrame.Angles, math.rad
 
 -- how each one is carried: view = where its middle is held in front of you, mid = where that middle is in the model's
--- own frame while folded, grip = where the hands go, from the middle
+-- own frame, grip = where the hands go, from the middle
 local CARRY = {
-	HardBreach = {view = CF(0.25, -0.95, -2.1) * ANG(rad(-28), rad(-8), 0), mid = V(-0.9, -0.9, 0.05), grip = 0.95},
+	HardBreach = {view = CF(0, -2.0, -1.7) * ANG(rad(-50), 0, 0), mid = V(0, 0, 0.05), grip = 1.5},
 	Claymore = {view = CF(0.15, -0.75, -1.7) * ANG(rad(-14), rad(10), 0), mid = V(0, 0.5, 0), grip = 0.5},
-	Shield = {view = CF(0.1, -1.55, -2.5) * ANG(rad(-10), 0, 0), mid = V(-1.07, 0.95, 0.1), grip = 1.15},
+	Shield = {view = CF(0, -1.35, -2.3) * ANG(rad(-6), 0, 0), mid = V(0, Gd.SHIELD_TOP, 0), grip = 1},
 	Wire = {view = CF(0.1, -1.05, -1.8) * ANG(rad(16), 0, 0), mid = V(0, 0, 0), grip = 0.62, model = "WireSpool"},
 	BPCam = {view = CF(0.1, -0.85, -1.95) * ANG(rad(-22), rad(-6), 0), mid = V(0, 0, 0.15), grip = 0.85},
 }
@@ -99,12 +99,47 @@ end
 local function find()
 	return Gd.Find(out.kind, cam.CFrame.Position, cam.CFrame.LookVector, {plr.Character, cam, out.ghost})
 end
+-- Setting up a shield, timed from Siege footage (1.4 s): it's held open the whole time, comes up in front of your face
+-- by its two grips, is driven down onto the floor as you bend over it, and is leaned on until it's set.
+local LIFT = CF(0, 1.0, -2.0) * ANG(rad(-8), 0, 0) * CF(0, -Gd.SHIELD_TOP, 0)
+local function shieldFrame(view, carried, to, t) -- t = seconds into it
+	local f = carried:Lerp(view * LIFT, ease(t / 0.42))
+	local down = math.clamp((t - 0.48) / 0.2, 0, 1) ^ 2
+	f = f:Lerp(to, down)
+	if down >= 1 then -- it bounces once, then a last shove
+		local s = t - 0.68
+		f = to * CF(0, 0.07 * math.exp(-s * 14) * math.abs(math.sin(s * 22)), -0.03 * math.sin(math.clamp((s - 0.35) / 0.25, 0, 1) * math.pi))
+	end
+	return f
+end
+local dip, kneel = 0, 0 -- how far the view has tipped down (radians) and sunk (studs) over it
+RunService:BindToRenderStep("GadgetDip", Enum.RenderPriority.Camera.Value + 2, function(dt)
+	local h = out and out.kind == "Shield" and out.hold
+	local wantDip, wantKneel = 0, 0
+	if h then
+		local t = os.clock() - h.t0
+		local k = 0.2 * ease(t / 0.4) + 0.8 * ease((t - 0.42) / 0.28)
+		wantDip, wantKneel = h.dip * k, h.kneel * k
+	end
+	local a = h and 1 or math.min(1, dt * 11)
+	local new = dip + (wantDip - dip) * a
+	if math.abs(new) < 1e-4 then new = 0 end
+	kneel += (wantKneel - kneel) * a
+	_G.GadgetKneel = kneel > 0.01 and kneel or nil
+	if new ~= dip and not _G.CamsOpen and not _G.Rappelling and myHum() then -- (the camera script carries on from wherever we leave it)
+		local c = cam.CFrame
+		cam.CFrame = c * ANG(new - dip, 0, 0)
+	end
+	dip = new
+end)
 local function begin()
-	if not out or out.hold or blocked() then return end
+	if not out or out.hold or out.done or blocked() then return end
 	local frame = find()
 	if not frame then return end
 	if (plr:GetAttribute(L.CountAttr(out.kind)) or 0) == 0 then say("NONE LEFT"); return end
 	out.hold = {t0 = os.clock(), frame = frame, origin = cam.CFrame.Position, look = cam.CFrame.LookVector}
+	out.hold.dip = math.clamp(rad(-38) - math.asin(math.clamp(cam.CFrame.LookVector.Y, -1, 1)), rad(-50), 0) -- ends up looking down behind it
+	out.hold.kneel = plr:GetAttribute("Stance") == "Stand" and 1 or 0
 	out.hold.sound = Sfx.Play(out.kind .. "Place", frame.Position)
 	_G.GadgetBusy = true
 end
@@ -143,16 +178,28 @@ plr.CharacterAdded:Connect(function(c)
 end)
 if plr.Character then hook(plr.Character) end
 
-local function hand(rig, side, cf)
+local function hand(rig, side, cf, pose)
 	if side < 0 and Melee.Knife() then Arms.Hide(rig, side); return end
 	local p = cf.Position - cam.CFrame.Position -- arms only reach so far
-	if p.Magnitude > 2.7 then cf = CF(cam.CFrame.Position + p.Unit * 2.7) * cf.Rotation end
-	Arms.Pose(rig, side, "Open", cf, Arms.Shoulder(cam.CFrame, side))
+	if p.Magnitude > 3.1 then cf = CF(cam.CFrame.Position + p.Unit * 3.1) * cf.Rotation end
+	Arms.Pose(rig, side, pose or "Open", cf, Arms.Shoulder(cam.CFrame, side))
 end
 RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5, function()
 	if note.Text ~= "" and os.clock() > noteUntil and not out then note.Text = "" end
 	if not out then return end
 	if not myHum() or blocked() then putAway(myHum() ~= nil); return end
+	if out.done then -- a shield that's down: the hands come off it and the real one takes over
+		local s = os.clock() - out.done
+		if s > 0.3 then putAway(true); return end
+		local real = gadgets:FindFirstChild("Shield")
+		if real and out.model:FindFirstChild("Shield") and (real:GetPivot().Position - out.pivot).Magnitude < 1 or s > 0.25 then
+			local own = out.model:FindFirstChild("Shield"); if own then own.Parent = nil end
+		end
+		for _, side in ipairs({-1, 1}) do
+			hand(out.rig, side, cam.CFrame * (out.let[side] + V(side * 0.35 * ease(s / 0.12), 0.1 * ease(s / 0.12) - 2.2 * ease((s - 0.08) / 0.2), 0.3 * ease(s / 0.2))), "Open")
+		end
+		return
+	end
 	local c, info = CARRY[out.kind], INFO[out.kind]
 	local view = cam.CFrame * ANG(0, 0, _G.MechLeanRoll or 0)
 	local up = 1 - ease((os.clock() - out.t0) / 0.3)
@@ -160,18 +207,28 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 	local carried = view * CF(0, -1.3 * up + bob, 0.3 * up) * c.view * CF(-c.mid)
 	local h = out.hold
 	local frame, u, k = carried, 0, 0
+	local shield = out.kind == "Shield"
 	local spot, why = nil, nil
 	if h then
 		k = math.min(1, (os.clock() - h.t0) / info.Time)
-		if h.look:Dot(cam.CFrame.LookVector) < 0.8 or (h.origin - cam.CFrame.Position).Magnitude > 2
+		if h.look:Dot((cam.CFrame * ANG(-dip, 0, 0)).LookVector) < 0.8 or (h.origin - cam.CFrame.Position - V(0, kneel, 0)).Magnitude > 2
 			or not Binds.down("Interact") and not Binds.down("Fire") then stop(); return end -- (a release can go missing when the window loses focus)
 		local go = ease((k - 0.03) / 0.35)
 		local to = h.frame * (out.kind == "Wire" and CF(0, 0.32, 0) or CFrame.identity)
-		frame = carried:Lerp(to, go) + V(0, math.sin(go * math.pi) * 0.25, 0)
+		if shield then frame = shieldFrame(view, carried, to, os.clock() - h.t0)
+		elseif out.kind == "HardBreach" then frame = carried:Lerp(to, go) -- straight up onto the wall
+		else frame = carried:Lerp(to, go) + V(0, math.sin(go * math.pi) * 0.25, 0) end
 		u = ease((k - 0.36) / 0.55)
 		if k >= 1 then
 			use:FireServer("Place", out.kind, h.origin, h.look)
 			out.hold = nil; _G.GadgetBusy = nil
+			if shield then
+				out.done, out.let, out.pivot = os.clock(), {}, out.model.Shield:GetPivot().Position
+				for _, side in ipairs({-1, 1}) do out.let[side] = cam.CFrame:ToObjectSpace(h.frame * Gd.ShieldGrip(side) * CF(0, 0.1, -0.08)) end
+				if out.ghost.Parent then out.ghost.Parent = nil end
+				title.Text = ""; bar.Visible = false
+				return
+			end
 			putAway(true) -- back to your gun, as in Siege
 			return
 		end
@@ -197,6 +254,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 	end
 	local mid = frame * CF(c.mid:Lerp(V(0, c.mid.Y, c.mid.Z), u))
 	for _, s in ipairs({-1, 1}) do
+		if shield then hand(out.rig, s, frame * Gd.ShieldGrip(s) * CF(0, 0.1, -0.08), "Hold"); continue end
 		hand(out.rig, s, mid * CF(s * c.grip, -0.1, 0.1) * ANG(rad(70), 0, rad(s * -35)) * CF(0, 0, 0.2))
 	end
 end)

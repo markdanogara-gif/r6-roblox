@@ -432,6 +432,36 @@ do
 		return pts
 	end
 
+	-- half the width of a square hole with rounded corners, `y` above or below its middle (h = half its size)
+	function GEOM.squareHalf(h, y)
+		local R = h * 0.3
+		local over = math.abs(y) - (h - R)
+		if over <= 0 then return h end
+		return over < R and h - R + math.sqrt(R * R - over * over) or 0
+	end
+	-- outline of that hole, counter-clockwise. rough: how far the edge wanders
+	function GEOM.square(x, y, h, rough)
+		local pts, R = {}, h * 0.3
+		local function add(px, py)
+			local k = 1 + (math.random() * 2 - 1) * rough
+			table.insert(pts, pt(x + px * k, y + py * k))
+		end
+		for q = 0, 3 do -- one straight side, then the corner after it
+			local c, s = math.cos(q * math.pi / 2), math.sin(q * math.pi / 2)
+			local n = math.max(2, math.floor(2 * (h - R) / 0.3))
+			for i = 0, n - 1 do
+				local v = -(h - R) + 2 * (h - R) * i / n
+				add(c * h - s * v, s * h + c * v)
+			end
+			for i = 0, 4 do
+				local a = i / 5 * math.pi / 2
+				local px, py = h - R + math.cos(a) * R, h - R + math.sin(a) * R
+				add(c * px - s * py, s * px + c * py)
+			end
+		end
+		return pts
+	end
+
 	-- small round-ish convex hole whose sides line up with the wall (cheapest to cut): bullets
 	function GEOM.chip(x, y, r)
 		local function k() return r * (0.35 + math.random() * 0.4) end
@@ -1363,7 +1393,8 @@ end
 
 -- An explosion on a plaster wall: one jagged outline through both skins, broken lath and studs round it, soot
 -- on both faces (heavy on the side it went off on) and rubble. normal: the way the charged face looks, if known.
-local function blastWall(data, pos, radius, normal)
+-- square: a square hole with rounded corners (hard breach charge), radius = half its width
+local function blastWall(data, pos, radius, normal, square)
 	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
 	local c, ct = pt(lp:Dot(data.uA), lp:Dot(data.vA)), lp:Dot(data.tA)
@@ -1374,7 +1405,8 @@ local function blastWall(data, pos, radius, normal)
 	local dt = math.max(0, math.abs(ct) - data.thick / 2)
 	local r = dt < radius and math.sqrt(radius * radius - dt * dt) or 0
 	if r < 0.3 then return end
-	local pts = GEOM.star(c.X, c.Y, r, math.clamp(math.floor(2 * math.pi * r / 0.26), 14, 88), 0.09, 0.04)
+	local pts = square and GEOM.square(c.X, c.Y, radius, 0.02)
+		or GEOM.star(c.X, c.Y, r, math.clamp(math.floor(2 * math.pi * r / 0.26), 14, 88), 0.09, 0.04)
 	-- the blast can be next to this panel rather than on it: is any of it actually inside the outline?
 	local before = data.removed
 	for _, L in ipairs(data.layers) do
@@ -1383,8 +1415,8 @@ local function blastWall(data, pos, radius, normal)
 	dropMarks(data, pts)
 	for _, L in ipairs(data.layers) do
 		if L.kind == "skin" then tornEdge(data, L, pts)
-		elseif L.kind == "lath" then cutStrips(data, L, pts, push, math.min(0.6, r * 0.2), 1)
-		elseif L.kind == "stud" then cutStrips(data, L, pts, push, math.min(0.9, r * 0.25), 1) end
+		elseif L.kind == "lath" then cutStrips(data, L, pts, push, square and 0.12 or math.min(0.6, r * 0.2), 1)
+		elseif L.kind == "stud" then cutStrips(data, L, pts, push, square and 0.12 or math.min(0.9, r * 0.25), 1) end
 	end
 	table.insert(data.holes, pts)
 	clearSoot(data, pts)
@@ -1427,7 +1459,7 @@ local function scorchFloor(pos, radius)
 end
 
 -- opts.noHatch: grenades don't open hatches (charges do). opts.normal: the way the charged face looks.
--- opts.noHurt: the caller deals with people itself (D.Hurt)
+-- opts.square: a square hole in walls (see blastWall). opts.noHurt: the caller deals with people itself (D.Hurt)
 function D.Blast(pos, radius, opts)
 	local hit = {}
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, radius)) do
@@ -1447,7 +1479,7 @@ function D.Blast(pos, radius, opts)
 			if data.floor then
 				hole(data, pos, radius, (data.cf.Position - pos).Unit, CUT_SOFT, true)
 			else
-				blastWall(data, pos, radius, opts and opts.normal)
+				blastWall(data, pos, radius, opts and opts.normal, opts and opts.square)
 			end
 		end
 	end
@@ -2272,7 +2304,7 @@ function D.LockPlate(m, cf, part, w, h)
 	m:SetAttribute("Frame", cf)
 end
 
--- Hard breach: a round hole through a reinforced wall, steel, plywood and all (a reinforced hatch goes completely).
+-- Hard breach: a square hole with rounded corners (r = half its width) through a reinforced wall, steel, plywood and all (a reinforced hatch goes completely).
 -- The rest of the wall stays reinforced. Returns true if there was a reinforced wall at pos.
 local plateOf = {} -- plate model -> its wall
 local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own frame
@@ -2285,14 +2317,15 @@ local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own fram
 			local w = math.abs(R.X) * s.X + math.abs(U.X) * s.Y + math.abs(Z.X) * s.Z
 			local h = math.abs(R.Y) * s.X + math.abs(U.Y) * s.Y + math.abs(Z.Y) * s.Z
 			local x, y = L.X - c.X, L.Y - c.Y
-			local near = Vector2.new(math.max(0, math.abs(x) - w / 2), math.max(0, math.abs(y) - h / 2))
-			if near.Magnitude < r then
+			local dy = math.max(0, math.abs(y) - h / 2) -- its nearest line to the middle of the hole
+			if dy < r and math.abs(x) - w / 2 < GEOM.squareHalf(r, dy) then
 				local plain = math.max(math.abs(R.X), math.abs(R.Y)) > 0.99 and math.max(math.abs(U.X), math.abs(U.Y)) > 0.99 and p.Shape == Enum.PartType.Block
 				if plain and (w > 1.5 or h > 1.5 or p.Name == "Sheet") then -- long pieces keep their ends
 					local n = math.max(1, math.ceil(h / 0.17))
 					for i = 1, n do
 						local y0, hh = y - h / 2 + (i - 0.5) * h / n, h / n
-						local half = math.abs(y0) < r and math.sqrt(r * r - y0 * y0) + math.random() * 0.07 or 0
+						local half = GEOM.squareHalf(r, y0)
+						if half > 0 then half += math.random() * 0.05 end
 						for _, side in ipairs(half > 0 and {{x - w / 2, math.min(x + w / 2, -half)}, {math.max(x - w / 2, half), x + w / 2}} or {{x - w / 2, x + w / 2}}) do
 							if side[2] - side[1] > 0.04 then
 								local q = p:Clone()
@@ -2311,22 +2344,27 @@ local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own fram
 end
 function D.HardBreach(pos, normal, r)
 	local seen, any = {}, false
-	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, r)) do
+	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, r * 1.35)) do -- out to the corners
 		local m = p.Parent
 		local wall = m and plateOf[m]
-		if wall and not seen[m] then
+		local frame = wall and m:GetAttribute("Frame")
+		-- the wall it's on and any beside it in the same line, not one that meets it at a corner
+		if wall and not seen[m] and (wall:GetAttribute("Hatch") and (p:GetClosestPointOnSurface(pos) - pos).Magnitude < r
+			or not wall:GetAttribute("Hatch") and frame and math.abs(frame.ZVector:Dot(normal)) > 0.7 and math.abs(frame:PointToObjectSpace(pos).Z) < 1.2) then
 			seen[m] = true; any = true
 			if wall:GetAttribute("Hatch") then breakWhole(wall, -normal)
 			elseif m:GetAttribute("Frame") then
 				local c = m:GetAttribute("Frame"):PointToObjectSpace(pos)
 				cutPlate(m, c, r)
-				if isSoft(wall) then blastWall(D.Prepare(wall), pos, r, normal) end
+				if isSoft(wall) then blastWall(D.Prepare(wall), pos, r, normal, true) end
 				-- the cut edge stays hot for a moment
 				local at = m:GetAttribute("Frame") * CFrame.new(c.X, c.Y, 0.08)
-				for i = 0, 27 do
-					local a = i / 28 * 2 * math.pi
+				local edge = GEOM.square(0, 0, r, 0)
+				for i, a in ipairs(edge) do
+					local b = edge[i % #edge + 1]
+					local dx, dy = b.X - a.X, b.Y - a.Y
 					local e = Instance.new("Part"); e.Name = "HotEdge"; e.Anchored = true; e.CanCollide = false; e.CanQuery = false; e.CanTouch = false; e.CastShadow = false
-					e.Size = Vector3.new(0.05, 2 * math.pi * r / 28, 0.16); e.CFrame = at * CFrame.new(math.cos(a) * r, math.sin(a) * r, 0) * CFrame.Angles(0, 0, a)
+					e.Size = Vector3.new(math.sqrt(dx * dx + dy * dy) + 0.02, 0.05, 0.16); e.CFrame = at * CFrame.new((a.X + b.X) / 2, (a.Y + b.Y) / 2, 0) * CFrame.Angles(0, 0, math.atan2(dy, dx))
 					e.Material = Enum.Material.Neon; e.Color = Color3.fromRGB(255, 122, 40); e.Parent = workspace
 					game:GetService("TweenService"):Create(e, TweenInfo.new(5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Color = Color3.fromRGB(40, 14, 8), Transparency = 1}):Play()
 					Debris:AddItem(e, 5.1)

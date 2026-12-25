@@ -5,6 +5,7 @@
 # Metres here, Z up, front = -Y, origin on the floor in the middle. Nobody publishes the game bomb's size, so everything is
 # scaled from a real open-head 55 gallon drum: 24.5 in (0.62 m) across, 34.75 in (0.88 m) tall. That makes the cage
 # 0.92 x 0.92 x 1.37 m and the mast's tip 2.4 m. Bottles are 9 in (0.23 m) across, a normal cylinder size.
+# In game a metre here is 3 studs (K in MatchProps, SCALE in BombClient), so the top bar is just under standing eye level.
 # MatchProps.lua has the same numbers for the solid parts players and bullets hit.
 import bpy, math, os, sys, random
 import numpy as np

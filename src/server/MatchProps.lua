@@ -11,30 +11,34 @@ local function part(m, name, size, cf, color, mat, shape)
 	return p
 end
 
--- cf = floor point, front towards -Z: a drum and three gas bottles in a yellow lifting cage, 3 x 3 studs and 4.5 tall, with
--- a mast up to 7.8. These are the solid parts, in the sizes tools/blender/bomb.py has (metres there, 3.25 studs each).
+-- cf = floor point, front towards -Z: a drum and three gas bottles in a yellow lifting cage, 2.8 x 2.8 studs, with a mast up to 7.2. The
+-- top yellow bar ends at 4.1, just below standing eye level (4.7), so you can look over it. These are the solid parts, in the
+-- sizes tools/blender/bomb.py has: K studs to a metre there (BombClient's SCALE is the same number).
 -- Players see the detailed mesh BombClient puts over them; without it, these show.
-M.BOMB_HALF = 1.5
+local K = 3
+M.BOMB_HALF = 0.46 * K
 function M.bomb(cf, label)
 	local m = Instance.new("Model"); m.Name = "Bomb" .. label
 	local YELLOW, OLIVE, BRASS = Color3.fromRGB(189, 120, 36), Color3.fromRGB(51, 52, 40), Color3.fromRGB(173, 150, 107)
 	local PAINT = Enum.Material.SmoothPlastic
 	local up = CFrame.Angles(0, 0, math.rad(90)) -- cylinders lie along X: stand them up
-	local core = part(m, "Core", Vector3.new(2.86, 2.02, 2.02), cf * CFrame.new(0, 1.755, 0) * up, OLIVE, PAINT, Enum.PartType.Cylinder)
+	local function solid(name, size, at, turn, ...) return part(m, name, size * K, cf * CFrame.new(at * K) * (turn or CFrame.identity), ...) end
+	local V = Vector3.new
+	local core = solid("Core", V(0.88, 0.622, 0.622), V(0, 0.54, 0), up, OLIVE, PAINT, Enum.PartType.Cylinder)
 	m.PrimaryPart = core
-	for _, b in ipairs({{0.44, -0.2, 89, 37, 27}, {-0.41, -0.28, 55, 62, 36}, {0, 0.5, 69, 68, 66}}) do
-		part(m, "Bottle", Vector3.new(3.1, 0.81, 0.81), cf * CFrame.new(b[1], 4.72, b[2]) * up, Color3.fromRGB(b[3], b[4], b[5]), PAINT, Enum.PartType.Cylinder)
+	for _, b in ipairs({{0.135, -0.06, 89, 37, 27}, {-0.125, -0.085, 55, 62, 36}, {0, 0.155, 69, 68, 66}}) do
+		solid("Bottle", V(0.954, 0.25, 0.25), V(b[1], 1.452, b[2]), up, Color3.fromRGB(b[3], b[4], b[5]), PAINT, Enum.PartType.Cylinder)
 	end
-	part(m, "Mast", Vector3.new(4.63, 0.11, 0.11), cf * CFrame.new(0, 5.48, 0.05) * up, BRASS, nil, Enum.PartType.Cylinder).CanCollide = false
-	for _, x in ipairs({-1.38, 1.38}) do
-		for _, z in ipairs({-1.38, 1.38}) do part(m, "Post", Vector3.new(0.23, 4.45, 0.23), cf * CFrame.new(x, 2.225, z), YELLOW, PAINT) end
-		for _, y in ipairs({0.114, 1.72, 4.34}) do
-			part(m, "Rail", Vector3.new(0.23, 0.22, 2.54), cf * CFrame.new(x, y, 0), YELLOW, PAINT)
-			part(m, "Rail", Vector3.new(2.54, 0.22, 0.23), cf * CFrame.new(0, y, x), YELLOW, PAINT)
+	solid("Mast", V(1.425, 0.034, 0.034), V(0, 1.686, 0.015), up, BRASS, nil, Enum.PartType.Cylinder).CanCollide = false
+	for _, x in ipairs({-0.425, 0.425}) do
+		for _, z in ipairs({-0.425, 0.425}) do solid("Post", V(0.07, 1.37, 0.07), V(x, 0.685, z), nil, YELLOW, PAINT) end
+		for _, y in ipairs({0.035, 0.53, 1.335}) do
+			solid("Rail", V(0.07, 0.07, 0.78), V(x, y, 0), nil, YELLOW, PAINT)
+			solid("Rail", V(0.78, 0.07, 0.07), V(0, y, x), nil, YELLOW, PAINT)
 		end
 	end
 	-- nobody climbs in between the bars; bullets and gadgets still go through the gaps
-	local block = part(m, "Block", Vector3.new(3, 4.45, 3), cf * CFrame.new(0, 2.225, 0), OLIVE)
+	local block = solid("Block", V(0.92, 1.37, 0.92), V(0, 0.685, 0), nil, OLIVE)
 	block.Transparency = 1; block.CanQuery = false; block.CastShadow = false
 	m:SetAttribute("Base", cf)
 	game:GetService("CollectionService"):AddTag(m, "BombChassis")

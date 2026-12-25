@@ -63,14 +63,9 @@ S.CUES = {
 	-- ===== window glass (free Creator Store sounds: Roblox's glass_shatter_09 / 01 / 02, daon's glass_impact_bullet4 / 3) =====
 	GlassCrack = {fallback = {116374735080767, 93748663519982}, vol = 0.9, roll = MID, pv = 0.06}, -- a bullet that only cracks it
 	GlassBreak = {fallback = {139826391278483, 118987440163311, 74769245504800}, vol = 1.2, roll = {10, 160}, pv = 0.05},
-	-- the old soft-wall bullet sounds, still selectable in the test map's Settings > Sound picker (1-5)
-	SoftHit1 = {fallback = {79898560742269}, vol = 0.5, pv = 0.08, roll = MID},
-	SoftHit2 = {fallback = {100725736694571}, vol = 0.5, pv = 0.08, roll = MID},
-	SoftHit3 = {fallback = {93187250058836}, vol = 0.45, pv = 0.08, roll = MID},
-	SoftHit4 = {fallback = {6962153997}, vol = 0.4, pitch = 0.85, pv = 0.08, roll = MID},
+	-- every bullet going into a wall or barricade
 	SoftHit5 = {fallback = {126645609816652}, vol = 0.3, pitch = 1.7, pv = 0.08, roll = MID},
 	BarricadeMelee  = {fallback = {126645609816652}, vol = 1.0, roll = MID, pv = 0.08},
-	BarricadeBullet = {fallback = {131036980739699}, vol = 0.6, roll = MID, pv = 0.08},
 	-- whole recordings (not cut): the barricade build / teardown animations are timed to them (Destruction
 	-- D.BARRICADE_TIME / D.BARRICADE_REMOVE), played from the start of the hold and stopped if it's cancelled
 	-- segments = {from, to} pieces of the recording played back to back at normal speed (skips the quiet gaps),

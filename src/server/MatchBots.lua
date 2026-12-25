@@ -124,7 +124,7 @@ local function clear(from, to, skip) -- can you see from one point to the other?
 end
 local function visiblePart(b, char)
 	local eye = b.model.Head.Position
-	for _, n in ipairs({"HumanoidRootPart", "Head"}) do
+	for _, n in ipairs({"UpperTorso", "HumanoidRootPart", "Head"}) do -- (the chest goes down with you when you crouch or lie down; dummies have none)
 		local p = char:FindFirstChild(n)
 		if p and clear(eye, p.Position, {b.model, char}) and not (_G.Gadgets and _G.Gadgets.smoked(eye, p.Position)) then return p end
 	end

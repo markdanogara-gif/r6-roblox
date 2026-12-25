@@ -224,8 +224,13 @@ UIS.InputBegan:Connect(function(input, gp)
 	end -- (melee is in MeleeClient)
 end)
 
+-- in locked first person Roblox itself holds the mouse in the middle; only a visible Modal button lets it go
+local unlock = Instance.new("TextButton"); unlock.Name = "FreeMouse"; unlock.Modal = true; unlock.Text = ""; unlock.BackgroundTransparency = 1
+unlock.Size = UDim2.fromOffset(1, 1); unlock.Selectable = false; unlock.Visible = false; unlock.Parent = gui
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	if (free or _G.MechMenuOpen) and not _G.CamsOpen then
+	local loose = (free or _G.MechMenuOpen) and not _G.CamsOpen and true or false
+	if unlock.Visible ~= loose then unlock.Visible = loose end
+	if loose then
 		UIS.MouseBehavior = Enum.MouseBehavior.Default; UIS.MouseIconEnabled = true
 	else
 		UIS.MouseBehavior = Enum.MouseBehavior.LockCenter; UIS.MouseIconEnabled = false

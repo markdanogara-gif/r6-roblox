@@ -153,6 +153,11 @@ do
 end
 local main = box(bar, 100, 0, 200, 62, WHITE, 1, "TextButton"); text(main, "< MAIN MENU", 20, 0, 0, 200, 62, WHITE, FB)
 main.MouseButton1Click:Connect(function() if _G.OpenMainMenu then _G.OpenMainMenu() end end)
+do -- it starts to the right of Roblox's own buttons, which keep their size when the menu shrinks
+	local GuiService = game:GetService("GuiService")
+	local function place() main.Position = UDim2.fromOffset(math.max(100, GuiService.TopbarInset.Min.X / scale.Scale + 10), 0) end
+	place(); GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(place); scale:GetPropertyChangedSignal("Scale"):Connect(place)
+end
 gear.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
 
 -- ===== tabs =====

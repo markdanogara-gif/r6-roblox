@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 local AssetService = game:GetService("AssetService")
+local GuiService = game:GetService("GuiService")
 local RS = game:GetService("ReplicatedStorage")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -159,6 +160,12 @@ for i, name in ipairs({"Play", "Operators", "Locker", "Settings"}) do
 	else buttons[name] = b; b.MouseButton1Click:Connect(function() show(name) end) end
 end
 show("Play")
+-- the top row starts below Roblox's own buttons, which keep their size when the menu shrinks
+local function topRow()
+	local y = math.max(52, GuiService:GetGuiInset().Y / scale.Scale + 4)
+	title.Position = UDim2.fromOffset(96, y); tabs.Position = UDim2.new(0.5, 0, 0, y + 4)
+end
+topRow(); scale:GetPropertyChangedSignal("Scale"):Connect(topRow)
 
 -- ===== Roblox's own chat and player list keep out of the way =====
 local function coreGui(on)

@@ -7,7 +7,7 @@ local UIS = game:GetService("UserInputService")
 
 local B = {}
 B.List = { -- action, label, default (shown in Settings in this order)
-	{"Fire", "Fire", "MouseButton1"},
+	{"Fire", "Fire / set up gadget (hold)", "MouseButton1"},
 	{"Aim", "Aim down sights", "MouseButton2"},
 	{"Reload", "Reload", "R"},
 	{"FireMode", "Fire mode", "B"},
@@ -18,7 +18,7 @@ B.List = { -- action, label, default (shown in Settings in this order)
 	{"Detonate", "Detonate", "Four"},
 	{"Grenade", "Grenade (hold, release) / scan", "X"},
 	{"Flash", "Flashbang / second gadget", "MouseButton3"},
-	{"Interact", "Interact / set up gadget (hold)", "F"},
+	{"Interact", "Interact (hold)", "F"},
 	{"LeanLeft", "Lean left", "Q"},
 	{"LeanRight", "Lean right", "E"},
 	{"Crouch", "Crouch", "C"},

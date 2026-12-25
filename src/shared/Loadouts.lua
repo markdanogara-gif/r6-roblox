@@ -46,7 +46,7 @@ L.GadgetInfo = {
 -- Grenades are on Grenade (X), a flashbang on Flash (middle mouse), things you place on Breach (3). If both of
 -- your gadgets want the same key, the second one takes Flash.
 local PLACED = {Breach = true, HardBreach = true, Claymore = true, Shield = true, C4 = true, Wire = true, Alarm = true, BPCam = true}
-L.FULL = {"Frag", "Flash", "Breach"} -- everyone's kit in a live match
+L.FULL = {"Frag", "Flash", "Breach"} -- until something has been picked
 function L.Keys(kit)
 	local keys, taken = {}, {}
 	for _, g in ipairs(kit) do
@@ -56,7 +56,7 @@ function L.Keys(kit)
 	end
 	return keys
 end
-function L.Kit(plr) -- what this player carries now (attribute Kit, set by TestGround; no attribute = the match kit)
+function L.Kit(plr) -- what this player carries now (attribute Kit, set by TestGround)
 	local k = plr:GetAttribute("Kit")
 	return type(k) == "string" and (k == "" and {} or string.split(k, ",")) or L.FULL
 end
@@ -64,6 +64,9 @@ function L.BindFor(plr, gadget) return L.Keys(L.Kit(plr))[gadget] end -- an acti
 function L.CountAttr(gadget) -- the player attribute with how many are left (-1 = endless)
 	return gadget == "Frag" and "HUD_Gadget" or gadget == "Flash" and "HUD_Special" or "Has_" .. gadget
 end
+
+-- how many you get each round of a live match (the testing ground is endless). The rest: count in Guns/Gadgets
+L.MatchCount = {Frag = 2, Flash = 2, Breach = 3}
 
 local function pick(list, want) return table.find(list, want) and want or list[1] end
 -- turns whatever a client sent into a loadout that's allowed (or nil if it isn't a side)

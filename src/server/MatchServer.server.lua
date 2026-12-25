@@ -7,7 +7,7 @@
 --     MatchEnd), Round, TimeLeft, Status, BlueScore, OrangeScore, BlueRole, TeamReinforcements, and one
 --     Slot1-5 per team (Alive, Empty, UserId)
 --   player attributes  HUDTeam, MatchRole, HasDefuser, MatchFrozen (attackers during prep: can't move or use
---     anything), MatchBusy (planting / disabling: can't move)
+--     anything but drones), MatchBusy (planting / disabling: can't move)
 --   MechRemotes.Match  one-off events for the client's banners and effects (MatchClient)
 -- A team with no players gets a few bots, so one person can try both sides. They shoot back; attacking bots
 -- carry, plant and pick up the defuser, defending bots hold the site and go to disable it. How they see, aim
@@ -272,7 +272,6 @@ local function spawnPlayer(plr, cf, frozen)
 	char:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3.1, 0)) * cf.Rotation)
 	root.Anchored = frozen == true
 	event:FireClient(plr, "Face", cf.LookVector) -- the first-person camera keeps its old direction otherwise
-	plr:SetAttribute("HUD_Gadget", CFG.Frags); plr:SetAttribute("HUD_Special", CFG.Flashes)
 	round.living[plr] = true
 	hum.Died:Connect(function() if plr.Character == char then playerOut(plr) end end)
 end
@@ -295,7 +294,7 @@ local function spawnBots(team, spots)
 		local cf = spots[(i - 1) % #spots + 1]
 		local bot = _G.MechRange.dummy()
 		bot.Name = (roleOf(team) == "Attack" and "Attacker " or "Defender ") .. i
-		bot:SetAttribute("HUDTeam", team)
+		bot:SetAttribute("HUDTeam", team); bot:SetAttribute("Side", roleOf(team))
 		bot:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3, 0)) * cf.Rotation)
 		bot.Parent = round.folder
 		Bots.add(bot, roleOf(team))
@@ -435,12 +434,13 @@ local function playRound()
 			p:SetAttribute("HUDTeam", Rules.pickTeam(#teamPlayers("Blue"), #teamPlayers("Orange")))
 		end
 		p:SetAttribute("MatchRole", roleOf(p:GetAttribute("HUDTeam")))
+		if _G.TestGround then _G.TestGround.matchKit(p, p:GetAttribute("MatchRole")) end -- what they picked for this side, handed out as they spawn
 	end
 	local site = match.map.sites[(match.round - 1) % #match.map.sites + 1]
 	local folder = Instance.new("Folder"); folder.Name = "MatchRound"; folder.Parent = workspace
 	round = {folder = folder, site = site, living = {}, bots = {}, attackSpot = match.map.attack[1].Position}
 	local r = round
-	_G.MechRange.reset(false) -- walls, windows, barricades and charges back to new; no practice dummies
+	_G.MechRange.reset(false) -- walls, windows, barricades, gadgets and wall cameras back to new; no practice dummies
 	buildBombs(site)
 
 	local attackTeam, defendTeam = teamOf("Attack"), teamOf("Defense")

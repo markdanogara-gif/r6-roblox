@@ -350,9 +350,12 @@ setupMap(map)
 spawnDummies(map)
 
 local charges = {} -- plr -> their placed breach charge
+local flying = {} -- thrown things still in the air
 local function resetRange(withDummies)
 	for p, c in pairs(charges) do c:Destroy(); p:SetAttribute("ChargePlanted", false) end
 	table.clear(charges)
+	for m in pairs(flying) do m:Destroy() end
+	table.clear(flying)
 	if _G.Gadgets then _G.Gadgets.reset() end
 	local cur = workspace:FindFirstChild("MechanicsRange"); if cur then cur:Destroy() end
 	map = backup:Clone(); map.Parent = workspace
@@ -481,10 +484,12 @@ local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
 remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
 	if not alive(char) or frozen(plr) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	local left = plr:GetAttribute("Has_Breach") or 0 -- below 0 = endless
+	if left == 0 or charges[plr] and charges[plr].Parent then return end
 	origin = validOrigin(char, origin); if not origin then return end
 	local res = workspace:Raycast(origin, dir.Unit * 6, charParams(char))
 	if not res or res.Instance:FindFirstAncestorOfClass("Model") and res.Instance:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return end
-	if charges[plr] then charges[plr]:Destroy() end
+	if left > 0 then plr:SetAttribute("Has_Breach", left - 1) end
 	local n = res.Normal
 	-- +Z of the charge points out of the surface; on floors/ceilings (hatches) "up" follows your aim
 	local up = Vector3.yAxis
@@ -604,7 +609,7 @@ for _, p in ipairs(Players:GetPlayers()) do stanceReset(p); p.CharacterAdded:Con
 -- Flashbang (Flash bind, middle mouse): goes off 2 s after first touching a surface, or 3 s after the throw
 -- (Grenade.IMPACT_FUSE / AIR_FUSE). Blind/deafen effects are worked out by each client (GrenadeClient).
 -- Each one makes its Impact/Bounce/Roll sounds (Sfx cues) and is tagged "LiveProjectile" while in flight so
--- clients can draw the nearby-grenade warning arrows. Both unlimited on the test map.
+-- clients can draw the nearby-grenade warning arrows. Both unlimited in the testing ground.
 -- Flight is the shared Grenade.Step simulation (ReplicatedStorage.Guns.Grenade), same as the arc preview.
 local Grenade = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
 local GRENADES = -1          -- -1 = unlimited (HUD shows infinity)
@@ -710,6 +715,7 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	m:SetAttribute("Projectile", kind)
 	if not LANDS[kind] then game:GetService("CollectionService"):AddTag(m, "LiveProjectile") end
 	m.Parent = workspace
+	flying[m] = true
 	-- Surface sounds, each played at the exact sim step it happens (Sfx cues, preloaded on clients):
 	-- first touch = <kind>Impact, every later bounce = <kind>Bounce, sliding/rolling = <kind>Roll.
 	local lastClank, lastRoll = 0, 0
@@ -745,7 +751,6 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local cookTimer = kind == "Frag" and Grenade.FRAG_COOK -- old cookable frag: only the pin-pull fuse counts
 	local flight
 	flight = RunService.Heartbeat:Connect(function(dt)
-		if LANDS[kind] and inMatch() then m:Destroy() end -- a match started while it was in the air
 		if not m.Parent then flight:Disconnect(); return end
 		acc = math.min(acc + dt, 0.25)
 		while acc >= Grenade.DT do
@@ -783,14 +788,18 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 			end
 		end
 	end)
-	m.Destroying:Connect(function() flight:Disconnect() end)
+	m.Destroying:Connect(function() flight:Disconnect(); flying[m] = nil end)
 	if cookTimer then
 		task.delay(math.max(0.05, GRENADE_FUSE - (now - c.t0)), boom) -- cookable frag: what's left of the fuse
 	else
 		task.delay(Grenade.AIR_FUSE, function() if not touched then boom() end end) -- never touched anything: 3 s
 	end
 end)
-local function refillGrenades(p) p:SetAttribute("HUD_Gadget", GRENADES); p:SetAttribute("HUD_Special", FLASHBANGS); cooking[p] = nil end
+local function refillGrenades(p)
+	cooking[p] = nil
+	if inMatch() then return end -- counted then (TestGround.matchKit)
+	p:SetAttribute("HUD_Gadget", GRENADES); p:SetAttribute("HUD_Special", FLASHBANGS)
+end
 Players.PlayerAdded:Connect(function(p) refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do refillGrenades(p); p.CharacterAdded:Connect(function() refillGrenades(p) end) end
 Players.PlayerRemoving:Connect(function(p) lastThrow[p] = nil; cooking[p] = nil end)

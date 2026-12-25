@@ -196,7 +196,7 @@ local on = {}
 function on.RoundStart(n)
 	local attack = plr:GetAttribute("MatchRole") == "Attack"
 	say("ROUND " .. n .. "  \u{00B7}  " .. (attack and "ATTACK" or "DEFEND"),
-		attack and "Get ready. You move out when prep ends." or "Reinforce and barricade the bomb sites.", 6)
+		attack and "Press " .. Binds.label("DroneThrow") .. " to throw a drone, then " .. Binds.label("Drone") .. " to drive it and find the bombs." or "Reinforce, barricade and set up your gadgets.", 6)
 end
 function on.Face(dir) cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir) end
 function on.ActionStart()

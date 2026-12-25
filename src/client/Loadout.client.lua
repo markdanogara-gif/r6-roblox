@@ -21,12 +21,11 @@ end)
 local L = require(RS:WaitForChild("Loadouts"))
 local GUNS = {"Ridgeback", "Hornet"}
 local MatchState = RS:WaitForChild("HUD"):WaitForChild("MatchState")
-local function pickedGuns() -- the testing ground's loadout; matches always use the standard pair
-	GUNS[2] = MatchState:GetAttribute("Mode") ~= "Match" and plr:GetAttribute("TestSecondary") or "Hornet"
+local function pickedGuns() -- what was picked on the selection menu
+	GUNS[2] = plr:GetAttribute("TestSecondary") or "Hornet"
 end
 pickedGuns()
 plr:GetAttributeChangedSignal("TestSecondary"):Connect(pickedGuns)
-MatchState:GetAttributeChangedSignal("Mode"):Connect(pickedGuns)
 local CHARGE = "Breach Charge"
 local function findTool(match)
 	for _, where in ipairs({plr.Character, plr:FindFirstChild("Backpack")}) do
@@ -88,6 +87,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	elseif Binds.is(i, "Secondary") then equip(gunTool(GUNS[2]))
 	elseif L.BindFor(plr, "Breach") and Binds.is(i, L.BindFor(plr, "Breach")) then
 		if plr:GetAttribute("ChargePlanted") then detonate()
+		elseif plr:GetAttribute("Has_Breach") == 0 then if _G.GadgetNote then _G.GadgetNote("NONE LEFT") end
 		else equip(findTool(function(t) return t.Name == CHARGE end)) end
 	elseif L.BindFor(plr, "C4") and Binds.is(i, L.BindFor(plr, "C4")) then
 		setOffC4()

@@ -69,6 +69,7 @@ local dot = box(gui, UDim2.fromOffset(10, 10), UDim2.fromOffset(66, 69), RED); I
 local name = text(gui, "", 20, UDim2.fromOffset(84, 60), LEFT)
 local count = text(gui, "", 14, UDim2.fromOffset(84, 86), LEFT, nil, Enum.Font.GothamMedium); count.TextColor3 = DIM
 local clock = text(gui, "", 16, UDim2.new(1, -62, 0, 62), RIGHT, Vector2.new(1, 0), Enum.Font.Code)
+local left = text(gui, "", 24, UDim2.new(0.5, 0, 0, 56), MIDDLE, Vector2.new(0.5, 0)) -- a match's clock
 local help = text(gui, "", 13, UDim2.new(0.5, 0, 1, -44), MIDDLE, Vector2.new(0.5, 1), Enum.Font.GothamMedium, 900); help.TextColor3 = Color3.fromRGB(205, 210, 212)
 local strip = box(gui, UDim2.fromOffset(0, 40), UDim2.new(0.5, 0, 1, -76), Color3.new(0, 0, 0), 1, Vector2.new(0.5, 1))
 local row = Instance.new("UIListLayout"); row.FillDirection = Enum.FillDirection.Horizontal; row.Padding = UDim.new(0, 6); row.HorizontalAlignment = Enum.HorizontalAlignment.Center; row.VerticalAlignment = Enum.VerticalAlignment.Center; row.Parent = strip
@@ -187,11 +188,18 @@ local function enter()
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") then return end
-	if not plr:GetAttribute("TestSide") or MS:GetAttribute("Mode") == "Match" then return end
+	if not plr:GetAttribute("TestSide") then return end
 	if plr:GetAttribute("ThrowAim") or Melee.State() or cam:FindFirstChild("GrenadeHands") or cam:FindFirstChild("DroneHands") then return end -- hands full
 	local list = views()
 	if #list == 0 then
-		if _G.GadgetNote then _G.GadgetNote(plr:GetAttribute("TestSide") == "Attack" and ((plr:GetAttribute("HUD_Drones") or I.keep) < I.keep and "YOUR DRONE IS STILL LANDING" or "NO DRONES OUT: " .. Binds.label("DroneThrow") .. " THROWS ONE") or "NO CAMERAS LEFT", 2.5) end
+		local why = "NO CAMERAS LEFT"
+		if plr:GetAttribute("TestSide") == "Attack" then
+			why = (plr:GetAttribute("HUD_Drones") or I.keep) > 0 and "NO DRONES OUT: " .. Binds.label("DroneThrow") .. " THROWS ONE" or "NO DRONES LEFT"
+			for _, m in ipairs(workspace.Gadgets:GetChildren()) do
+				if m:GetAttribute("Gadget") == "Drone" and m:GetAttribute("Owner") == plr.UserId then why = "YOUR DRONE IS STILL LANDING" end
+			end
+		end
+		if _G.GadgetNote then _G.GadgetNote(why, 2.5) end
 		return
 	end
 	open = true
@@ -245,6 +253,7 @@ plr.CharacterAdded:Connect(function(c) leave(); hook(c) end)
 if plr.Character then task.spawn(hook, plr.Character) end
 plr:GetAttributeChangedSignal("InMenu"):Connect(function() if plr:GetAttribute("InMenu") then leave() end end)
 MS:GetAttributeChangedSignal("Mode"):Connect(leave)
+plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() if not plr:GetAttribute("MatchFrozen") then leave() end end) -- prep is over: back to yourself, as in Siege
 
 -- ===== driving: a small ball that slides along whatever it touches =====
 local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude; params.RespectCanCollide = true; params.CollisionGroup = Grenade.GROUP
@@ -327,6 +336,7 @@ local function enemies()
 		if p ~= plr and p.Character and p:GetAttribute("TestSide") and p:GetAttribute("TestSide") ~= side and not p:GetAttribute("InMenu") then table.insert(t, p.Character) end
 	end
 	for _, m in ipairs(workspace:GetChildren()) do if m:IsA("Model") and (m.Name == "Target" or m.Name == "TestDummy") then table.insert(t, m) end end
+	for _, m in ipairs(CS:GetTagged("MatchBot")) do if m:IsDescendantOf(workspace) and m:GetAttribute("Side") ~= side then table.insert(t, m) end end
 	return t
 end
 local sight = RaycastParams.new(); sight.FilterType = Enum.RaycastFilterType.Exclude; sight.RespectCanCollide = true
@@ -441,6 +451,8 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 	end
 	dot.Visible = not bad and os.clock() % 1.2 < 0.7
 	clock.Text = os.date("%H:%M:%S") .. string.format(":%02d", (os.clock() * 25) % 25)
+	local secs = MS:GetAttribute("Mode") == "Match" and MS:GetAttribute("TimeLeft")
+	left.Text = secs and string.format("%s%d:%02d", MS:GetAttribute("Phase") == "Prep" and "PREP  " or "", math.ceil(secs) // 60, math.ceil(secs) % 60) or ""
 	-- scan
 	local since = os.clock() - scanned
 	scanLine.Visible = since < 0.35 and not bad; scanLine.Position = UDim2.fromScale(0, since / 0.35)

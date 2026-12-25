@@ -1,11 +1,11 @@
 -- Placed and thrown gadgets, wall cameras and drones: where they are, who they belong to, what sets them off and what
--- breaks them. Models, numbers and placing rules: ReplicatedStorage.Guns.Gadgets. Only in the testing ground for now;
--- live matches keep the frag / flashbang / breach charge kit.
+-- breaks them. Models, numbers and placing rules: ReplicatedStorage.Guns.Gadgets. The same in the testing ground and in
+-- live matches, where you only get so many (TestGround hands them out) and every round starts clean.
 --
 -- Everything that's out is a model in workspace.Gadgets with attributes Gadget (kind), Side, Owner (UserId), Label, and
 -- Disabled (EMP) or Dead (a shot wall camera). Clients read those: tag ObsCam = can be looked through, BarbedWire = slows.
 -- Things belong to the side that put them down and stay when you respawn or change side, so you can set something up as
--- a defender and then walk into it as an attacker. The Reset pedestal clears the lot.
+-- a defender and then walk into it as an attacker. The Reset pedestal and a new round clear the lot.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -31,14 +31,14 @@ local items = {} -- model -> {kind, model, side, owner (Player), pos(), ...}
 local order = 0
 
 local function training() return MS:GetAttribute("Mode") ~= "Match" end
-local function sideOf(plr) return training() and not plr:GetAttribute("InMenu") and plr:GetAttribute("TestSide") or nil end
+local function sideOf(plr) return not plr:GetAttribute("InMenu") and plr:GetAttribute("TestSide") or nil end
 local function alive(char) local h = char and char:FindFirstChildOfClass("Humanoid"); return h ~= nil and h.Health > 0 end
 local function chars()
 	local t = {}
 	for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(t, p.Character) end end
 	return t
 end
--- the people this side's traps are for: players on the other side, and the practice targets
+-- the people this side's traps are for: players and match bots on the other side, and the practice targets
 local function foes(side)
 	local t = {}
 	for _, p in ipairs(Players:GetPlayers()) do
@@ -47,6 +47,9 @@ local function foes(side)
 	end
 	for _, m in ipairs(workspace:GetChildren()) do
 		if m:IsA("Model") and (m.Name == "Target" or m.Name == "TestDummy") and alive(m) then table.insert(t, m) end
+	end
+	for _, m in ipairs(CS:GetTagged("MatchBot")) do
+		if m:IsDescendantOf(workspace) and m:GetAttribute("Side") ~= side and alive(m) then table.insert(t, m) end
 	end
 	return t
 end
@@ -101,13 +104,14 @@ local function light(model, color) -- status lights are the parts called Light
 end
 
 -- ===== putting things down and taking them away =====
+local dronesUsed = {} -- plr -> thrown this round: in a match a lost drone doesn't come back
 local inAir = {} -- plr -> takes their nitro cell out of the air (MechanicsServer flies it)
 local function refreshOwner(plr)
 	if not plr then return end
 	local n = {}
 	for _, it in pairs(items) do if it.owner == plr then n[it.kind] = (n[it.kind] or 0) + 1 end end
 	plr:SetAttribute("C4Planted", (n.C4 or 0) > 0 or inAir[plr] ~= nil)
-	plr:SetAttribute("HUD_Drones", INFO.Drone.keep - (n.Drone or 0))
+	plr:SetAttribute("HUD_Drones", INFO.Drone.keep - (training() and n.Drone or not training() and dronesUsed[plr] or 0))
 end
 local function remove(it, how) -- how: "pickup", "broken" or nil (just gone)
 	if items[it.model] ~= it then return end
@@ -130,6 +134,9 @@ local function register(kind, model, side, owner, label)
 		if p:IsA("BasePart") then
 			p:SetAttribute("GadgetPart", true)
 			p.CanQuery = kind ~= "Wire"; p.CanCollide = p:GetAttribute("Solid") == true and kind == "Shield"
+			if p.CanCollide then -- match bots plan through a shield and knock it down (they can't climb over)
+				local pass = Instance.new("PathfindingModifier"); pass.PassThrough = true; pass.Parent = p
+			end
 			if p.Name == "Light" then p:SetAttribute("On", p.Color) end
 		end
 	end
@@ -140,6 +147,7 @@ local function register(kind, model, side, owner, label)
 		pr:SetAttribute("Owner", owner.UserId); pr.Parent = att -- (GadgetClient hides it from everyone else)
 		pr.Triggered:Connect(function(plr)
 			if plr ~= owner or items[model] ~= it then return end
+			if kind == "Drone" and dronesUsed[plr] then dronesUsed[plr] = math.max(0, dronesUsed[plr] - 1) end
 			local a = L.CountAttr(kind)
 			local left = plr:GetAttribute(a)
 			if left and left >= 0 and table.find(L.Kit(plr), kind) then plr:SetAttribute(a, left + 1) end -- back in the bag, where they're counted
@@ -251,6 +259,37 @@ function api.melee(origin, dir, res)
 	return false
 end
 
+-- ===== what match bots notice (MatchBots) =====
+function api.smoked(a, b) -- smoke between two points
+	for _, c in ipairs(CS:GetTagged("SmokeCloud")) do
+		if c:IsDescendantOf(workspace) and not c:GetAttribute("Over") then
+			local mid, d = c.Position + V(0, 2, 0), b - a
+			local near = a + d * math.clamp((mid - a):Dot(d) / math.max(d:Dot(d), 1e-4), 0, 1)
+			if (near - mid).Magnitude < INFO.Smoke.Radius * 0.7 then return true end
+		end
+	end
+	return false
+end
+function api.slow(pos, side) -- share of their walking speed left: 1, or less in the other side's barbed wire
+	for _, it in pairs(items) do
+		if it.kind == "Wire" and it.side ~= side then
+			local p = it.model:GetPivot():PointToObjectSpace(pos)
+			if p.Y > -1 and p.Y < 5.5 and V(p.X, 0, p.Z).Magnitude < INFO.Wire.Radius + 0.4 then return INFO.Wire.Slow end
+		end
+	end
+	return 1
+end
+function api.ram(part, side) -- a bot in the way of the other side's shield knocks it down in a few hits
+	for m, it in pairs(items) do
+		if it.kind == "Shield" and it.side ~= side and part:IsDescendantOf(m) then
+			it.hits = (it.hits or 0) + 1
+			if it.hits >= 4 then remove(it, "broken") else D.spark(part.Position); Sfx.Play("ShieldHit", part.Position, 0.8) end
+			return true
+		end
+	end
+	return false
+end
+
 -- ===== EMP =====
 local function working(it) return os.clock() >= it.off end
 local function setOff(it, secs)
@@ -325,7 +364,7 @@ local function smoke(pos, plr)
 	local over = false
 	local function stop()
 		if over then return end
-		over = true
+		over = true; cloud:SetAttribute("Over", true)
 		for _, s in ipairs(list) do s[1].Enabled = false end
 		can:Destroy(); Debris:AddItem(cloud, 6)
 		local i = table.find(mine, stop); if i then table.remove(mine, i) end
@@ -343,7 +382,6 @@ end
 function api.airborne(plr, grab) inAir[plr] = grab; refreshOwner(plr) end
 function api.land(kind, plr, pos, hit, dir)
 	if kind == "C4" then api.airborne(plr, nil) end
-	if not training() then return end -- thrown just before a match started
 	local side = plr:GetAttribute("TestSide")
 	if kind == "Smoke" then smoke(pos, plr)
 	elseif kind == "EMP" then emp(pos, side)
@@ -459,7 +497,7 @@ use.OnServerEvent:Connect(function(plr, what, kind, origin, dir)
 	if what == "C4" then setOffC4(plr); return end
 	if what ~= "Place" or not INFO[kind] or INFO[kind].way ~= "Place" then return end
 	local side, char = sideOf(plr), plr.Character
-	if not side or not alive(char) or (plr:GetAttribute(L.CountAttr(kind)) or 0) == 0 then return end
+	if not side or not alive(char) or plr:GetAttribute("MatchFrozen") or (plr:GetAttribute(L.CountAttr(kind)) or 0) == 0 then return end
 	if lastPlace[plr] and os.clock() - lastPlace[plr] < INFO[kind].Time * 0.7 then return end -- it takes that long to set up
 	if not finite(origin) or not finite(dir) or dir.Magnitude < 0.5 then return end
 	origin = handOf(char, origin)
@@ -531,7 +569,7 @@ local function alarm(it, now, foesOf)
 			here[ch] = true
 			it.seen[ch] = it.seen[ch] or now
 			local plr = Players:GetPlayerFromCharacter(ch)
-			if plr then on = true elseif now - it.seen[ch] < 3 then on = true end -- a target just standing there only sets it off for a moment
+			if plr or CS:HasTag(ch, "MatchBot") then on = true elseif now - it.seen[ch] < 3 then on = true end -- a target just standing there only sets it off for a moment
 		end
 	end
 	for ch in pairs(it.seen) do if not here[ch] then it.seen[ch] = nil end end
@@ -584,7 +622,6 @@ local CAMERAS = {
 }
 function api.cameras()
 	for _, it in pairs(table.clone(items)) do if it.kind == "SecCam" then remove(it) end end
-	if not training() then return end
 	for i, c in ipairs(CAMERAS) do
 		local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {folder, unpack(chars())}
 		local hit = workspace:Raycast(c[2] + c[4] * 1.5, -c[4] * 3, rp) -- sit right on the wall
@@ -640,8 +677,10 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 		local char = plr.Character
 		if sideOf(plr) ~= "Attack" or not alive(char) or not finite(a) or not finite(b) or b.Magnitude < 0.5 then return end
 		if lastDrone[plr] and os.clock() - lastDrone[plr] < 0.8 then return end
+		if not training() and (dronesUsed[plr] or 0) >= I.keep then return end
 		lastDrone[plr] = os.clock()
 		a = handOf(char, a); if not a then return end
+		dronesUsed[plr] = (dronesUsed[plr] or 0) + 1
 		local dir = b.Unit
 		local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude; params.RespectCanCollide = true; params.CollisionGroup = Grenade.GROUP
 		params.FilterDescendantsInstances = {char} -- shields stop it, nothing else of ours is solid
@@ -740,15 +779,16 @@ function api.reset()
 	for p in pairs(table.clone(inAir)) do api.airborne(p, nil) end
 	for _, it in pairs(table.clone(items)) do remove(it) end
 	folder:ClearAllChildren()
+	table.clear(dronesUsed)
+	for _, p in ipairs(Players:GetPlayers()) do refreshOwner(p) end
 end
 Players.PlayerRemoving:Connect(function(plr)
 	for _, it in pairs(table.clone(items)) do if it.owner == plr then it.owner = nil; remove(it) end end
-	lastPlace[plr], lastDrone[plr], lastScan[plr], lastSet[plr] = nil, nil, nil, nil
+	lastPlace[plr], lastDrone[plr], lastScan[plr], lastSet[plr], dronesUsed[plr] = nil, nil, nil, nil, nil
 end)
 local function hook(p) refreshOwner(p); p.CharacterAdded:Connect(function() refreshOwner(p) end) end
 Players.PlayerAdded:Connect(hook)
 for _, p in ipairs(Players:GetPlayers()) do hook(p) end
 _G.Gadgets = api
 while not _G.MechRange do task.wait(0.1) end -- the map is up
-api.cameras()
-MS:GetAttributeChangedSignal("Mode"):Connect(function() if training() then api.cameras() else api.reset() end end)
+api.cameras() -- (after this MechRange.reset clears everything and puts them back, for each round too)

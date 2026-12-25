@@ -3,7 +3,7 @@
 local M = {}
 
 M.CFG = {
-	Prep = 45, PrepAttackVsBots = 10, -- seconds; the short one is for a lone attacker with nobody to wait for
+	Prep = 45, PrepAttackVsBots = 30, -- seconds; the short one is for a lone attacker with nobody to wait for: time to drone
 	Action = 180,
 	Defuser = 45,                     -- planted defuser needs this long to finish
 	Plant = 7, Disable = 7,           -- hold times
@@ -11,7 +11,6 @@ M.CFG = {
 	WinScore = 4,
 	SwapEvery = 3, SwapEveryVsBots = 1, -- rounds before the teams change sides
 	Reinforcements = 10,              -- shared by the defending team each round
-	Frags = 2, Flashes = 2,           -- per player each round
 	Bots = 3,                         -- stand-ins for a team with no players
 	BotSetOff = {4, 16},              -- bot attackers leave their spawn this long after prep; the defuser goes last
 	BotMoveSpot = {12, 24},           -- bot defenders change post this often

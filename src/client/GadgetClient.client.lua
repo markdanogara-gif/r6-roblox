@@ -53,7 +53,8 @@ local function say(str, secs) note.Text = str; note.TextColor3 = Color3.new(1, 1
 _G.GadgetNote = say
 
 local function myHum() local c = plr.Character; local h = c and c:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and h or nil end
-local function blocked() return _G.MechMenuOpen or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") end
+local function busy() return _G.MechMenuOpen or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchBusy") end
+local function blocked() return busy() or plr:GetAttribute("MatchFrozen") end -- (drones are for the prep phase, so they only ask busy)
 
 -- ===== taking one out =====
 local out -- {kind, model, list, rig, ghost, ghostList, hold = {t0, frame, origin, look, sound}}
@@ -203,7 +204,8 @@ end)
 -- ===== throwing a drone =====
 local function throwDrone()
 	local hum = myHum()
-	if throwing or not hum or blocked() or _G.GadgetBusy or plr:GetAttribute("ThrowAim") or plr:GetAttribute("TestSide") ~= "Attack" or RS.HUD.MatchState:GetAttribute("Mode") == "Match" then return end
+	if throwing or not hum or busy() or _G.GadgetBusy or plr:GetAttribute("ThrowAim") or plr:GetAttribute("TestSide") ~= "Attack" then return end
+	if RS.HUD.MatchState:GetAttribute("Mode") == "Match" and plr:GetAttribute("HUD_Drones") == 0 then say("NO DRONES LEFT"); return end
 	putAway(false)
 	hum:UnequipTools()
 	local model = Instance.new("Model"); model.Name = "DroneHands"
@@ -218,7 +220,7 @@ RunService:BindToRenderStep("DroneThrow", Enum.RenderPriority.Camera.Value + 5, 
 	if not t then return end
 	local e = os.clock() - t.t0
 	local hum = myHum()
-	if not hum or e > 0.85 or blocked() and not t.gone then endThrow(); regun(); return end
+	if not hum or e > 0.85 or busy() and not t.gone then endThrow(); regun(); return end
 	local at
 	if e < 0.55 then -- up, back, then forward
 		at = V(0.5, -1.9, -1.1):Lerp(V(0.45, -0.55, -1.5), ease(e / 0.25)):Lerp(V(0.75, -0.35, -0.9), ease((e - 0.25) / 0.17)):Lerp(V(0.25, -0.35, -2), ease((e - 0.42) / 0.13))

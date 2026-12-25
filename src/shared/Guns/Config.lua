@@ -167,6 +167,7 @@ C.Guns = {
 
 C.Order = {"Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
 
+-- Borrowed sounds. How each gun is built out of its Sounds.Fire (and our own samples, once imported) is in Guns/GunSound.
 C.Sounds = {
 	MagOut = "rbxassetid://73101374043473",
 	MagIn = "rbxassetid://137782748730401",

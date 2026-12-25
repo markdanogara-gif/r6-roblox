@@ -4,7 +4,7 @@
 --     Bomb            starts a bomb match (TestMenu remote "Play" > TestGround > MatchServer)
 --     Testing ground  hands over to the attacker / defender menu (TestMenu), whose MAIN MENU link comes back here
 --   Operators, Locker, Shop  plain pages for now; Settings opens the settings panel
--- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The picture is text in MenuPicture and Guns/MenuTiles, unpacked here.
+-- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The picture is text in MenuPicture and Guns/MenuTile1 to 6, unpacked here.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
@@ -241,10 +241,11 @@ task.spawn(function()
 	end)
 	if not ok then warn("MainMenu: no picture, plain night sky instead: " .. tostring(err)); return end
 	ok, err = pcall(function()
-		local tiles = RS:WaitForChild("Guns"):WaitForChild("MenuTiles", 10)
-		if not tiles then error("MenuTiles is missing") end
+		local guns = RS:WaitForChild("Guns")
 		for i = 1, 6 do
-			local d = require(tiles:WaitForChild("Tile" .. i))
+			local file = guns:WaitForChild("MenuTile" .. i, 10)
+			if not file then error("MenuTile" .. i .. " is missing") end
+			local d = require(file)
 			tile(d.jpeg, d.x / d.across, d.y / d.down, d.w / d.across, d.h / d.down, 1 + i)
 		end
 	end)

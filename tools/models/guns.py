@@ -2,17 +2,18 @@
 # Run: python3 tools/models/guns.py [names]. Origin = where the firing hand grips. Points used by the game are in Guns/Models.
 import sys
 from kit import *
+from finish import mat, ART, finish
 
 def mats():
     return dict(
-        steel=mat('steel', '3a3d43', .42, .85, .75, '8f949b', gscale=90, grain=.08),
-        dark=mat('dark', '2a2c31', .5, .6, .6, '70757c', grain=.08),
-        bare=mat('bare', '7d8288', .3, 1, .5, 'c9ccd0', grain=.06),
-        poly=mat('poly', '2f3237', .68, 0, .35, '54585e', grain=.22, gscale=110),
-        tan=mat('tan', '8a7556', .7, 0, .45, 'b9a583', grain=.2, gscale=110),
-        tan2=mat('tan2', '6f5d44', .72, 0, .4, 'a08c6b', grain=.24, gscale=120),
-        rubber=mat('rubber', '1f2023', .85, 0, .2, '3a3c40', grain=.25),
-        brass=mat('brass', 'b08a3c', .3, 1, .4, 'e8c878'),
+        steel=mat('steel', '4a4d51', .46, .55, .6, 'a9adb0', bump=.12, brush=.35), # phosphated or blued steel
+        dark=mat('dark', '34363a', .52, .4, .6, '8d9194', bump=.16),
+        bare=mat('bare', '8d9196', .28, 1, .3, 'd2d5d8', grain=.03, bump=.05, brush=1, scratch=.7, dust=.1),
+        poly=mat('poly', '3b3d3f', .66, 0, .3, '6a6d70', grain=.09, gscale=130, bump=.55, bscale=120, scratch=.2),
+        tan=mat('tan', '97805c', .66, 0, .4, 'c9b48e', grain=.08, gscale=130, bump=.5, bscale=120, scratch=.25),
+        tan2=mat('tan2', '75624a', .7, 0, .35, 'ab9673', grain=.1, gscale=130, bump=.6, bscale=120, scratch=.2),
+        rubber=mat('rubber', '232426', .86, 0, .15, '45474a', bump=.8, bscale=140, scratch=0),
+        brass=mat('brass', 'b98f43', .28, 1, .3, 'efd28c', bump=.05, scratch=.5),
         white=mat('white', 'c9cac6', .6, 0, .2),
         red=mat('red', 'b23424', .6, 0, .2),
         green=mat('green', '9be04a', .5, 0, 0, glow=1))
@@ -203,10 +204,8 @@ def warden():
     prism(P, [(-.005, -.342), (.21, -.292), (.225, -.335), (.01, -.392)], .145, bev=.016)
 
 GUNS = {'Ridgeback': ridgeback, 'Hornet': hornet, 'Warden': warden}
+# where the first-person camera is in each gun's own space (hip, aiming, reloading) and how much each view counts
+EYES = {'Ridgeback': [((-.72, .74, 1.29), 1), ((0, .6, .99), 1.05), ((-1.2, .5, .6), .75)], 'Hornet': [((-.68, .68, 1.19), 1), ((0, .61, .94), 1.05), ((-1.2, .5, .5), .75)],
+        'Warden': [((-.6, .65, 1.33), 1.3), ((0, .43, 1.53), 1.5), ((-1.1, .4, .6), .9)]}
 if __name__ == '__main__':
-    for name in ([a for a in sys.argv[1:] if a in GUNS] or GUNS):
-        reset(); group('Body'); GUNS[name](); o, groups = join(); smooth(o); unwrap(o)
-        im = bake(o, name); parts = corners(o, groups)
-        module(name, parts); picture(name + '_Colour', im['COLOUR']); picture(name + '_Surface', im['SURFACE'], 80)
-        L = {'Ridgeback': 4.2, 'Hornet': 2.6, 'Warden': 1.4}[name]; cz = {'Ridgeback': -.75, 'Hornet': -.08, 'Warden': -.28}[name]
-        if '-q' not in sys.argv: preview(o, name, [((-L * 1.6, .7, cz), (0, .0, cz), 36), ((-.62, .95, 1.6), (-.35, .2, -1.6), 62)], (900, 500), 10)
+    for name in ([a for a in sys.argv[1:] if a in GUNS] or GUNS): finish(name, GUNS[name], EYES[name], '-d' in sys.argv)

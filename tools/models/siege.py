@@ -5,6 +5,7 @@
 # GunClient; how far is in Guns/Models. Origin = the firing hand's grip.
 import sys
 from kit import *
+from finish import mat, ART, finish
 from guns import mats as basemats, pin, curve, sweep
 
 class Px: # photo pixels -> (z, y)
@@ -16,18 +17,18 @@ class Px: # photo pixels -> (z, y)
 def mats():
     M = basemats()
     M.update(
-        black=mat('black', '2d2f31', .48, .7, .7, '7b8086', grain=.07, gscale=95),
-        grey=mat('grey', '45484a', .5, .75, .7, '8a8f94', grain=.08, gscale=95),
-        plast=mat('plast', '303234', .72, 0, .35, '4a4d51', grain=.26, gscale=120),
-        fde=mat('fde', 'a08c6c', .72, 0, .5, 'c9b896', grain=.18, gscale=110),
-        fde2=mat('fde2', '7d6c53', .74, 0, .4, 'ab987a', grain=.22, gscale=120),
-        worn=mat('worn', '4d5148', .55, .45, .85, 'a3a59c', camo=['6e6a55', '34372f'], cscale=2.4, grain=.1),
-        olive=mat('olive', '7b7050', .55, .4, .7, 'b5ab86', grain=.12),
-        taupe=mat('taupe', '57524a', .7, .05, .45, '857e72', grain=.2, gscale=110),
-        magsteel=mat('magsteel', '63625c', .42, .8, .7, 'a9a8a0', grain=.12),
-        tape=mat('tape', '8d816b', .9, 0, .3, 'a99d86', grain=.3, gscale=140),
-        shell=mat('shell', '9c2620', .55, 0, .25, 'c65a4c', grain=.08),
-        glass=mat('glass', '16262b', .12, .3, 0))
+        black=mat('black', '3d4043', .47, .3, .62, 'a4a8aa', bump=.2, bscale=110), # hard-anodised aluminium: fine blasted grain, silver where it's worn
+        grey=mat('grey', '53565a', .44, .6, .6, 'b0b4b6', bump=.1, brush=.5), # parkerised steel
+        plast=mat('plast', '3a3b3c', .7, 0, .28, '66686a', grain=.09, gscale=130, bump=.6, bscale=125, scratch=.2),
+        fde=mat('fde', 'a68f6b', .66, 0, .42, 'd3c19c', grain=.08, gscale=130, bump=.45, bscale=125, scratch=.3),
+        fde2=mat('fde2', '846f52', .7, 0, .35, 'b7a27f', grain=.1, gscale=130, bump=.6, bscale=125, scratch=.25),
+        worn=mat('worn', '596052', .56, .15, .8, 'a9aca4', camo=['7d7659', '3b4035'], cscale=2.4, grain=.05, bump=.2, scratch=.6),
+        olive=mat('olive', '80754f', .55, .15, .65, 'bdb596', bump=.2, scratch=.5),
+        taupe=mat('taupe', '625c52', .68, .0, .4, '948b7c', grain=.08, bump=.5, bscale=125, scratch=.25),
+        magsteel=mat('magsteel', '6a6a65', .42, .55, .65, 'b9b9b2', bump=.12, brush=.3, scratch=.7),
+        tape=mat('tape', '94876f', .92, 0, .25, 'b3a78c', grain=.1, bump=.4, weave=34, scratch=0),
+        shell=mat('shell', 'a32a22', .5, 0, .25, 'cf6a58', grain=.03, bump=.1),
+        glass=mat('glass', '16262b', .12, .3, 0, bump=0, scratch=0, dust=0))
     return M
 
 def oct8(m, z0, z1, y0, w, h, c, bev=.008): # eight-sided tube, z0 is the end nearer the shooter
@@ -433,15 +434,7 @@ def tcsg():
         for (x0, y0_), (x1, y1_) in (((965, 480), (975, 548)), ((1018, 470), (1030, 530)), ((985, 596), (1005, 680)), ((1012, 588), (1034, 664)), ((1040, 580), (1060, 646))): sweep(P, A((x0, y0_), (x1, y1_)), .010, .012, .002).data.transform(Matrix.Translation((s * .083, 0, 0)))
 
 GUNS = {'M4': m4, 'R4C': r4c, 'AK12': ak12, 'F2': f2, 'M590A1': m590, 'TCSG12': tcsg}
-LOOK = {'M4': (4.0, -.55), 'R4C': (3.4, -.3), 'AK12': (4.6, -.75), 'F2': (3.7, -.1), 'M590A1': (5.0, -.85), 'TCSG12': (3.8, -.15)} # length and middle, for the preview
+EYES = {n: [((-.76, .74, 1.24), 1), ((0, y, z), 1.05), ((-1.2, .5, .6), .75)] for n, y, z in
+        (('M4', .69, .69), ('R4C', .69, .69), ('AK12', .66, .73), ('F2', .89, .6), ('M590A1', .435, .63), ('TCSG12', .78, .88))}
 if __name__ == '__main__':
-    draft = '-d' in sys.argv # shapes only: a quick small bake that isn't written to the game
-    for name in ([a for a in sys.argv[1:] if a in GUNS] or GUNS):
-        reset(); group('Body'); GUNS[name](); o, groups = join(); smooth(o)
-        print(name, groups, sum(len(p.vertices) - 2 for p in o.data.polygons), 'triangles')
-        unwrap(o)
-        im = bake(o, name, 512 if draft else 1024, 4 if draft else 24)
-        if not draft:
-            parts = corners(o, groups); module(name, parts); picture(name + '_Colour', im['COLOUR']); picture(name + '_Surface', im['SURFACE'], 80)
-        L, cz = LOOK[name]
-        if '-q' not in sys.argv: preview(o, name, [((L * 1.6, .7, cz), (0, .1, cz), 36), ((-L * 1.0, 1.5, cz + L * .9), (0, .1, cz), 36)], (1200, 620), 10)
+    for name in ([a for a in sys.argv[1:] if a in GUNS] or GUNS): finish(name, GUNS[name], EYES[name], '-d' in sys.argv) # -d = a quick rough bake

@@ -1330,6 +1330,64 @@ local function softBullet(data, pos, push, seed)
 	end
 end
 
+-- Where holes run together, thin bridges and points of plaster are left between them. They break off with the shot,
+-- so a rotate ends up as one opening you can climb through instead of a web of slivers.
+local NECK = 0.24 -- plaster gone this far off on two opposite sides = too thin to stay
+local function dropWeak(data, u, v, reach, push)
+	local near = 0
+	for _, h in ipairs(data.holes) do
+		local x0, y0, x1, y1 = GEOM.bounds(h)
+		if u + reach > x0 and u - reach < x1 and v + reach > y0 and v - reach < y1 then near += 1 end
+	end
+	if near < 2 then return end -- a hole on its own keeps its torn edge
+	local U, V = data.SU / 2, data.SV / 2
+	for _, L in ipairs(data.layers) do
+		if L.kind == "skin" then
+			local close, weak = {}, {}
+			for _, p in ipairs(L.pieces) do
+				if p.x0 < u + reach and p.x1 > u - reach and p.y0 < v + reach and p.y1 > v - reach then table.insert(close, p) end
+			end
+			local function solid(x, y)
+				if x < -U or x > U or y < -V or y > V then return true end -- whatever the wall is fixed to
+				for _, p in ipairs(close) do
+					if x >= p.x0 and x <= p.x1 and y >= p.y0 and y <= p.y1 and GEOM.inside(p.poly, x, y) then return true end
+				end
+				return x < u - reach or x > u + reach or y < v - reach or y > v + reach
+			end
+			local n = 0
+			for _, p in ipairs(close) do
+				if p.x1 - p.x0 < 0.9 and p.y1 - p.y0 < 0.9 then
+					local x, y = 0, 0
+					for _, q in ipairs(p.poly) do x += q.X / #p.poly; y += q.Y / #p.poly end
+					for k = 0, 3 do
+						local dx, dy = math.cos(k * math.pi / 4) * NECK, math.sin(k * math.pi / 4) * NECK
+						if not solid(x + dx, y + dy) and not solid(x - dx, y - dy) then weak[p] = true; n += 1; break end
+					end
+				end
+			end
+			if n > 0 then
+				local keep, bits = {}, 0
+				for _, p in ipairs(L.pieces) do
+					if weak[p] then
+						data.removed += GEOM.area(p.poly)
+						if bits < 6 and p.parts[1] and GEOM.area(p.poly) > 0.01 then bits += 1; chunks(p.parts[1].CFrame, L.color, 1, push) end
+						for _, b in ipairs(p.parts) do b:Destroy() end
+					else table.insert(keep, p) end
+				end
+				L.pieces = keep
+				for i = #data.marks, 1, -1 do -- and what sat on them
+					local m = data.marks[i]
+					if (not m.side or m.side == L.side) and math.abs(m.u - u) < reach and math.abs(m.v - v) < reach and not onSkin(data, L.side, m.u, m.v) then
+						m.part:Destroy(); table.remove(data.marks, i)
+					end
+				end
+			end
+		end
+	end
+	dropLoose(data, push)
+	setIntegrity(data)
+end
+
 local function blastHole(data, pos, r, push)
 	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
@@ -1343,7 +1401,8 @@ local function blastHole(data, pos, r, push)
 			if L.kind == "stud" then cutStrips(data, L, GEOM.star(u, v, r, 11, 0.05, 0.05), push, r * 0.25, 2) end
 		end
 	end
-	punch(data, pos, r, push) -- last: it also drops what the cut studs were holding
+	punch(data, pos, r, push) -- after the studs: it also drops what the cut studs were holding
+	dropWeak(data, u, v, r * 1.6, push)
 end
 
 function D.EndShot()

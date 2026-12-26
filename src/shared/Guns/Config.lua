@@ -142,7 +142,7 @@ C.Guns = {
 		-- the cone the pellets stay in, degrees off the aim: from the hip (what the crosshair shows), in the sights, extra at a full walk
 		PelletSpread = 4.6, PelletAds = 2.4, PelletMove = 1.4,
 		-- a whole pattern landing together opens a hole this wide (radius); a scattered or distant one less, or only pellet marks
-		Blast = {Hole = 0.62, Hatch = 0.22, Range = 45}, -- Hatch: how much of a hatch's 3 each pellet takes; Range: past it, marks only
+		Blast = {Hole = 0.75, Hatch = 0.22, Range = 45}, -- Hatch: how much of a hatch's 3 each pellet takes; Range: past it, marks only
 		Wear = 1.5,            -- how many bullets each stray pellet counts for on a soft wall
 		ReloadStart = 0.45, ReloadShell = 0.55, ReloadEnd = 0.35, ReloadRack = 0.6, Equip = 0.55,
 		HipSpread = 0, AdsSpread = 0, MoveSpread = 0, AdsTime = 0.24, AdsFov = 58, -- the pattern's middle is always the aim

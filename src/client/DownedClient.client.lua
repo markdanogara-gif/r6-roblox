@@ -117,11 +117,16 @@ RunService:BindToRenderStep("DownedView", Enum.RenderPriority.Camera.Value + 3, 
 		if helping.k <= 0 or not char then helping = nil; _G.ReviveKneel = nil end
 	end
 end)
--- lying on your side a little, breathing hard. After FPControls' own tilt; Roblox's camera drops it again every frame
+-- lying on your side a little, breathing hard. After FPControls' own tilt. Roblox's camera carries on from the way this leaves you
+-- looking and only drops the roll, so the breathing adds just what's new each frame: the whole of it would pile up and tip you skyward
+local breath = 0
 RunService:BindToRenderStep("DownedSway", Enum.RenderPriority.Camera.Value + 5, function()
-	if hurtK <= 0 or not mine() or _G.CamsOpen then return end
+	if not mine() then breath = 0; return end
+	if hurtK <= 0 and breath == 0 or _G.CamsOpen then return end
 	local t = os.clock()
-	cam.CFrame = cam.CFrame * ANG(rad(0.5) * math.sin(t * 2.1) * hurtK, 0, rad(5 + 0.8 * math.sin(t * 1.3)) * ease(hurtK))
+	local to = rad(0.5) * math.sin(t * 2.1) * hurtK
+	cam.CFrame = cam.CFrame * ANG(to - breath, 0, rad(5 + 0.8 * math.sin(t * 1.3)) * ease(hurtK))
+	breath = to
 end)
 RunService:BindToRenderStep("DownedHands", Enum.RenderPriority.Camera.Value + 6, function(dt)
 	local char = mine()

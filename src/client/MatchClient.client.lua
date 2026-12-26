@@ -138,6 +138,7 @@ local function candidates()
 	table.move(bots, 1, #bots, #players + 1, players)
 	return players
 end
+local faced, facedAt = nil, -10 -- the way the server last turned you, and when
 local out, diedAt = false, 0 -- out of this round (or never in it)
 local function nextOne(by)
 	local list = candidates()
@@ -194,6 +195,8 @@ plr.CharacterAdded:Connect(function(char)
 	if not h or plr.Character ~= char then return end
 	out = false; watching = nil; watch.Text = ""
 	cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = h
+	local root = char:WaitForChild("HumanoidRootPart", 5)
+	if root and plr.Character == char then cam.CFrame = CFrame.lookAlong(cam.CFrame.Position, os.clock() - facedAt < 3 and faced or root.CFrame.LookVector * Vector3.new(1, 0, 1)) end -- not still looking down at the map
 end)
 -- everybody else's screen gets how far up or down you look (the body only shows which way)
 do
@@ -309,7 +312,7 @@ function on.RoundStart(n)
 	say("ROUND " .. n .. "  \u{00B7}  " .. (attack and "ATTACK" or "DEFEND"),
 		attack and "Press " .. Binds.label("DroneThrow") .. " to throw a drone, then " .. Binds.label("Drone") .. " to drive it and find the bombs." or "Reinforce, barricade and set up your gadgets.", 6)
 end
-function on.Face(dir) cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir) end
+function on.Face(dir) faced, facedAt = dir, os.clock(); cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir) end
 function on.ActionStart()
 	if not plr:GetAttribute("MatchRole") then return end
 	if plr:GetAttribute("MatchRole") == "Attack" then say("GO", "Plant the defuser at A or B, or take out the defenders.")

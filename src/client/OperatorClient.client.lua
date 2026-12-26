@@ -264,7 +264,7 @@ local function deathView(dt)
 	if not mine then return end
 	local cam = workspace.CurrentCamera
 	local hum = mine.char:FindFirstChildOfClass("Humanoid")
-	if plr.Character ~= mine.char or not hum or cam.CameraSubject ~= hum and os.clock() - mine.t > 1.5 or _G.CamsOpen or _G.TestMenuOpen then
+	if plr.Character ~= mine.char or not hum or (cam.CameraSubject ~= hum or cam.CameraType == Enum.CameraType.Scriptable) and os.clock() - mine.t > 1.5 or _G.CamsOpen or _G.TestMenuOpen then
 		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + mine.look) -- not left staring at the floor
 		mine = nil; return
 	end

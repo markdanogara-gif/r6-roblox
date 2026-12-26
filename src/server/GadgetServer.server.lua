@@ -263,9 +263,11 @@ end
 function api.smoked(a, b) -- smoke between two points
 	for _, c in ipairs(CS:GetTagged("SmokeCloud")) do
 		if c:IsDescendantOf(workspace) and not c:GetAttribute("Over") then
-			local mid, d = c.Position + V(0, 2, 0), b - a
+			local up = V(1, INFO.Smoke.Radius / INFO.Smoke.Height, 1) -- (a dome: measured with its height stretched to its width)
+			local mid, a, b = c.Position * up, a * up, b * up
+			local d = b - a
 			local near = a + d * math.clamp((mid - a):Dot(d) / math.max(d:Dot(d), 1e-4), 0, 1)
-			if (near - mid).Magnitude < INFO.Smoke.Radius * 0.7 then return true end
+			if (near - mid).Magnitude < INFO.Smoke.Radius * 0.8 then return true end
 		end
 	end
 	return false
@@ -332,40 +334,61 @@ end
 -- ===== smoke =====
 local clouds = {} -- plr -> their clouds, oldest first
 local function smoke(pos, plr)
-	local I = INFO.Smoke
+	local I, over = INFO.Smoke, false
 	Sfx.Play("SmokeDeploy", pos)
+	local hiss
+	task.delay(3.5, function() if not over then hiss = Sfx.Play("SmokeHiss", pos) end end) -- quieter as the can empties
 	local can = Grenade.Build(true, "Smoke"); can.Name = "SmokeCan"
 	can:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.random() * 6, math.pi / 2)); can.Parent = folder
 	local cloud = anchor(pos, I.Time + 6); cloud.Name = "SmokeCloud"
 	CS:AddTag(cloud, "SmokeCloud") -- bulletproof cameras see through it (CameraClient)
 	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {folder, unpack(chars())}; rp.RespectCanCollide = true
+	-- a dome: rounded shoulders, its top just above a doorway (6.5 studs), and wide open floor under it. Each puff stays on this
+	-- side of the walls and under the ceiling, so in a corridor or a corner it fills what's there.
 	local from = pos + V(0, 0.6, 0)
-	local spots = {V(0, 0.8, 0)}
-	for ring, r in ipairs({0.42, 0.85}) do -- puffs stay on this side of the walls
-		for i = 1, ring * 6 do
-			local a = i / (ring * 6) * 2 * math.pi + ring
-			local to = V(math.cos(a), i % 2 == 0 and 0.42 or 0.06, math.sin(a)) * I.Radius * r
-			local hit = workspace:Raycast(from, to, rp)
-			table.insert(spots, hit and to.Unit * math.max(0, hit.Distance - 1.6) or to)
+	local PUFF, TOP = 2.2, I.Height - 2.2 -- how far a full-grown puff reaches from its middle, how high the highest middle is
+	local spots = {}
+	for _, l in ipairs({{0.18, {{0, 1}, {0.45, 6}, {0.95, 11}}}, {0.62, {{0, 1}, {0.55, 6}, {1, 8}}}, {1, {{0, 1}, {0.8, 5}}}}) do -- how high up, {how far out, puffs}
+		local high = l[1]
+		local wide = (I.Radius - PUFF) * math.sqrt(1 - (high * 0.86) ^ 2)
+		for _, ring in ipairs(l[2]) do
+			for i = 1, ring[2] do
+				local a = (i + high * 0.7 + ring[1]) / ring[2] * 2 * math.pi
+				local out = V(math.cos(a), 0, math.sin(a)) * wide * ring[1]
+				if ring[1] > 0 then
+					local hit = workspace:Raycast(from, out.Unit * (out.Magnitude + 2), rp)
+					if hit then out = out.Unit * math.clamp(hit.Distance - 2, 0, out.Magnitude) end
+				end
+				local up = TOP * high + 0.4
+				local lid = workspace:Raycast(from + out, V(0, up + 1.6, 0), rp)
+				if lid then up = math.min(up, math.max(0.3, lid.Distance + 0.6 - 1.8)) end
+				table.insert(spots, out + V(0, up, 0))
+			end
 		end
 	end
 	local list = {}
 	for _, off in ipairs(spots) do
-		local at = Instance.new("Attachment"); at.Position = off + V(0, 0.8, 0); at.Parent = cloud
+		local at = Instance.new("Attachment"); at.Position = off; at.Parent = cloud
 		local e = Instance.new("ParticleEmitter"); e.Texture = "rbxasset://textures/particles/smoke_main.dds"
 		e.Color = ColorSequence.new(Color3.fromRGB(116, 118, 121), Color3.fromRGB(94, 96, 100)); e.LightEmission = 0; e.LightInfluence = 1
-		e.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 2.4), NumberSequenceKeypoint.new(0.25, 6), NumberSequenceKeypoint.new(1, 7.5)})
+		e.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 1.8), NumberSequenceKeypoint.new(0.25, 4.6), NumberSequenceKeypoint.new(1, 5.4)})
 		e.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(0.15, 0.06), NumberSequenceKeypoint.new(0.7, 0.12), NumberSequenceKeypoint.new(1, 1)})
-		e.Lifetime = NumberRange.new(2.4, 3.4); e.Rate = 9; e.Speed = NumberRange.new(0.2, 0.9); e.SpreadAngle = Vector2.new(180, 180)
+		e.Lifetime = NumberRange.new(2.4, 3.4); e.Rate = 5; e.Speed = NumberRange.new(0.1, 0.35); e.SpreadAngle = Vector2.new(180, 180)
 		e.Rotation = NumberRange.new(0, 360); e.RotSpeed = NumberRange.new(-14, 14); e.Enabled = false; e.Parent = at
 		table.insert(list, {e, off.Magnitude})
 	end
+	do -- the first second: it bursts out of the can and billows up
+		local at = Instance.new("Attachment"); at.Position = V(0, 0.4, 0); at.Parent = cloud
+		local e = list[1][1]:Clone(); e.Rate = 26; e.Speed = NumberRange.new(5, 12); e.Drag = 3.2; e.SpreadAngle = Vector2.new(75, 75); e.Lifetime = NumberRange.new(1.1, 1.7)
+		e.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.5, 3), NumberSequenceKeypoint.new(1, 4)}); e.Parent = at
+		e.Enabled = true; task.delay(1.1, function() e.Rate = 5; e.Speed = NumberRange.new(2, 5) end); table.insert(list, {e, 0})
+	end
 	local mine = clouds[plr] or {}; clouds[plr] = mine
-	local over = false
 	local function stop()
 		if over then return end
 		over = true; cloud:SetAttribute("Over", true)
 		for _, s in ipairs(list) do s[1].Enabled = false end
+		if hiss then Sfx.Stop(hiss) end
 		can:Destroy(); Debris:AddItem(cloud, 6)
 		local i = table.find(mine, stop); if i then table.remove(mine, i) end
 		if #mine == 0 and clouds[plr] == mine then clouds[plr] = nil end
@@ -619,7 +642,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if it.loose > 1 then it.loose = 0; fall(it); continue end -- twice running: a wall being cut can be gone for a moment
 		elseif check and it.kind == "Drone" and it.ready and now - it.driven > 1 then
 			local at = it.pos()
-			if not workspace:Raycast(at, V(0, -0.6, 0), solid) then
+			if not workspace:Raycast(at, V(0, -1.1, 0), solid) then -- (it bridges the steps of a stair)
 				local hit = workspace:Raycast(at, V(0, -60, 0), solid)
 				if hit then it.model.PrimaryPart.CFrame += V(0, hit.Position.Y + INFO.Drone.Size - at.Y, 0); Sfx.Play("DroneLand", hit.Position) else remove(it) end
 			end
@@ -716,8 +739,9 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 			local still = false
 			while steps * Grenade.DT < os.clock() - t0 do
 				steps += 1
-				local _, bounced, contact
-				pos, vel, bounced, contact = Grenade.Step(pos, vel, params, I.Size)
+				local bounced, contact, _, pane
+				pos, vel, bounced, contact, _, pane = Grenade.Step(pos, vel, params, I.Size)
+				if pane then D.Damage(pane.Instance, pane.Position, "melee", vel.Unit) end
 				if bounced and os.clock() - lastHit > 0.12 then lastHit = os.clock(); Sfx.Play("DroneLand", pos) end
 				if contact and vel.Magnitude < 1.5 then still = true end
 				if contact then spin *= 0.8 else spin += Grenade.DT * 9 end
@@ -732,6 +756,14 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 				CS:AddTag(model, "ObsCam")
 			end
 		end)
+	elseif what == "Smash" and typeof(a) == "Instance" and typeof(b) == "Instance" then -- driven through a window
+		local it = items[a]
+		if not it or it.kind ~= "Drone" or it.owner ~= plr or not it.ready or not b:IsA("BasePart") or not b:GetAttribute("Glass") or not b:IsDescendantOf(workspace) then return end
+		local at = a.PrimaryPart.Position
+		local l, h = b.CFrame:PointToObjectSpace(at), b.Size / 2
+		local near = b.CFrame:PointToWorldSpace(V(math.clamp(l.X, -h.X, h.X), math.clamp(l.Y, -h.Y, h.Y), math.clamp(l.Z, -h.Z, h.Z)))
+		if (near - at).Magnitude > 4 then return end
+		D.Damage(b, near, "melee", (near - at).Magnitude > 0.01 and (near - at).Unit or a.PrimaryPart.CFrame.LookVector)
 	elseif what == "Drive" and typeof(a) == "Instance" and typeof(b) == "CFrame" then
 		local it = items[a]
 		if not it or it.kind ~= "Drone" or it.owner ~= plr or not it.ready or sideOf(plr) ~= it.side or b ~= b or not finite(b.Position) then return end

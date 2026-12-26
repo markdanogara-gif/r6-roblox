@@ -32,6 +32,7 @@ local vm, vmParts, arms, magAt, magSize -- viewmodel, its arms, where its magazi
 local rl                               -- the reload's pose this frame (Guns/Reload), nil when not reloading
 local equipT, reloading, reloadT0, reloadDur, reloadEmpty = 0, false, 0, 0, false
 local trigger, aiming, adsK = false, false, 0
+local tapped = false -- fire was tapped while the gun was still coming up from a sprint: that shot still goes off
 local nextShot, lastShot, shotIdx = 0, 0, 0
 local pendP, pendY, recoverPool = 0, 0, 0
 local kick, swayX, swayY, bobT = 0, 0, 0, 0
@@ -53,6 +54,7 @@ local POSE = {
 	SprintPos = Vector3.new(-0.3, -0.34, 0.38), SprintRot = Vector3.new(-0.95, 1.0, 0.75), -- pitch (negative = barrel down), yaw, roll
 	SprintBob = 0.02, SprintBobRate = 2.5, -- vertical bob: size, speed (x walk cadence)
 }
+local RAISED = 0.12 -- how much of the sprint pose may be left before the gun can fire
 local lastSprintT = 0 -- when we were last sprinting (ADS is slower right after a sprint)
 local function hipFov() return plr:GetAttribute("FOV") or C.Shared.HipFov end
 local stowed, stowing = nil, false     -- gun put away while reinforcing
@@ -101,9 +103,6 @@ R.State.OnClientEvent:Connect(function(id, mag, reserve)
 	if id == cur and (not reloading or shellByShell()) then showAmmo() end
 end)
 
-mech.Hit.OnClientEvent:Connect(function(head)
-	named("Hit", head and 0.9 or 0.6, head and 1.25 or 1)
-end)
 
 -- ===== viewmodel =====
 local function buildViewmodel(id)
@@ -205,7 +204,7 @@ local function vmRoot()
 	local swing = Melee.Gun()
 	off = CFrame.new(swing.Position) * CFrame.new(off.Position) * swing.Rotation * off.Rotation
 	local body = (_G.MechBodySway or CFrame.identity):Lerp(CFrame.identity, adsK * 0.8) -- crouching and going prone (FPControls)
-	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * off
+	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * (_G.RopePose or CFrame.identity) * off
 end
 
 local function poseViewmodel(root)
@@ -238,7 +237,7 @@ end
 -- ===== equip / unequip =====
 local function unequip()
 	cur, curTool, g, spec = nil, nil, nil, nil
-	trigger, aiming, reloading = false, false, false
+	trigger, aiming, reloading, tapped = false, false, false, false
 	if vm then vm:Destroy(); vm = nil end
 	cam.FieldOfView = hipFov()
 	showAmmo()
@@ -423,10 +422,18 @@ local function shoot()
 	-- local effects
 	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {plr.Character, cam}
+	if _G.OperatorChars then params:AddToFilter(_G.OperatorChars()) end
 	local root = vmRoot()
 	local muzzle = root and root * CFrame.new(spec.Muzzle)
 	for i, d in ipairs(g.Pellets and C.Pellets(g, dir, seed, cone) or {dir}) do
 		local res = workspace:Raycast(cf.Position, d * C.Shared.MaxRange, params)
+		local flesh = _G.OperatorHit and _G.OperatorHit(cf.Position, d, res and res.Distance or C.Shared.MaxRange, plr.Character)
+		if flesh then
+			local at = cf.Position + d * flesh
+			Fx.Blood(at, d)
+			if muzzle and not g.Quiet then Fx.Tracer(cur, muzzle.Position, at, true) end
+			continue
+		end
 		-- a shotgun close to a soft wall opens it, so the marks there are left to the server
 		local opens = res and g.Blast and res.Distance < g.Blast.Range and (res.Instance.Name == "Wallskin" or res.Instance:GetAttribute("SoftPanel")) and not res.Instance:GetAttribute("Reinforced")
 		if res and not opens and _G.BulletHole then _G.BulletHole(res, d, g.Pellets and seed + i or seed) end -- shown at once, before the server answers
@@ -448,6 +455,13 @@ local function shoot()
 	showAmmo()
 end
 
+-- the F2's trial: the gun got away from you and hit you (GunServer). It throws the view and the gun about
+plr:GetAttributeChangedSignal("GunSlam"):Connect(function()
+	if not cur then return end
+	kick = 2.4
+	pendP += math.rad(1 + math.random() * 1.5); pendY += math.rad((math.random() - 0.5) * 7)
+end)
+
 -- ===== other players' shots: 3D sound at their gun + tracer =====
 local shotParams = RaycastParams.new(); shotParams.FilterType = Enum.RaycastFilterType.Exclude
 R.Shot.OnClientEvent:Connect(function(char, id, endPos)
@@ -466,7 +480,11 @@ R.Shot.OnClientEvent:Connect(function(char, id, endPos)
 	if not gg.Quiet then Fx.Flash(CFrame.lookAt(muzzle.Position, endPos), flashSize(gg, tool)); Fx.Tracer(char, muzzle.Position, endPos) end
 	local way = endPos - muzzle.Position
 	if way.Magnitude > 1 then
+		local dir = way.Unit
+		local flesh = _G.OperatorHit and _G.OperatorHit(endPos - dir * 1.5, dir, 2.5, char)
+		if flesh then Fx.Blood(endPos + dir * (flesh - 1.5), dir); return end
 		shotParams.FilterDescendantsInstances = {char, cam}
+		if _G.OperatorChars then shotParams:AddToFilter(_G.OperatorChars()) end
 		local hit = workspace:Raycast(endPos - way.Unit * 0.6, way.Unit * 1.2, shotParams)
 		if hit then Fx.Impact(hit.Position, hit.Normal, hit.Instance) end
 	end
@@ -476,7 +494,9 @@ end)
 UIS.InputBegan:Connect(function(i, gp)
 	if not cur then return end
 	if gp then return end
-	if Binds.is(i, "Fire") then trigger = true
+	if Binds.is(i, "Fire") then
+		trigger, tapped = true, false
+		if _G.MechStopSprint and not cursorFree() then _G.MechStopSprint() end -- the gun comes up first, then it fires
 	elseif Binds.is(i, "Aim") then aiming = true; inspectT = nil
 	elseif Binds.is(i, "Inspect") then if not reloading and not aiming then inspectT = os.clock() end
 	elseif Binds.is(i, "Reload") then reload()
@@ -487,7 +507,9 @@ UIS.InputBegan:Connect(function(i, gp)
 	end
 end)
 UIS.InputEnded:Connect(function(i)
-	if Binds.is(i, "Fire") then trigger = false
+	if Binds.is(i, "Fire") then
+		tapped = trigger and sprintK > RAISED and not reloading
+		trigger = false
 	elseif Binds.is(i, "Aim") then aiming = false end
 end)
 plr:GetAttributeChangedSignal("Stance"):Connect(function() -- going prone takes you out of your sights; aim again once you're down
@@ -528,8 +550,10 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 			reloading = false
 			nextShot = now + 0.25 -- (time to close the pump on the first one)
 		end
-		local over = plr:GetAttribute("Vaulting") -- hands full: no shooting or aiming on the way over
-		if trigger and not free and not over and not reloading and not Melee.State() and now >= nextShot then
+		local over = plr:GetAttribute("Vaulting") and not _G.VaultFree or _G.RopeSwing -- hands full: no shooting or aiming until you drop down the far side
+		local up = sprintK <= RAISED and not (_G.MechSprinting and _G.MechSprinting()) and not _G.RopeRun -- no shooting with the gun down across your chest
+		if (trigger or tapped) and up and not free and not over and not reloading and not Melee.State() and now >= nextShot then
+			tapped = false
 			shoot()
 			nextShot = (now - nextShot > g.Rate) and (now + g.Rate) or (nextShot + g.Rate)
 			if mode() ~= "Auto" then trigger = false end
@@ -570,7 +594,7 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 		local half = math.rad(cam.FieldOfView / 2)
 		gap = math.max(4, math.tan(math.rad(coneDeg() or spreadDeg())) / math.tan(half) * cam.ViewportSize.Y / 2)
 	end
-	local ring = show and g.Blast ~= nil
+	local ring = show and g.Pellets ~= nil -- (a slug gun has a marksman rifle's cross: one round, where it points)
 	local pos = {{0, -gap - 4}, {0, gap + 4}, {-gap - 4, 0}, {gap + 4, 0}}
 	for i, f in ipairs(cross) do
 		f.Visible = show and not ring or noGun
@@ -594,10 +618,10 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	local md = UIS:GetMouseDelta()
 	swayX += (math.clamp(-md.X * 0.0016, -0.08, 0.08) - swayX) * math.min(1, dt * 10)
 	swayY += (math.clamp(-md.Y * 0.0016, -0.08, 0.08) - swayY) * math.min(1, dt * 10)
-	local mv = moveFrac()
-	local sprinting = _G.MechSprinting and _G.MechSprinting() and mv > 0.3
-	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * 5)
-	if sprinting then lastSprintT = os.clock() end
+	local mv = _G.RopeRun and 1 or moveFrac()
+	local sprinting = _G.RopeRun or _G.MechSprinting and _G.MechSprinting() and mv > 0.3
+	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * ((trigger or tapped) and not sprinting and 9 or 5)) -- (up quicker when you want to shoot: about a quarter of a second)
+	if sprinting then lastSprintT = os.clock(); tapped = false end
 	walkK += (math.clamp(mv, 0, 1) - walkK) * math.min(1, dt * 6)
 	bobT += dt * (5 + 1 * sprintK) * math.max(mv, walkK)
 	kick += (0 - kick) * math.min(1, dt * 18)

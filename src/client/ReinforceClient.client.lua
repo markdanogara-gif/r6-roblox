@@ -134,6 +134,7 @@ local function drop()
 	if not hold then return end
 	local h = hold; hold = nil
 	h.att.CFrame = h.attAt
+	if h.crouched and _G.CrouchDown then _G.CrouchDown() end
 	if h.busy then _G.GadgetBusy = nil end
 	local v = h.view
 	if v then task.delay(0.12, function() v:Destroy() end) end
@@ -147,6 +148,7 @@ local function begin(pr)
 	if not root or not part or not part:IsA("BasePart") then return end
 	local view = Instance.new("Model"); view.Name = "ReinforceHands"; view.Parent = cam
 	hold = {t0 = os.clock(), part = part, view = view, rig = Arms.New(view), from = root.Position, att = pr.Parent, attAt = pr.Parent.CFrame}
+	if _G.MechStance and _G.MechStance() == "Crouch" and _G.StandUp() then hold.crouched = true end -- the jack is at chest height: up to work it, down again after
 	if not _G.GadgetBusy then hold.busy = true; _G.GadgetBusy = true end -- you stand still while you do it
 end
 PPS.PromptButtonHoldBegan:Connect(function(pr)
@@ -156,12 +158,45 @@ end)
 PPS.PromptButtonHoldEnded:Connect(function(pr) if pr.Name == "ReinforcePrompt" then drop() end end)
 PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" then drop() end end)
 
+-- The prompt sits where you're looking on the wall or hatch, not in its middle: up close, and crouched most of all, the middle is
+-- off the screen, and a prompt off the screen can't be used. Not offered lying down or from under a hatch.
+local prompts = {} -- prompt -> how far it reaches
+local function known(d)
+	if d:IsA("ProximityPrompt") and d.Name == "ReinforcePrompt" and not prompts[d] then
+		prompts[d] = d.MaxActivationDistance
+		d.Destroying:Once(function() prompts[d] = nil end)
+	end
+end
+workspace.DescendantAdded:Connect(known)
+for _, d in ipairs(workspace:GetDescendants()) do known(d) end
+RunService.Heartbeat:Connect(function()
+	local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+	if hold or not root then return end
+	local eye = workspace.CurrentCamera.CFrame
+	for pr, far in pairs(prompts) do
+		local att = pr.Parent
+		local part = att and att.Parent
+		if part and part:IsA("BasePart") and pr.Enabled and (part.Position - root.Position).Magnitude < 14 then
+			local hatch = part:GetAttribute("Hatch")
+			local cf, s = part.CFrame, part.Size
+			local o, d = cf:PointToObjectSpace(eye.Position), cf:VectorToObjectSpace(eye.LookVector)
+			local n = hatch and "Y" or "Z"
+			local side = o[n] >= 0 and 1 or -1
+			local t = math.abs(d[n]) > 0.05 and (side * s[n] / 2 - o[n]) / d[n] or 0
+			local p = t > 0 and t < 12 and o + d * t or o
+			local function on(k) return k == n and side * s[k] / 2 or math.clamp(p[k], -s[k] / 2 + 0.3, s[k] / 2 - 0.3) end
+			att.Position = V(on("X"), on("Y"), on("Z"))
+			local reach = (_G.MechStance and _G.MechStance() == "Prone" or hatch and root.Position.Y < part.Position.Y) and 0 or far
+			if pr.MaxActivationDistance ~= reach then pr.MaxActivationDistance = reach end
+		end
+	end
+end)
+
 -- where to stand: in front of the jack, close enough to work it. Nil if something is in the way
 local function spot(h, o, root)
 	local l = o.frame:PointToObjectSpace(root.Position)
 	local want
 	if h.hatch then
-		if o.frame.ZVector.Y < 0 then return nil end -- from underneath: stay where you are
 		want = o.frame * V(math.clamp(l.X, -1, 1), -o.h / 2 - 0.45, l.Z)
 	else want = o.frame * V(h.x, l.Y, STAND) end
 	want = V(want.X, root.Position.Y, want.Z)
@@ -211,7 +246,7 @@ RunService:BindToRenderStep("Reinforce", Enum.RenderPriority.Camera.Value + 8, f
 			local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 			local l = root and o.frame:PointToObjectSpace(root.Position) or Vector3.zero
 			h.x = o.w > 10 and (l.X < 0 and -1 or 1) * (o.w - 0.3) / 4 or 0
-			h.eye = h.hatch and o.h / 2 or math.clamp(workspace.CurrentCamera.CFrame.Position.Y - (o.frame.Position.Y - o.h / 2), 1, 5)
+			h.eye = h.hatch and o.h / 2 or h.crouched and 4.69 or math.clamp(workspace.CurrentCamera.CFrame.Position.Y - (o.frame.Position.Y - o.h / 2), 1, 5)
 			h.to = root and spot(h, o, root)
 			h.from = root and root.Position; h.moved = os.clock()
 		end

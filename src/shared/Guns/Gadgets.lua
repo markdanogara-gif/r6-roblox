@@ -18,9 +18,10 @@ local rad, sin, cos, pi = math.rad, math.sin, math.cos, math.pi
 -- Time = setting it up. Published for Siege: hard breach charge 2 s to place and 4 s from then until it goes off (Rainbow Six
 -- wiki, golemsix; Ubisoft's first version on the test server was 3 and 6), claymore lasers on 1.5 s after it's down (same wiki).
 -- Fuse + Burn = those 4 s: a beep, then it burns for as long as Mark's recording of that lasts (3.4 s).
+-- Smoke: 12 s (NamuWiki); Height is Mark's "slightly taller than doorways" (they're 6.5).
 -- No figure is published for placing the claymore, shield, wire or camera; the shield's 1.4 s was timed from footage.
 Gd.INFO = {
-	Smoke      = {way = "Throw", count = 2, keep = 3, Fuse = 1, Time = 12, Radius = 3.4 * M},
+	Smoke      = {way = "Throw", count = 2, keep = 3, Fuse = 1, Time = 12, Radius = 3.4 * M, Height = 7.4},
 	EMP        = {way = "Throw", count = 2, keep = 9, Radius = 2 * M, Time = 9},
 	Impact     = {way = "Throw", count = 2, keep = 9, Full = 1 * M, Max = 3 * M, Damage = 60, Hole = 2.9},
 	C4         = {way = "Throw", count = 1, keep = 1, Full = 2.5 * M, Max = 5 * M, Damage = 200, Hole = 4.2, electronic = true, pickup = true},
@@ -456,9 +457,9 @@ function Gd.SurfaceFrame(pos, n, look) -- back on the surface, +Z out of it
 end
 -- a reinforced wall has ribs, clamps and boards standing out from its solid face: how far out a hard breach has to sit to lie on top
 local FACE = {Sheet = true, Rib = true, Clamp = true, Bolt = true, Plywood = true, BoltStar = true}
-local function onTop(frame)
+local function onTop(frame, half)
 	local out, n = 0, frame.ZVector
-	for _, p in ipairs(workspace:GetPartBoundsInBox(frame, V(HB * 2, HB * 2, 1))) do
+	for _, p in ipairs(workspace:GetPartBoundsInBox(frame, half or V(HB * 2, HB * 2, 1))) do
 		if FACE[p.Name] and p.Parent and p.Parent.Name == "Reinforcement" then
 			local c, s = p.CFrame, p.Size
 			local half = (math.abs(c.XVector:Dot(n)) * s.X + math.abs(c.YVector:Dot(n)) * s.Y + math.abs(c.ZVector:Dot(n)) * s.Z) / 2
@@ -468,6 +469,14 @@ local function onTop(frame)
 	end
 	return frame + n * out
 end
+-- where a breach charge goes (its hands: ChargeClient; the charge itself: MechanicsServer). It lies over the anchors that stick
+-- out of the far side of a reinforced wall instead of on the tip of one
+local PAD = V(1.7, 2.4, 1)
+function Gd.FindBreach(origin, look, ignore)
+	local hit = workspace:Raycast(origin, look.Unit * REACH, solid(ignore))
+	if not hit or person(hit.Instance) then return nil end
+	return onTop(Gd.SurfaceFrame(hit.Position, hit.Normal, look), PAD), hit
+end
 function Gd.Find(kind, origin, look, ignore)
 	look = look.Unit
 	local rp = solid(ignore)
@@ -475,10 +484,10 @@ function Gd.Find(kind, origin, look, ignore)
 		local hit = workspace:Raycast(origin, look * REACH, rp)
 		if not hit or person(hit.Instance) then return nil, "AIM AT A WALL" end
 		if kind == "HardBreach" then
-			if hit.Normal.Y > 0.9 or hit.Normal.Y < -0.9 then -- floors and ceilings: hatches only
+			if math.abs(hit.Normal.Y) > 0.9 and not (hit.Instance:GetAttribute("SoftFloor") or hit.Instance:GetAttribute("Plank")) then -- floors and ceilings: soft ones and hatches
 				local h = hit.Instance
 				local m = h.Parent
-				if not (h:GetAttribute("Hatch") or m and m.Name == "Reinforcement") then return nil, "NEEDS A WALL OR A HATCH" end
+				if not (h:GetAttribute("Hatch") or m and m.Name == "Reinforcement") then return nil, "NEEDS A WALL, A SOFT FLOOR OR A HATCH" end
 				local c = h:GetAttribute("Hatch") and h or m.PrimaryPart or h
 				return onTop(Gd.SurfaceFrame(V(c.Position.X, hit.Position.Y, c.Position.Z), hit.Normal, look)), hit
 			end

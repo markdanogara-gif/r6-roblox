@@ -120,7 +120,7 @@ function dress.Flap(p)
 	wear(p, F.Right, "Wood", c, GRAIN_TILE, s.Y * 4, row); wear(p, F.Left, "Wood", c, GRAIN_TILE, s.Y * 4, row)
 	local cf = p.CFrame
 	local x, y = -cf.ZVector, cf.YVector
-	fibres(CFrame.fromMatrix(cf.Position + cf.ZVector * s.Z / 2, x, y), s.Z * 1.25 + 0.1, s.Y, s.X + 0.006, c, p, row)
+	fibres(CFrame.fromMatrix(cf.Position + cf.ZVector * s.Z / 2, x, y), s.Z * 1.25 + math.min(0.1, s.Z), s.Y, s.X + 0.006, c, p, row)
 end
 
 -- one stretch of a hole's edge (X along it, Y away from the hole, Z through the plaster)

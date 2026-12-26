@@ -4,6 +4,7 @@
 --   Fx.Flash(frame, size, mine, track)    frame = the muzzle, looking down the barrel; track() keeps it on a moving one
 --   Fx.Case(frame, velocity, shotgun)     a case thrown out of the port
 --   Fx.Impact(pos, normal, part)
+--   Fx.Blood(pos, dir)                    a bullet going into somebody
 local AssetService = game:GetService("AssetService")
 local RunService = game:GetService("RunService")
 local Near = require(script.Parent:WaitForChild("Near"))
@@ -230,6 +231,32 @@ function Fx.Impact(pos, normal, part)
 	h.dust.Color = ColorSequence.new((part and part.Color or Color3.new(0.6, 0.6, 0.6)):Lerp(Color3.fromRGB(176, 168, 156), 0.55))
 	h.dust:Emit(steel and 1 or 3)
 	if steel then h.spark:Emit(7) end
+end
+
+-- ===== blood: a small dark puff where it went in and a few drops thrown on the way it was going =====
+local wounds, nextWound = {}, 1
+for i = 1, 8 do
+	local p = ghost("Blood")
+	local function spray(tex, life, speed, angle, drag)
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = tex; e.Lifetime = life; e.Speed = speed; e.SpreadAngle = Vector2.new(angle, angle); e.Drag = drag
+		e.Rotation = NumberRange.new(0, 360); e.LightInfluence = 1; e.LightEmission = 0; e.EmissionDirection = Enum.NormalId.Front
+		e.Enabled = false; e.Parent = p
+		return e
+	end
+	local mist = spray("rbxasset://textures/particles/smoke_main.dds", NumberRange.new(0.18, 0.34), NumberRange.new(1, 3.5), 28, 5)
+	mist.Color = ColorSequence.new(Color3.fromRGB(96, 8, 10), Color3.fromRGB(58, 6, 8))
+	mist.Size = keys({0, 0.12}, {1, 0.5}); mist.Transparency = keys({0, 0.45}, {1, 1})
+	local drops = spray("rbxasset://textures/particles/smoke_main.dds", NumberRange.new(0.25, 0.5), NumberRange.new(5, 13), 22, 1)
+	drops.Color = ColorSequence.new(Color3.fromRGB(84, 4, 6)); drops.Size = keys({0, 0.07}, {1, 0.03}); drops.Transparency = keys({0, 0}, {0.8, 0.1}, {1, 1})
+	drops.Acceleration = V(0, -32, 0)
+	wounds[i] = {p = p, mist = mist, drops = drops}
+end
+function Fx.Blood(pos, dir)
+	local w = wounds[nextWound]
+	nextWound = nextWound % #wounds + 1
+	w.p.CFrame = CFrame.lookAt(pos, pos + dir)
+	w.mist:Emit(2); w.drops:Emit(4)
 end
 
 -- ===== every frame: after the gun has been drawn =====

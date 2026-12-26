@@ -77,66 +77,81 @@ S.CUES = {
 		segments = {{1.72, 2.04}, {2.20, 2.46}, {3.26, 3.60}, {3.90, 4.40}}}, -- (0-1.3 s = footsteps, cut; 4 staples: Mark)
 	BarricadeRemove = {files = {"barricade-remove"}, vol = 1.0, roll = MID,  -- Barricade Removal.wav, 2.57 s -> 1.50 s
 		segments = {{0.28, 0.40}, {0.50, 1.88}}},
-	-- ===== bomb mode: placeholders until there are recordings for the defuser =====
-	DefuserWork = {synth = {"defuser-work"}, fallback = {9118047781}, vol = 0.7, pitch = 0.9, roll = MID},          -- hands working while planting / disabling
-	DefuserSet  = {synth = {"defuser-set"}, fallback = {9116673771}, vol = 1.0, pitch = 1.1, roll = MID},          -- planted
-	DefuserBeep = {synth = {"defuser-beep"}, fallback = {94132381437254}, vol = 0.8, roll = {12, 120}}, -- ticking once planted
-	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...);
-	-- until then, and for the rest, fallback borrows from sounds that are already here (his are never sped up) =====
-	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {100746223856628}},
-	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.9, roll = NEAR, client = true, fallback = {92790130135371}},
-	SmokeImpact = {vol = 1.0, roll = MID, fallback = {116680105100332}},
-	SmokeBounce = {vol = 1.0, roll = MID, pv = 0.05, fallback = {114635677930807, 92157395557550}},
-	SmokeRoll   = {vol = 0.45, roll = MID, pv = 0.05, fallback = {92157395557550}},
-	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.0, roll = MID}, -- (borrowed Roblox's HalloweenGhost, a ghostly synth note, until Dec 25; silent until his recording is in)
-	HardBreachEquip  = {files = {"hardbreach-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}},
-	HardBreachPlace  = {files = {"hardbreach-place"}, vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
-	HardBreachSet    = {vol = 1.0, roll = MID, fallback = {84721635015280}},
-	HardBreachArm    = {files = {"hardbreach-arm"}, vol = 1.0, roll = MID, fallback = {94132381437254}},
-	HardBreachBurn   = {files = {"hardbreach-burn"}, synth = {"thermite-burn"}, vol = 1.0, roll = FAR},
+	-- ===== bomb mode: the defuser is a hard case with a keyboard, a screen and an aerial (real case, aerial and key sounds
+	-- from Roblox's own library). DefuserClient plays each as the hands do it =====
+	DefuserDown  = {fallback = {9113589156, 9113589166}, vol = 1.0, roll = MID, pv = 0.04},          -- the case set on the floor
+	DefuserOpen  = {fallback = {9113590591, 9113591012}, vol = 1.0, roll = MID, pv = 0.03},          -- catches and lid
+	DefuserAerial = {fallback = {9119960999, 9119960755}, vol = 0.8, roll = MID, pv = 0.03},         -- pulled up
+	DefuserWork  = {synth = {"defuser-work"}, fallback = {9116149587}, vol = 0.9, roll = MID},       -- typing, stopped when they let go
+	DefuserShut  = {fallback = {9113590473, 9113590375}, vol = 0.9, roll = MID, pv = 0.04},          -- packed away again
+	DefuserHack  = {fallback = {9118139616, 9118139573, 9118131995}, vol = 0.9, roll = MID, pv = 0.06}, -- a defender's device clipped on
+	DefuserSet   = {synth = {"defuser-set"}, fallback = {9117060548}, vol = 1.0, roll = MID},        -- planted
+	DefuserBeep  = {synth = {"defuser-beep"}, fallback = {9114234404}, vol = 1.0, roll = {14, 150}}, -- once planted, quicker towards the end
+	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...). Until
+	-- then, and for the rest, sounds of the real thing from Roblox's own library (ProSoundEffects). Never the frag's, flashbang's
+	-- or breach charge's own sounds (Mark, Dec 26), except the impact grenade's bang and the hard breach's =====
+	SmokeEquip  = {files = {"smoke-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113260699, 9113260210}},
+	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.8, roll = NEAR, client = true, fallback = {9120709477, 9120709480}},
+	SmokeImpact = {vol = 0.8, roll = MID, pv = 0.04, fallback = {9113704665}},
+	SmokeBounce = {vol = 0.6, roll = MID, pv = 0.07, fallback = {9113704665, 9113704798}},
+	SmokeRoll   = {vol = 0.45, roll = MID, pv = 0.05, fallback = {9113705009}},
+	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.1, roll = {14, 140}, pv = 0.03, fallback = {9116496074, 9116496050, 9116495722}}, -- gas forced out of the can
+	SmokeHiss   = {vol = 0.5, roll = MID, fallback = {9119525650}}, -- and the quieter stream after it, until the can is empty
+	HardBreachEquip  = {files = {"hardbreach-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113241598, 9113241463}},
+	HardBreachPlace  = {files = {"hardbreach-place"}, vol = 1.0, roll = MID, client = true, fallback = {9118266789, 9118266553}},
+	HardBreachSet    = {vol = 1.0, roll = MID, fallback = {9116673678}},
+	HardBreachArm    = {files = {"hardbreach-arm"}, vol = 1.0, roll = MID, fallback = {9125388626}},
+	HardBreachBurn   = {files = {"hardbreach-burn"}, synth = {"thermite-burn"}, vol = 1.0, roll = FAR, fallback = {9114447505}},
 	HardBreachBlast  = {files = {"hardbreach-blast"}, vol = 1.4, roll = FAR, loud = true, pitch = 0.85, fallback = {128580210727523}},
-	ClaymoreEquip  = {files = {"claymore-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}},
-	ClaymorePlace  = {files = {"claymore-place"}, vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
-	ClaymoreSettle = {files = {"claymore-settle"}, vol = 1.0, roll = MID, fallback = {84721635015280}},
-	ClaymoreArm    = {files = {"claymore-arm"}, vol = 1.0, roll = MID, fallback = {94132381437254}},
-	ClaymoreTrip   = {vol = 1.0, roll = MID, fallback = {94132381437254}},
-	ClaymoreBlast  = {vol = 1.2, roll = FAR, loud = true, fallback = {125152248226078}},
-	-- (no borrowed sounds here: Mark doesn't want grenade sounds on the drone, so it's quiet until its own are in)
-	DroneReady = {files = {"drone-ready"}, vol = 1.0, roll = NEAR, client = true},
-	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true},
-	DroneLand  = {synth = {"drone-land"}, vol = 0.8, roll = MID, pv = 0.06},
-	DroneHop   = {synth = {"drone-hop"}, vol = 0.6, roll = MID, client = true},
-	DroneMotor = {synth = {"drone-motor"}, vol = 0.35, roll = NEAR}, -- looped by GadgetClient while a drone rolls
-	EMPEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, EMPThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
-	EMPImpact = {vol = 0.8, roll = MID, fallback = {81580232018657}},
-	EMPBurst = {vol = 1.0, roll = FAR, fallback = {101724816726500}},
-	ImpactEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, ImpactThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
-	ImpactImpact = {vol = 0.6, roll = MID, fallback = {81580232018657}},
-	ImpactBlast = {vol = 1.1, roll = FAR, loud = true, fallback = {125152248226078}},
-	C4Equip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, C4Throw = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
-	C4Impact = {vol = 0.7, roll = MID, fallback = {81604939900257}}, C4Stick = {vol = 1.0, roll = MID, fallback = {84721635015280}},
-	C4Blast = {vol = 1.4, roll = FAR, loud = true, pitch = 0.9, fallback = {125152248226078}},
-	AlarmEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, AlarmThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
-	AlarmImpact = {vol = 0.6, roll = MID, fallback = {81580232018657}}, AlarmStick = {vol = 1.0, roll = MID, fallback = {84721635015280}},
-	AlarmBeep = {vol = 0.9, roll = {10, 100}, fallback = {94132381437254}},
-	ShieldEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, ShieldPlace = {vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
-	ShieldSet = {vol = 1.2, roll = MID, pitch = 0.8, fallback = {84721635015280}},
-	ShieldHit = {vol = 0.7, roll = MID, pv = 0.08, fallback = {81580232018657}}, ShieldBreak = {vol = 1.0, roll = MID, pitch = 0.7, fallback = {126645609816652}},
-	WireEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, WirePlace = {vol = 0.9, roll = MID, client = true, fallback = {78221844873695}},
-	WireSet = {vol = 1.0, roll = MID, fallback = {120314069757192}},
-	WireRustle = {vol = 0.8, roll = MID, client = true, pv = 0.15, fallback = {101739777625190, 92556603893040, 120445031638248}},
-	WireHit = {vol = 1.0, roll = MID, pv = 0.08, fallback = {81580232018657}}, WireBreak = {vol = 1.0, roll = MID, pitch = 0.9, fallback = {101739777625190}},
-	BPCamEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {100640732604676}}, BPCamPlace = {vol = 1.0, roll = MID, client = true, fallback = {78221844873695}},
-	BPCamSet = {vol = 1.0, roll = MID, fallback = {84721635015280}},
-	GadgetPickup = {vol = 1.0, roll = NEAR, fallback = {104905198314698}}, GadgetBreak = {vol = 0.9, roll = MID, pv = 0.06, pitch = 1.3, fallback = {139826391278483}},
-	GadgetDud = {vol = 0.7, roll = NEAR, pitch = 0.6, fallback = {94132381437254}},
-	CamOpen = {vol = 0.6, fallback = {94132381437254}}, CamClose = {vol = 0.6, pitch = 1.0, fallback = {94132381437254}},
-	CamSwitch = {vol = 0.5, fallback = {94132381437254}}, ScanDone = {vol = 0.7, fallback = {94132381437254}},
-	RappelHook = {vol = 1.0, roll = MID, client = true, fallback = {84721635015280}}, RappelClimb = {vol = 0.8, roll = MID, client = true, fallback = {117040995559862}},
-	RappelSwing = {vol = 0.9, roll = MID, client = true, pitch = 0.8, fallback = {117040995559862}}, RappelTurn = {vol = 0.7, roll = NEAR, client = true, pitch = 0.9, fallback = {117040995559862}},
-	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05}, -- (for MeleeClient / MechanicsServer to play)
-	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05},
-	RappelStep = {vol = 0.5, roll = NEAR, client = true, pv = 0.1, pitch = 0.8, fallback = {81604939900257}},
+	ClaymoreEquip  = {files = {"claymore-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113242237, 9113242188}},
+	ClaymorePlace  = {files = {"claymore-place"}, vol = 0.9, roll = MID, client = true, fallback = {9125759320}},
+	ClaymoreSettle = {files = {"claymore-settle"}, vol = 1.0, roll = MID, fallback = {9117554954}},
+	ClaymoreArm    = {files = {"claymore-arm"}, vol = 1.0, roll = MID, fallback = {9117060347}},
+	ClaymoreTrip   = {vol = 1.0, roll = MID, fallback = {9118138192}},
+	ClaymoreBlast  = {vol = 1.3, roll = FAR, loud = true, pitch = 1.1, fallback = {3149249837}},
+	-- drone: small electric motors, plastic on the floor. Never a grenade's sounds (Mark). Sounds from Roblox's own library
+	-- (ProSoundEffects) until the recordings are imported
+	DroneReady = {files = {"drone-ready"}, vol = 0.7, roll = NEAR, client = true, fallback = {9119291341}},
+	DroneThrow = {files = {"drone-throw"}, vol = 0.6, roll = MID, client = true, fallback = {9120718279}},
+	DroneLand  = {synth = {"drone-land"}, vol = 0.8, roll = MID, client = true, pv = 0.06, fallback = {9117556114, 9117558803}},
+	DroneHop   = {synth = {"drone-hop"}, vol = 0.6, roll = MID, client = true, pv = 0.05, fallback = {9119281360}},
+	DroneMotor = {synth = {"drone-motor"}, vol = 0.35, roll = NEAR, fallback = {9119281546}}, -- looped by GadgetClient while a drone rolls
+	EMPEquip = {vol = 0.9, roll = NEAR, client = true, fallback = {9113823745, 9113823418}}, EMPThrow = {vol = 0.8, roll = NEAR, client = true, fallback = {9120708843, 9120708588}},
+	EMPImpact = {vol = 0.8, roll = MID, pv = 0.05, fallback = {9119240041}},
+	EMPBurst = {vol = 1.2, roll = FAR, fallback = {9118067764}},
+	ImpactEquip = {vol = 0.9, roll = NEAR, client = true, fallback = {9113824230, 9113823418}}, ImpactThrow = {vol = 0.8, roll = NEAR, client = true, fallback = {9120709480, 9120708588}},
+	ImpactImpact = {vol = 0.6, roll = MID, fallback = {9117554954}},
+	ImpactBlast = {vol = 1.1, roll = FAR, loud = true, fallback = {125152248226078}}, -- a grenade, so it keeps the grenade's bang
+	C4Equip = {vol = 0.9, roll = NEAR, client = true, fallback = {9113242188, 9113241463}}, C4Throw = {vol = 0.8, roll = NEAR, client = true, fallback = {9120708588, 9120709477}},
+	C4Impact = {vol = 0.7, roll = MID, fallback = {9119240041}}, C4Stick = {vol = 0.9, roll = MID, fallback = {9114200237}},
+	C4Blast = {vol = 1.4, roll = FAR, loud = true, pitch = 0.85, fallback = {3149249837}},
+	AlarmEquip = {vol = 0.8, roll = NEAR, client = true, fallback = {9113823418, 9113824230}}, AlarmThrow = {vol = 0.8, roll = NEAR, client = true, fallback = {9120708843, 9120709477}},
+	AlarmImpact = {vol = 0.6, roll = MID, fallback = {9117554954}}, AlarmStick = {vol = 0.8, roll = MID, fallback = {9119727934}},
+	AlarmBeep = {vol = 0.9, roll = {10, 100}, fallback = {9117060548}},
+	ShieldEquip = {vol = 0.9, roll = NEAR, client = true, fallback = {9118267288, 9118266553}}, ShieldPlace = {vol = 1.0, roll = MID, client = true, fallback = {9125626478, 9125626484}},
+	ShieldSet = {vol = 1.2, roll = MID, pitch = 0.9, fallback = {9116673944}},
+	ShieldHit = {vol = 0.7, roll = MID, pv = 0.08, fallback = {9119072660, 9119072674}}, ShieldBreak = {vol = 1.1, roll = MID, pitch = 0.8, fallback = {9116603727}},
+	WireEquip = {vol = 0.8, roll = NEAR, client = true, fallback = {9113763590, 9113763639}}, WirePlace = {vol = 0.8, roll = MID, client = true, fallback = {9113758601}},
+	WireSet = {vol = 1.0, roll = MID, fallback = {9125434858}},
+	WireRustle = {vol = 0.7, roll = MID, client = true, pv = 0.15, fallback = {9113763590, 9113763639, 9113754786}},
+	WireHit = {vol = 1.0, roll = MID, pv = 0.08, fallback = {9125434829}}, WireBreak = {vol = 1.0, roll = MID, pitch = 0.9, fallback = {9113755181}},
+	BPCamEquip = {vol = 0.9, roll = NEAR, client = true, fallback = {9113241598, 9113242237}}, BPCamPlace = {vol = 1.0, roll = MID, client = true, fallback = {9116728376}},
+	BPCamSet = {vol = 1.0, roll = MID, fallback = {9116673771}},
+	GadgetPickup = {vol = 0.9, roll = NEAR, fallback = {9113242237, 9113242188}}, GadgetBreak = {vol = 0.9, roll = MID, pv = 0.06, pitch = 1.3, fallback = {139826391278483}},
+	GadgetDud = {vol = 0.7, roll = NEAR, fallback = {9118138519}},
+	CamOpen = {vol = 0.6, fallback = {9117028601}}, CamClose = {vol = 0.6, fallback = {9117029050}},
+	CamSwitch = {vol = 0.5, fallback = {9117028315}},
+	-- the rope: a snap link and hands on the rope to hook on, boots on the wall, the rope running through the descender
+	RappelHook = {vol = 0.9, roll = MID, client = true, pv = 0.04, fallback = {9116728376, 9116728377}}, RappelGrab = {vol = 0.9, roll = MID, client = true, pv = 0.05, fallback = {9118714577, 9118714980}},
+	RappelClimb = {vol = 0.8, roll = MID, client = true, pv = 0.05, fallback = {9118713951}}, RappelSlide = {vol = 0.45, roll = NEAR, client = true, pv = 0.08, fallback = {9118718610}},
+	RappelTurn = {vol = 0.8, roll = NEAR, client = true, pv = 0.05, fallback = {9118716580}}, RappelCreak = {vol = 0.5, roll = NEAR, client = true, pv = 0.06, fallback = {9118720383, 9117952181}},
+	RappelSwing = {vol = 0.6, roll = MID, client = true, pv = 0.05, fallback = {9120709477, 9120709480}},
+	RappelStep = {vol = 0.45, roll = {8, 90}, client = true, pv = 0.08, fallback = {9114523161, 9114523345, 9114523358, 9114523629, 9114523636, 9114523612}},
+	RappelKick = {vol = 0.9, roll = MID, client = true, pv = 0.05, pitch = 0.9, fallback = {9114523351, 9114523358}}, RappelLand = {vol = 1.0, roll = MID, client = true, pv = 0.05, pitch = 0.8, fallback = {9114523161, 9114523629}},
+	GunSlam = {vol = 0.8, roll = NEAR, pv = 0.08, fallback = {9113523399, 9113524237}}, -- the F2 trial: the stock into the shooter
+	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05, -- the swoosh
+		fallback = {9120972321, 9120972323, 9120972444}},
+	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05, fallback = {9116197520, 9116197517, 9116197790}},
 }
 
 -- Uploaded ids (Mark imported audio/cues Dec 20; each checked by name with GetProductInfo). Variants may be a subset of files.

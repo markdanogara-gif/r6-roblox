@@ -295,9 +295,15 @@ end
 local function cycle(list, now, by) return list[(table.find(list, now) - 1 + by) % #list + 1] end
 -- one card with arrows either side and a dash for every option
 local turns = {} -- the same by keyboard: keys 1-4 step through the four cards (with Shift: backwards)
-local function card(n0, y, h, title, item, name, list, turn, kit)
+local function card(n0, y, h, title, item, name, list, turn, kit, open) -- open = what a click on it does (its arrows still step through)
 	text(content, title, 18, 76, y, 420, 24, WHITE, FB)
-	local f = box(content, 76, y + 28, 428, h, DARK, 0.45); stroke(f, WHITE, 1, 0.75)
+	local f = box(content, 76, y + 28, 428, h, DARK, 0.45, open and "TextButton"); local edge = stroke(f, WHITE, 1, 0.75)
+	if open then
+		f.MouseEnter:Connect(function() edge.Transparency = 0; f.BackgroundTransparency = 0.3 end)
+		f.MouseLeave:Connect(function() edge.Transparency = 0.75; f.BackgroundTransparency = 0.45 end)
+		f.MouseButton1Click:Connect(open)
+		text(f, "CLICK TO FIT ATTACHMENTS", 13, 0, 5, 428, 18, DIM, FB, MID)
+	end
 	if item then picture(f, 84, 8, 260, h - 48, item, kit) end
 	text(f, name, 20, 0, h - 40, 428, 24, item and WHITE or DIM, FB, MID)
 	local n = #list
@@ -375,10 +381,11 @@ local function fitting()
 		{"VERTICAL RECOIL", string.format("%.2f", sum(g, 1)), change(sum(g, 1), sum(base, 1))},
 		{"HORIZONTAL RECOIL", string.format("%.2f", sum(g, 2)), change(sum(g, 2), sum(base, 2))},
 		{base.ReloadShell and "RELOAD, EACH SHELL" or "RELOAD TIME", string.format("%.1f S", reload(g)), change(reload(g), reload(base))},
-		{"DAMAGE FAR AWAY", tostring(math.floor(g.Damage * g.FalloffMin + 0.5)), change(g.FalloffMin, base.FalloffMin)},
+		{"DAMAGE", tostring(g.Damage), change(g.Damage, base.Damage)},
+		{"DAMAGE FAR AWAY", tostring(math.floor(g.Damage * g.FalloffMin + 0.5)), change(g.Damage * g.FalloffMin, base.Damage * base.FalloffMin)},
 		{"MOVEMENT SPEED", "", change(g.Move or 1, 1)},
 	}) do
-		local y = 14 + (n - 1) * 36
+		local y = 11 + (n - 1) * 32
 		text(s, r[1], 17, 20, y, 220, 26, DIM, FB); text(s, r[2], 19, 214, y, 110, 26, WHITE, FB, RIGHT); text(s, r[3], 19, 328, y, 80, 26, r[3] == "-" and DIM or WHITE, FB, RIGHT)
 	end
 end
@@ -392,8 +399,8 @@ function pages.LOADOUT()
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
 	go.MouseButton1Click:Connect(deploy)
 
-	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end, kitOf(pick.Primary))
-	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end, kitOf(pick.Secondary))
+	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
+	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
 	local all = L.Gadgets[pick.Side]
 	for slot = 1, L.GadgetSlots do
 		local g = pick.Gadgets[slot]
@@ -405,7 +412,7 @@ function pages.LOADOUT()
 	recruitEmblem(head, 12, 7, 60, pick.Side); text(head, "RECRUIT", 30, 88, 6, 400, 36, WHITE, FN); text(head, L.SideName[pick.Side], 18, 88, 42, 400, 22, DIM, FM)
 	local stats = panel(664, 128, 820, 302)
 	for i, id in ipairs({pick.Primary, pick.Secondary}) do
-		local g, info, y = C.Guns[id], L.GunInfo[id], 12 + (i - 1) * 148
+		local g, info, y = A.ConfigOf(id, kitOf(id)), L.GunInfo[id], 12 + (i - 1) * 148
 		local function meter(label, value, k, yy)
 			text(stats, label, 18, 22, yy, 210, 22, DIM, FB); text(stats, value, 22, 22, yy + 22, 210, 26, WHITE, FN)
 			box(stats, 22, yy + 50, 214, 5, WHITE, 0.75); box(stats, 22, yy + 50, 214 * math.clamp(k, 0, 1), 5, WHITE)
@@ -417,17 +424,14 @@ function pages.LOADOUT()
 		for n, p in ipairs({{5, 5, 8}, {17, 9, 7}, {8, 18, 7}, {20, 20, 5}}) do if n <= (info.Destruction == "Low" and 2 or info.Destruction == "Medium" and 3 or 4) then round(box(ic, p[1], p[2], p[3], p[3], DARK)) end end
 		text(stats, info.Destruction, 22, 310, y + 26, 180, 30, WHITE, FB)
 		text(stats, "CONTROL DIFFICULTY", 18, 268, y + 68, 240, 22, DIM, FB); dots(stats, 268, y + 98, info.Control, 5, 14)
-		-- what's on it; the whole block opens the attachment page
+		-- what's on it, only to look at: a click on the weapon itself opens the attachment page
 		local kit = kitOf(id)
-		local b = box(stats, 524, y - 6, 288, 134, WHITE, 1, "TextButton"); local st = stroke(b, WHITE, 1, 0.8)
+		local b = box(stats, 524, y - 6, 288, 134, WHITE, 1); stroke(b, WHITE, 1, 0.8)
 		for n, slot in ipairs(A.Slots) do
 			slotIcon(b, slot, 12, 8 + (n - 1) * 24, kit[slot] ~= "None" and WHITE or DIM)
 			text(b, A.Items[kit[slot]].Name, 17, 42, 6 + (n - 1) * 24, 240, 22, kit[slot] ~= "None" and WHITE or DIM, FB)
 		end
-		text(b, "ATTACHMENTS  >", 15, 12, 106, 200, 22, DIM, FB); text(b, "PRESS " .. 4 + i, 14, 176, 106, 100, 22, DIM, FB, RIGHT)
-		b.MouseEnter:Connect(function() st.Transparency = 0; b.BackgroundTransparency = 0.94 end)
-		b.MouseLeave:Connect(function() st.Transparency = 0.8; b.BackgroundTransparency = 1 end)
-		b.MouseButton1Click:Connect(function() fit = id; show("LOADOUT") end)
+		text(b, "ATTACHMENTS", 15, 12, 106, 200, 22, DIM, FB)
 		if i == 1 then box(stats, 22, 148, 776, 1, WHITE, 0.85) end
 	end
 	local info = panel(664, 446, 820, 206)

@@ -7,21 +7,15 @@ local remotes = RS:WaitForChild("MechRemotes")
 local remote = Instance.new("RemoteEvent"); remote.Name = "Rappel"; remote.Parent = remotes
 
 local ropes = {} -- player -> {anchor, waist, point, n, top, root}
-local function legs(char, on) -- hips bent so the feet are on the wall, for everyone watching
-	for side, deg in pairs({Left = 44, Right = 34}) do
-		local leg = char and char:FindFirstChild(side .. "UpperLeg")
-		local j, prop = leg and leg:FindFirstChild(side .. "Hip"), "C0"
-		if j and j:IsA("AnimationConstraint") then j, prop = j.Attachment0, "CFrame" end
-		if j then
-			local base = j:GetAttribute("BaseHipCF") or j[prop]
-			j:SetAttribute("BaseHipCF", base)
-			j[prop] = on and base * CFrame.Angles(math.rad(deg), 0, 0) or base
-		end
-	end
+-- how he's drawn and what bullets hit (Guns/Operator): feet on this wall, or swinging in through a window
+local function pose(char, how, n, d)
+	if not char then return end
+	if n then char:SetAttribute("RopeN", n); char:SetAttribute("RopeD", d) end
+	char:SetAttribute("Rope", how)
 end
 local function stop(plr)
 	local r = ropes[plr]
-	if r then ropes[plr] = nil; r.anchor:Destroy(); r.waist:Destroy(); legs(r.root.Parent, false) end
+	if r then ropes[plr] = nil; r.anchor:Destroy(); r.waist:Destroy(); pose(r.root.Parent, nil) end
 end
 local function rootOf(plr)
 	local c = plr.Character
@@ -39,17 +33,19 @@ remote.OnServerEvent:Connect(function(plr, what, a, b, c)
 		b = b.Unit
 		local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.RespectCanCollide = true; rp.FilterDescendantsInstances = {plr.Character}
 		if not workspace:Raycast(a + b, b * -2, rp) then return end -- no wall there
-		if ropes[plr] and os.clock() - ropes[plr].at < 0.3 then return end
+		if ropes[plr] and os.clock() - ropes[plr].at < 0.25 then return end
 		stop(plr)
 		local hook = Instance.new("Part"); hook.Name = "RopeHook"; hook.Anchored = true; hook.CanCollide = false; hook.CanQuery = false; hook.CanTouch = false
 		hook.Size = Vector3.new(0.35, 0.16, 1.2); hook.Color = Color3.fromRGB(60, 63, 66); hook.Material = Enum.Material.Metal
 		local at = Instance.new("Attachment"); at.Position = Vector3.new(0, 0, -0.6); at.Parent = hook
-		local waist = Instance.new("Attachment"); waist.Name = "RopeWaist"; waist.Position = Vector3.new(0, -0.5, -0.6); waist.Parent = root
-		local rope = Instance.new("Beam"); rope.Attachment0 = at; rope.Attachment1 = waist; rope.Width0 = 0.06; rope.Width1 = 0.06; rope.FaceCamera = true; rope.Segments = 1
+		local waist = Instance.new("Attachment"); waist.Name = "RopeWaist"; waist.Position = Vector3.new(0, 0, -0.5) -- (each screen moves it onto the belt it draws: OperatorClient)
+		waist.Parent = root
+		local rope = Instance.new("Beam"); rope.Attachment0 = at; rope.Attachment1 = waist; rope.Width0 = 0.07; rope.Width1 = 0.07; rope.FaceCamera = true; rope.Segments = 1
 		rope.Color = ColorSequence.new(Color3.fromRGB(38, 40, 44)); rope.Transparency = NumberSequence.new(0); rope.LightInfluence = 1; rope.Parent = hook
 		hook.Parent = workspace
 		ropes[plr] = {anchor = hook, waist = waist, point = a, n = b, top = c, root = root, at = os.clock()}
-		legs(plr.Character, true)
+		pose(plr.Character, "Wall", b, a:Dot(b))
+	elseif what == "Kick" and ropes[plr] then pose(plr.Character, "Kick")
 	elseif what == "Break" and ropes[plr] and typeof(a) == "Instance" and a:IsA("BasePart") and a:IsDescendantOf(workspace) then
 		if (a.Position - root.Position).Magnitude > 12 then return end
 		local dir = typeof(b) == "Vector3" and b.Magnitude > 0.1 and b.Unit or root.CFrame.LookVector

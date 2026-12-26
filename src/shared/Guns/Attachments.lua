@@ -10,6 +10,7 @@ local Skin = require(script.Parent:WaitForChild("Skin"))
 local C = require(script.Parent:WaitForChild("Config"))
 local V, CF = Vector3.new, CFrame.new
 local RED = Color3.fromRGB(255, 52, 40)
+local PALE = Color3.fromRGB(255, 244, 236)
 local A = {}
 local Specs -- Guns/Models' table, handed over by it
 
@@ -22,7 +23,9 @@ A.SlotName = {Sight = "SIGHT", Barrel = "BARREL", Grip = "GRIP", Under = "UNDER 
 -- From the Rainbow Six wiki: muzzle brake 45% less kick on the first shot and 45% quicker back on target, compensator 35% less
 -- sideways recoil, extended barrel 15 to 20% less damage lost with distance, suppressed shots heard from about 30 m.
 -- Ubisoft gives no figure for the flash hider: 10% less climb is an estimate.
--- Ads = faster aiming, Up / Side = recoil kept, First = first shot's kick kept, Settle = how fast the view comes back,
+-- Trade-offs Mark asked for (Dec 26), the sizes are estimates: the extended barrel adds 8% damage (no gun needs a shot fewer to the
+-- chest for it) and kicks more, the angled and horizontal grips give up some recoil control for what they do.
+-- Damage = share of the damage per shot, Ads = faster aiming, Up / Side = recoil kept, First = first shot's kick kept, Settle = how fast the view comes back,
 -- Flash = size of the muzzle flash (0.35 is an estimate), Reload = faster reloads, Move = faster walking, Falloff = share of the damage lost with distance that's still lost.
 -- Sights: Lens = middle of the glass from the mount, Glass = its size, Round, Mark = the reticle (A.Marks), Eye = how far the glass is
 -- from your eye when aiming, Zoom. Mesh = the piece's name in the Attach skin. Long = how far a barrel piece reaches forward.
@@ -33,7 +36,7 @@ A.Items = {
 	Reflex = {Slot = "Sight", Name = "REFLEX", Text = "1x. +5% aiming speed", Class = "Sight", Ads = 0.05, Mesh = "Reflex",
 		Lens = V(0, .176, -.108), Glass = V(.184, .156, .004), Mark = "Chevron", Eye = 1.0},
 	Holo = {Slot = "Sight", Name = "HOLO", Text = "1x. +5% aiming speed", Class = "Sight", Ads = 0.05, Mesh = "Holo",
-		Lens = V(0, .2025, -.10), Glass = V(.172, .185, .004), Mark = "Ring", Eye = 1.0},
+		Lens = V(0, .262, -.03), Glass = V(.198, .134, .004), Mark = "Holo", Eye = 0.88},
 	Scope = {Slot = "Sight", Name = "MAGNIFIED", Text = "2.5x", Class = "Magnified", Zoom = 2.5, Mesh = "Scope",
 		Lens = V(0, .212, .03), Glass = V(.17, .17, .004), Round = true, Mark = "Cross", Eye = 0.72},
 
@@ -41,11 +44,11 @@ A.Items = {
 	Compensator = {Slot = "Barrel", Name = "COMPENSATOR", Text = "-35% horizontal recoil", Side = 0.65, Mesh = "Compensator", Long = .302},
 	MuzzleBrake = {Slot = "Barrel", Name = "MUZZLE BRAKE", Text = "-45% first shot recoil, settles 45% sooner", First = 0.55, Settle = 1 / 0.55, Mesh = "MuzzleBrake", Long = .332},
 	Suppressor = {Slot = "Barrel", Name = "SUPPRESSOR", Text = "Quiet. No flash or bullet trails", Quiet = true, Mesh = "Suppressor", Long = .796},
-	Extended = {Slot = "Barrel", Name = "EXTENDED BARREL", Text = "Loses 17% less damage at range", Falloff = 0.825, Mesh = "Extended", Long = .533},
+	Extended = {Slot = "Barrel", Name = "EXTENDED BARREL", Text = "+8% damage, 17% less lost at range. +15% recoil", Damage = 1.08, Falloff = 0.825, Up = 1.15, Side = 1.15, Mesh = "Extended", Long = .533},
 
 	VGrip = {Slot = "Grip", Name = "VERTICAL GRIP", Text = "-20% vertical recoil", Up = 0.8, Mesh = "VGrip", Pose = "Hold", Hand = CF(0, -.15, -.08)},
-	AGrip = {Slot = "Grip", Name = "ANGLED GRIP", Text = "+20% reload speed", Reload = 0.2, Mesh = "AGrip", Pose = "Support", Hand = CF(-.02, -.135, -.02) * CFrame.Angles(math.rad(30), 0, 0)},
-	HGrip = {Slot = "Grip", Name = "HORIZONTAL GRIP", Text = "+5% movement speed", Move = 0.05, Mesh = "HGrip", Pose = "Support", Hand = CF(-.02, -.045, .02)},
+	AGrip = {Slot = "Grip", Name = "ANGLED GRIP", Text = "+20% reload speed. +8% vertical recoil", Reload = 0.2, Up = 1.08, Mesh = "AGrip", Pose = "Support", Hand = CF(-.02, -.135, -.02) * CFrame.Angles(math.rad(30), 0, 0)},
+	HGrip = {Slot = "Grip", Name = "HORIZONTAL GRIP", Text = "+5% movement speed. +10% horizontal recoil", Move = 0.05, Side = 1.1, Mesh = "HGrip", Pose = "Support", Hand = CF(-.02, -.045, .02)},
 
 	Laser = {Slot = "Under", Name = "LASER", Text = "+10% aiming speed. Others see the dot", Ads = 0.10, Mesh = "Laser"},
 	None = {Name = "NONE", Text = "Nothing fitted"},
@@ -136,6 +139,7 @@ function A.ConfigOf(gun, kit)
 		local x = A.Items[kit[slot]]
 		ads += x.Ads or 0; up *= x.Up or 1; across *= x.Side or 1; reload += x.Reload or 0; first *= x.First or 1
 		if x.Settle then g.Settle = x.Settle end
+		if x.Damage then g.Damage = math.floor(base.Damage * x.Damage + 0.5) end
 		if x.Move then g.Move = 1 + x.Move end
 		if x.Falloff then g.FalloffMin = 1 - (1 - base.FalloffMin) * x.Falloff end
 		if x.Quiet then g.Quiet = true end
@@ -190,7 +194,10 @@ end
 -- drawn on the glass and moved about by AttachClient. put(x, y, w, h, colour, round) in thousandths of a stud from the aim point
 A.Marks = {
 	Dot = function(put) put(0, 0, 7, 7, RED, true) end,
-	Ring = function(put, ring) ring(66, 3.2, RED); put(0, 0, 5.5, 5.5, RED, true); for _, d in ipairs({{0, 36}, {0, -36}}) do put(d[2], d[1], 7, 2.6, RED); put(d[1], d[2], 2.6, 7, RED) end end,
+	Holo = function(put, ring) -- a pale ring with four ticks outside it and a dot, as in Mark's picture
+		ring(25, 1.5, PALE); put(0, 0, 2.6, 2.6, PALE, true)
+		for _, s in ipairs({1, -1}) do put(s * 16.5, 0, 5, 1.5, PALE); put(0, s * 16.5, 1.5, 5, PALE) end
+	end,
 	Chevron = function(put) for i = 0, 9 do put(i * 1.5, i * 2.2, 3.4, 3.4, RED, true); put(-i * 1.5, i * 2.2, 3.4, 3.4, RED, true) end end, -- its point is the aim point
 	Cross = function(put)
 		local INK = Color3.fromRGB(12, 12, 14)
@@ -200,7 +207,7 @@ A.Marks = {
 		for i = 0, 5 do put(i * .8, i * 1.1, 1.7, 1.7, RED, true); put(-i * .8, i * 1.1, 1.7, 1.7, RED, true) end
 	end,
 }
-local PX = 2 -- pixels to a thousandth of a stud
+local PX = 4 -- pixels to a thousandth of a stud
 local function reticle(part, x)
 	local g = Instance.new("SurfaceGui")
 	g.Name = "Reticle"; g.Face = Enum.NormalId.Back; g.LightInfluence = 0; g.Brightness = 2; g.ClipsDescendants = true
@@ -221,7 +228,7 @@ end
 -- ===== putting it on the model =====
 -- simple shapes until the meshes are ready: {size, middle from the mount}
 local STAND = {
-	RedDot = {V(.2, .26, .3), V(0, .14, 0)}, Reflex = {V(.2, .07, .3), V(0, .035, 0)}, Holo = {V(.18, .1, .3), V(0, .05, 0)}, Scope = {V(.1, .1, .3), V(0, .05, -.1)},
+	RedDot = {V(.2, .26, .3), V(0, .14, 0)}, Reflex = {V(.2, .07, .3), V(0, .035, 0)}, Holo = {V(.26, .15, .3), V(0, .075, 0)}, Scope = {V(.1, .1, .3), V(0, .05, -.1)},
 	IronRear = {V(.12, .11, .05), V(0, .055, 0)}, IronFront = {V(.012, .165, .03), V(0, .0825, 0)}, Tip = {V(.09, .09, .11), V(0, 0, -.055)},
 	FlashHider = {V(.1, .1, .3), V(0, 0, -.15)}, Compensator = {V(.12, .12, .3), V(0, 0, -.15)}, MuzzleBrake = {V(.15, .13, .33), V(0, 0, -.165)},
 	Suppressor = {V(.15, .15, .79), V(0, 0, -.395)}, Extended = {V(.09, .09, .53), V(0, 0, -.265)}, VGrip = {V(.12, .46, .12), V(0, -.22, 0)},

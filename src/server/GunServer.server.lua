@@ -6,7 +6,7 @@ local D = require(script.Parent.Destruction)
 local C = require(RS.Guns.Config)
 local Attach = require(RS.Guns.Models).Attach
 local R = RS.Guns.Remotes
-local mechHit = RS:WaitForChild("MechRemotes"):WaitForChild("Hit")
+local Hitbox = require(RS.Guns:WaitForChild("Hitbox"))
 
 local state = {}  -- state[plr][gunId] = {mag, reserve, reloadUntil, next}
 
@@ -33,16 +33,28 @@ local function heldGun(plr)
 	if id and C.Guns[id] then return id, char end
 end
 
+local CS = game:GetService("CollectionService")
+local Sfx = require(RS:WaitForChild("Sfx"))
+-- a gun with Slam (the F2's trial): let it climb away from where the burst began and every further shot hits the shooter
+local function slam(plr, char, g, s, dir, now)
+	local up = math.deg(math.asin(math.clamp(dir.Y, -1, 1)))
+	local b = s.burst
+	if not b or now - b.t > math.max(0.25, g.Rate * 3) then b = {from = up, n = 0}; s.burst = b end
+	b.t = now
+	b.from = math.min(b.from, up) -- pulled back down under it: measured from there
+	if up - b.from < g.Slam.Climb then return end
+	local h = char:FindFirstChildOfClass("Humanoid")
+	local hurt = math.min(math.min(g.Slam.Damage + b.n, g.Slam.Most), h.Health - g.Slam.Leave)
+	b.n += 1
+	if hurt >= 1 then h:TakeDamage(hurt) end
+	plr:SetAttribute("GunSlam", (plr:GetAttribute("GunSlam") or 0) % 1000 + 1)
+	Sfx.Play("GunSlam", char:FindFirstChild("Head"))
+end
 local function alive(char)
 	local h = char and char:FindFirstChildOfClass("Humanoid")
 	return h and h.Health > 0
 end
 
-local LIMBS = {
-	["LeftUpperArm"]=1, ["LeftLowerArm"]=1, ["LeftHand"]=1, ["RightUpperArm"]=1, ["RightLowerArm"]=1, ["RightHand"]=1,
-	["LeftUpperLeg"]=1, ["LeftLowerLeg"]=1, ["LeftFoot"]=1, ["RightUpperLeg"]=1, ["RightLowerLeg"]=1, ["RightFoot"]=1,
-	["Left Arm"]=1, ["Right Arm"]=1, ["Left Leg"]=1, ["Right Leg"]=1,
-}
 
 -- one bullet: from origin along dir (unit) through whatever it can get through.
 -- Returns where it ended, whether it hit someone and whether that was the head.
@@ -51,27 +63,30 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 	local g = plr and Attach.Config(plr, id) or C.Guns[id]
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = {char}
+	params.FilterDescendantsInstances = Hitbox.Bodies() -- (Guns/Hitbox says who's hit, not the blocks they're made of)
+	params:AddToFilter(char)
 	local mult, travelled, from = 1, 0, origin
 	local endPos, hit, head = origin + dir * C.Shared.MaxRange, false, false
 	for _ = 1, C.Shared.MaxPenetrations + 1 do
-		local res = workspace:Raycast(from, dir * (C.Shared.MaxRange - travelled), params)
-		if not res then break end
-		travelled += (res.Position - from).Magnitude
-		local m = res.Instance:FindFirstAncestorOfClass("Model")
-		local h = m and m:FindFirstChildOfClass("Humanoid")
-		if h and m ~= char then
-			endPos = res.Position
+		local left = C.Shared.MaxRange - travelled
+		local res = workspace:Raycast(from, dir * left, params)
+		local body = Hitbox.Hit(from, dir, res and res.Distance or left, char)
+		if not res and not body then break end
+		travelled += body and body.dist or res.Distance
+		if body then
+			local m, h = body.char, body.hum
+			endPos = from + dir * body.dist
 			local victim = Players:GetPlayerFromCharacter(m) or m
 			local friend = bot and victim:GetAttribute("HUDTeam") == bot.team
 			if h.Health > 0 and not friend then
-				local isHead = res.Instance.Name == "Head"
+				local zone = g.Pellets and body.zone or Hitbox.Worst(body.zone, body.further)
+				local isHead = zone == "Head"
 				local dmg
 				if isHead and C.Shared.HeadKills and not g.HeadMult and not bot then
 					dmg = h.Health + 1
 				else
 					dmg = (bot and bot.damage * (isHead and bot.headMult or 1) or g.Damage * (isHead and g.HeadMult or 1)) * C.RangeMult(g, travelled) * mult
-					if LIMBS[res.Instance.Name] then dmg *= C.Shared.LimbMult end
+					if zone == "Limb" then dmg *= C.Shared.LimbMult end
 					dmg = math.floor(dmg + 0.5)
 				end
 				h:SetAttribute("LastHitBy", plr and plr.UserId or 0)
@@ -84,6 +99,13 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 			break
 		end
 		endPos = res.Position
+		local bomb = res.Instance:FindFirstAncestorOfClass("Model")
+		if bomb and CS:HasTag(bomb, "BombChassis") then -- thin steel and gas bottles: a mark, and on through the whole of it
+			D.HardMark(res.Instance, res.Position, res.Normal, dir, seed)
+			params:AddToFilter(bomb)
+			seed = nil; mult *= g.Penetration; from = res.Position
+			continue
+		end
 		D.Wear = g.Wear
 		if D.Shot then D.Shot.k = C.RangeMult(g, travelled) * mult * mult end -- how hard it still hits a wall
 		local soft = D.Damage(res.Instance, res.Position, "bullet", dir, seed)
@@ -117,7 +139,6 @@ local function fireShot(char, id, origin, dir, plr, bot, seed, cone)
 		if ok then endPos, hit, head = e, h, hd else D.Wear = nil; warn("GunServer: " .. tostring(e)) end
 	end
 	if g.Blast then D.EndShot() end
-	if plr and hit then mechHit:FireClient(plr, head) end
 	-- let everyone else hear and see it
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= plr then R.Shot:FireClient(p, char, id, endPos or origin + dir * 50) end
@@ -142,6 +163,7 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone)
 	if not head then return end
 	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
 	dir = dir.Unit
+	if g.Slam then slam(plr, char, g, s, dir, now) end
 	if _G.MatchBots then _G.MatchBots.noise(plr, origin, g.Quiet and 0.35 or 1) end
 	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
 	if g.Pellets then -- the shooter says how wide their cone was; never tighter than in the sights or wider than the gun goes

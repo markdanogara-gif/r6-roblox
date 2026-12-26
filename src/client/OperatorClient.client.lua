@@ -1,5 +1,5 @@
 -- Draws an operator (Guns/Operator) over every other player, match bot and target, and hides the blocks or avatar underneath.
--- Only looks: what bullets hit is still the character on the server. Attackers and defenders look different.
+-- Only looks: what bullets hit is the same pose worked out on the server (Guns/Hitbox). Attackers and defenders look different.
 -- Whoever dies goes limp (Operator.Fall) and is gone 5 seconds later. Bodies are only drawn: nothing in the game can touch one,
 -- and the character underneath is out of the way from the moment it dies. When it's you, the camera steps back to show it.
 local Players = game:GetService("Players")
@@ -8,8 +8,11 @@ local RS = game:GetService("ReplicatedStorage")
 local CS = game:GetService("CollectionService")
 local Guns = RS:WaitForChild("Guns")
 local Operator = require(Guns:WaitForChild("Operator"))
+local Hitbox = require(Guns:WaitForChild("Hitbox"))
 local Skin = require(Guns:WaitForChild("Skin"))
 local GunCfg = require(Guns:WaitForChild("Config"))
+local RopeKit = require(Guns:WaitForChild("RopeKit"))
+local DefuserKit = require(Guns:WaitForChild("DefuserKit"))
 local extra = {} -- movements that live in modules of their own, picked up once they're there
 local function motion(name)
 	local m = not extra[name] and Guns:FindFirstChild(name)
@@ -40,6 +43,7 @@ local function kitOf(char) -- a player's attachments; nobody else has any
 	return id and Attach.Kit(p, id) or nil
 end
 local function gunOf(char)
+	if char:GetAttribute("DefuserWork") then return nil end -- both hands on the defuser
 	if not Players:GetPlayerFromCharacter(char) then return "Ridgeback" end
 	local tool = char:FindFirstChildOfClass("Tool")
 	return tool and tool:GetAttribute("GunId") or nil
@@ -69,6 +73,8 @@ local function drop(char)
 	actors[char] = nil
 	for _, c in ipairs(a.conns) do c:Disconnect() end
 	if a.o and not a.dead then Operator.Remove(a.o) end -- (the fallen are in bodies)
+	if a.gear then RopeKit.Remove(a.gear); a.gear = nil end
+	if a.pack then DefuserKit.Remove(a.pack); a.pack = nil end
 end
 local function add(char)
 	if actors[char] or not char:IsA("Model") then return end
@@ -140,6 +146,45 @@ local function fallStep(dt)
 	end
 end
 
+-- on a rope: the gear on his belt, and the rope comes out of it (the rope itself is RappelServer's)
+local function rope(a, root)
+	local waist = a.rope and a.rope > 0 and a.o and a.o.joints and root:FindFirstChild("RopeWaist")
+	if not waist then
+		if a.gear then RopeKit.Remove(a.gear); a.gear = nil end
+		return
+	end
+	a.gear = a.gear or RopeKit.New(folder)
+	local n = a.wallN or -root.CFrame.LookVector
+	local beam = a.hook and a.hook.Parent and a.hook
+	if not beam then -- the hook over the roof's edge that this rope hangs from
+		for _, h in ipairs(workspace:GetChildren()) do
+			local b = h.Name == "RopeHook" and h:FindFirstChildOfClass("Beam")
+			if b and b.Attachment1 == waist then a.hook = h; beam = h end
+		end
+	end
+	local hook = beam and beam.Position + n * 0.6 or root.Position + Vector3.new(0, 20, 0)
+	if beam and a.o.legsOnly then -- your own rope runs up past your left shoulder instead of down the middle of the sights
+		local side = n:Cross(Vector3.yAxis) * (root.CFrame.UpVector.Y < 0 and -1 or 1)
+		local at = Vector3.new(root.Position.X, beam.Position.Y, root.Position.Z)
+		at += n * ((a.wallD or at:Dot(n)) - at:Dot(n) - 0.35) + side * math.clamp((beam.Position.Y - root.Position.Y) * 0.7, 1.5, 7)
+		beam.CFrame = CFrame.lookAt(at, at + n)
+		local b = beam:FindFirstChildOfClass("Beam"); b.Width0 = 0.045; b.Width1 = 0.045
+	end
+	waist.WorldPosition = RopeKit.Place(a.gear, a.o.joints.pelvis, a.o.legsOnly and root.Position + Vector3.new(0, 20, 0) or hook)
+end
+
+-- the attackers' defuser, in a pack on the back of whoever carries it
+local PACK = CFrame.new(0, 0.56, 0.36) * CFrame.Angles(0, math.pi, 0)
+local function pack(a, char)
+	local p = Players:GetPlayerFromCharacter(char)
+	if not (p or char):GetAttribute("HasDefuser") or not (a.o and a.o.joints) then
+		if a.pack then DefuserKit.Remove(a.pack); a.pack = nil end
+		return
+	end
+	a.pack = a.pack or DefuserKit.New("Pack", folder)
+	if a.pack then DefuserKit.Place(a.pack, a.o.joints.chest * PACK) end
+end
+
 local mine -- your own body after you die: {o, t, look}
 local function step(a, dt, eye)
 	local char = a.char
@@ -158,6 +203,8 @@ local function step(a, dt, eye)
 			for _, d in ipairs(char:GetDescendants()) do clearOut(d) end
 			table.insert(a.conns, char.DescendantAdded:Connect(clearOut))
 		end
+		if a.o and a.o.legsOnly then Operator.Remove(a.o); a.o = nil end
+		if a.gear then RopeKit.Remove(a.gear); a.gear = nil end
 		if not a.o then
 			if a.shown == nil and not me then return end -- never drawn: too far away
 			a.o = Operator.New(lookOf(char), folder, gunOf(char) or me and a.gun, kitOf(char))
@@ -166,28 +213,30 @@ local function step(a, dt, eye)
 			Operator.Pose(a.o, a.ground or root.CFrame * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight, 0), {move = Vector3.zero, phase = a.phase, crouch = a.crouch or 0, prone = a.prone or 0, lean = 0})
 		end
 		a.dead = os.clock()
+		if a.pack then DefuserKit.Remove(a.pack); a.pack = nil end -- it's dropped: MatchServer puts it on the floor
 		local push, head, blown = pushFrom(char, hum, root)
 		Operator.Fall(a.o, a.vel or Vector3.zero, push, head, blown)
 		table.insert(bodies, {o = a.o, gone = a.dead + LIE, at = root.Position})
 		if me then mine = {o = a.o, t = a.dead, look = workspace.CurrentCamera.CFrame.LookVector, char = char} end
 		return
 	end
-	a.vel = root.AssemblyLinearVelocity
 	if me then a.gun = gunOf(char) or a.gun end
-	-- how far into a crouch or prone, and the lean: paced like the view of whoever is doing it (FPControls)
-	local stance = char:GetAttribute("Stance")
-	local function go(v, to, time) return v + math.clamp(to - v, -dt / time, dt / time) end
-	a.crouch = go(a.crouch or 0, stance == "Crouch" and 1 or 0, 0.3)
-	a.prone = go(a.prone or 0, stance == "Prone" and 1 or 0, 0.65)
-	-- the floor under the feet; HipHeight is lower when crouched
-	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or 0 -- an old six-part body (the targets) stands on its legs, not on HipHeight
-	a.hip = (a.hip or hum.HipHeight) + (hum.HipHeight - (a.hip or hum.HipHeight)) * (1 - math.exp(-14 * dt)) -- (the body takes a moment to follow it)
-	local ground = root.CFrame * CFrame.new(0, -root.Size.Y / 2 - a.hip - legs, 0)
-	a.ground = ground
-	if me and not _G.CamsOpen then -- you, from your own eyes: nothing to draw
-		if a.o then Operator.Remove(a.o); a.o = nil end
+	a.follow = not me
+	Operator.Advance(a, char, root, hum, dt)
+	if me and not _G.CamsOpen then -- you, from your own eyes: nothing to draw, but on a rope your hips and legs, with the rope on your belt
+		if a.o and not (a.o.legsOnly and _G.Rappelling) then Operator.Remove(a.o); a.o = nil end
+		if _G.Rappelling then
+			if not a.o then
+				a.o = Operator.New(lookOf(char), folder)
+				if not a.o then return end
+				a.o.legsOnly = true
+			end
+			Operator.Stand(a.o, a, char)
+		end
+		rope(a, root)
 		return
 	end
+	if a.o and a.o.legsOnly then Operator.Remove(a.o); a.o = nil end
 	if (root.Position - eye).Magnitude > FAR then return end
 	local who = lookOf(char)
 	if a.o and a.o.who ~= who then Operator.Remove(a.o); a.o = nil end
@@ -204,20 +253,11 @@ local function step(a, dt, eye)
 	end
 	if me then hide(a, true) end -- the camera scripts keep turning your own body back on
 	Operator.SetGun(a.o, gunOf(char), kitOf(char))
-	local move = root.CFrame:VectorToObjectSpace(Vector3.new(a.vel.X, 0, a.vel.Z))
-	local k = 1 - math.exp(-12 * dt)
-	a.move = (a.move or Vector3.zero):Lerp(move, k)
-	a.phase += dt * math.min(a.move.Magnitude, 20) * Operator.Pace(a.crouch, a.prone)
-	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
-	local w = 21
-	local d = lean.x - (char:GetAttribute("Lean") or 0)
-	local t, e = (lean.v + w * d) * dt, math.exp(-w * dt)
-	lean.v = (lean.v - w * t) * e; lean.x += (d + t) * e - d
-	local at, low = ground, a.crouch
-	local VaultMotion, MeleeBody = motion("VaultMotion"), motion("MeleeBody")
-	if VaultMotion then at, low = VaultMotion.Body(char, ground, a.crouch) end
-	Operator.Pose(a.o, at, {move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = lean.x, held = _G.HeldItems and _G.HeldItems[char]})
+	local at = Operator.Stand(a.o, a, char, _G.DefuserHands and _G.DefuserHands[char] or _G.HeldItems and _G.HeldItems[char])
+	pack(a, char)
+	local MeleeBody = motion("MeleeBody")
 	if MeleeBody then MeleeBody.Pose(a.o, char, at) end
+	rope(a, root)
 end
 -- after you die: a step back from your own body, until you watch a teammate or come back
 local function deathView(dt)
@@ -257,3 +297,18 @@ _G.OperatorMuzzle = function(char)
 	local a = actors[char]
 	return a and a.o and not a.dead and Operator.Muzzle(a.o) or nil
 end
+
+-- the first body along a line, standing or fallen, as drawn: distance, or nil (blood, GunClient)
+_G.OperatorHit = function(origin, dir, max, skip)
+	local best
+	local function try(o, at)
+		if o and o.joints and Hitbox.Near(at, origin, dir) then best = Hitbox.Cast(o.joints, origin, dir, best or max) or best end
+	end
+	for char, a in pairs(actors) do
+		local root = not a.dead and char ~= skip and char:FindFirstChild("HumanoidRootPart")
+		if root then try(a.o, root.Position) end
+	end
+	for _, b in ipairs(bodies) do if b.o.fall then try(b.o, b.o.fall.p.hip1) end end
+	return best
+end
+_G.OperatorChars = function() local l = {folder}; for char in pairs(actors) do table.insert(l, char) end return l end

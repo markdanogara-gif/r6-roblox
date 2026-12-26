@@ -132,14 +132,14 @@ function B:Walk(stance, speed, dt, aim, amount)
 	if amount < 1e-4 or low + flat < 1e-4 then g.cam, g.roll, g.gun = Vector3.zero, 0, CFrame.identity; return g end
 	local p = self.phase
 	local c, f = low * amount * (1 - 0.7 * aim), flat * amount * (1 - 0.7 * aim)
-	-- crouched: over onto each foot in turn, down as it lands
+	-- crouched: the view glides, like slow walking upright (Mark). Only a hint of each foot landing is left
 	local side, down = math.sin(p + 0.35), drop(2 * p)
 	-- crawling: up and over the elbow that's planted, then the pull: slow back, quicker forward
 	local pull, over = drop(2 * p + 0.6), math.sin(p + 0.2)
-	g.cam = Vector3.new(0.06 * side * c + 0.075 * over * f, -0.045 * down * c + 0.04 * drop(2 * p + 2.2) * f - 0.02 * f, 0.075 * (1 + pull) * f)
-	g.roll = -math.rad(0.55) * side * c - math.rad(1.5) * over * f
+	g.cam = Vector3.new(0.012 * side * c + 0.075 * over * f, -0.01 * down * c + 0.04 * drop(2 * p + 2.2) * f - 0.02 * f, 0.075 * (1 + pull) * f)
+	g.roll = -math.rad(0.08) * side * c - math.rad(1.5) * over * f
 	-- the gun is carried by all that, a moment later and a bit further
-	c, f = low * amount * (1 - 0.65 * aim), flat * amount * (1 - 0.65 * aim)
+	c, f = 0.25 * low * amount * (1 - 0.65 * aim), flat * amount * (1 - 0.65 * aim)
 	local late, sink = math.sin(p - 0.45), drop(2 * p - 0.9)
 	local lateF, pullF = math.sin(p - 0.5), drop(2 * p - 0.5)
 	g.gun = CFrame.new(-0.035 * late * c - 0.05 * lateF * f, -0.026 * sink * c - 0.05 * f - 0.03 * pullF * f, 0.015 * down * c + 0.06 * pullF * f)

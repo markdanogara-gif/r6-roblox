@@ -191,6 +191,15 @@ M.Specs = {
 	},
 }
 
+-- Where things bolt on, measured off the meshes: Rail = {height of the top of its teeth, back end, front end} of the top rail,
+-- Thread = the barrel's own end under the muzzle device (nil: none is fitted). tools/models keeps these when a gun is remodelled.
+for id, at in pairs({
+	Ridgeback = {Rail = {.512, .22, -2.0}, Thread = V(0,.285,-2.40)}, Hornet = {Rail = {.465, .20, -.62}, Thread = V(0,.30,-1.13)},
+	M4 = {Rail = {.489, .144, -1.71}, Thread = V(0,.322,-2.07)}, R4C = {Rail = {.489, .144, -1.42}, Thread = V(0,.322,-1.535)},
+	AK12 = {Rail = {.502, .188, -1.66}, Thread = V(0,.224,-2.636)}, F2 = {Rail = {.73, -.233, -.795}, Thread = V(0,.287,-1.566)},
+	M590A1 = {Rail = {.393, -.28, -.85}}, TCSG12 = {Rail = {.553, -.81, -1.62}}, Warden = {},
+}) do M.Specs[id].Mounts = at end
+
 for _, spec in pairs(M.Specs) do -- the firing hand goes round the Grip part
 	for _, d in ipairs(spec.parts) do
 		if d[1] == "Grip" then spec.RightHand = CFrame.new(d[3]) * CFrame.Angles(math.rad(d[4]), 0, 0) * CFrame.new(0, .1, -.08) end

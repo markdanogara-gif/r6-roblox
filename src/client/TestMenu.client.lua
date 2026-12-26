@@ -135,7 +135,8 @@ function picture(parent, x, y, w, h, what, kit, look) -- kit = a gun's attachmen
 	local wide = gun and size.Z or math.max(size.X, size.Z) * 1.1
 	if look then dir = look.Unit; wide = size.Z * math.sqrt(1 - dir.Z * dir.Z) + size.X * math.abs(dir.Z) end
 	local need = math.max(size.Y, wide * h / w) * 1.12
-	c.CFrame = CFrame.lookAt(cf.Position + dir * (need / 2 / math.tan(math.rad(10)) + size.Magnitude / 2), cf.Position)
+	local deep = gun and math.abs(dir.X) * size.X + math.abs(dir.Y) * size.Y + math.abs(dir.Z) * size.Z or size.Magnitude
+	c.CFrame = CFrame.lookAt(cf.Position + dir * (need / 2 / math.tan(math.rad(10)) + deep / 2), cf.Position)
 	return v
 end
 

@@ -25,11 +25,7 @@
       "MatchServer": { "$path": "src/server/MatchServer.server.lua" }
     },
     "ServerStorage": {
-      "$ignoreUnknownInstances": true,
-      "Maps": {
-        "$className": "Folder",
-        "Umbra": { "$path": "maps/Umbra.rbxm" }
-      }
+      "$ignoreUnknownInstances": true
     },
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,

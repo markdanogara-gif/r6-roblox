@@ -36,13 +36,12 @@ function M.New(ui, parent)
 		local host = state:GetAttribute("Host") == plr.UserId
 		local phase = state:GetAttribute("Phase")
 		local rest = phase == "Lobby"
-		local wide = parent.AbsoluteSize.X / math.max(ui.scale.Scale, 0.01)
+		local wide = workspace.CurrentCamera.ViewportSize.X / math.max(ui.scale.Scale, 0.01)
 		local left = ui.SIDE
 
 		text(body, "Custom Game", 54, ui.FB, ui.WHITE, UDim2.fromOffset(left, TOP))
 		local code = state:GetAttribute("Code") or ""
 		text(body, "Lobby code", 21, ui.FR, ui.SOFT, UDim2.fromOffset(left + 390, TOP + 6)); text(body, code, 38, ui.FB, ui.LAMP, UDim2.fromOffset(left + 390, TOP + 28))
-		button(left + 600, TOP + 12, 260, 52, "Invite friends", 25, false, function() ui.invite("lobby:" .. code) end)
 		local n = #Players:GetPlayers()
 		text(body, n .. " of " .. Modes.LOBBY_SIZE .. " players" .. (state:GetAttribute("Last") and "   \u{00B7}   Last match: " .. state:GetAttribute("Last") or ""), 23, ui.FR, ui.SOFT, UDim2.fromOffset(left, TOP + 66))
 
@@ -118,6 +117,7 @@ function M.New(ui, parent)
 			local f = box(body, "Frame", UDim2.fromOffset(sx, yb), UDim2.fromOffset(sw, 66), ui.NIGHT, 0.2); outline(f, ui.EDGE, 2)
 			local t = text(f, str, 28, ui.FS, ui.WHITE, UDim2.new(0.5, 0, 0, 16)); t.AnchorPoint = Vector2.new(0.5, 0)
 		end
+		button(left + 480, yb, 220, 66, "Invite friends", 25, false, function() ui.invite("lobby:" .. code) end)
 		button(left + 240, yb, 220, 66, "Leave lobby", 25, false, function() remote:FireServer("Leave") end)
 
 		-- what a host can do with somebody

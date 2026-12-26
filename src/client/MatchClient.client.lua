@@ -198,7 +198,7 @@ end
 
 -- ===== the scoreboard: hold Tab =====
 do
-	local board = frame(root, UDim2.new(0.5, 0, 0, 200), UDim2.fromOffset(900, 0), DARK, 0.12); board.Visible = false
+	local board = frame(root, UDim2.new(0.5, 0, 0, 236), UDim2.fromOffset(900, 0), DARK, 0.12); board.Visible = false
 	local function cell(str, x, y, w, size, color, align)
 		local t = label(board, y, 34, size, FB); t.Position = UDim2.fromOffset(x, y); t.Size = UDim2.fromOffset(w, 34)
 		t.Text = str; t.TextColor3 = color or WHITE; t.TextXAlignment = align or Enum.TextXAlignment.Left; t.TextTruncate = Enum.TextTruncate.AtEnd

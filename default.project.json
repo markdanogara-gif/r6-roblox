@@ -31,10 +31,6 @@
         "Umbra": { "$path": "maps/Umbra.rbxm" }
       }
     },
-    "Lighting": {
-      "$ignoreUnknownInstances": true,
-      "$properties": { "LightingStyle": "Realistic" }
-    },
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
       "Modes": { "$path": "src/shared/Modes.lua" },

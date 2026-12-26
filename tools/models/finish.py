@@ -74,7 +74,7 @@ ART = Art()
 # ===== materials =====
 # rough / metal; wear = how much bare edge shows; edge = what is under the finish; grain = colour speckle; bump = depth of the
 # surface's own texture (cast, moulded or blasted) at bscale; scratch, dust, smudge = how much of each; brush = lines from machining along the gun
-def mat(name, color, rough=.5, metal=0, wear=.5, edge=None, camo=None, cscale=2.2, grain=.06, gscale=60, bump=.15, bscale=90, scratch=.4, dust=.25, smudge=.16, brush=0, dirt=.6, glow=0, radius=.011, weave=0):
+def mat(name, color, rough=.5, metal=0, wear=.5, edge=None, camo=None, cscale=2.2, grain=.06, gscale=60, bump=.15, bscale=90, scratch=.4, dust=.18, smudge=.16, brush=0, dirt=.6, glow=0, radius=.011, weave=0):
     if name in MATS: return MATS[name]
     m = bpy.data.materials.new(name); m.use_nodes = True
     nt = m.node_tree; N, L = nt.nodes, nt.links; N.clear()
@@ -135,10 +135,10 @@ def mat(name, color, rough=.5, metal=0, wear=.5, edge=None, camo=None, cscale=2.
     def ao(d, inside=False):
         a = node('ShaderNodeAmbientOcclusion', samples=6, inside=inside); a.inputs['Distance'].default_value = d; return a.outputs['AO']
     wide, near = ao(.30), ao(.045)
-    ridge = ramp(op('SUBTRACT', 1, ao(.026, True)), .10, .62) # 1 along sharp outside edges
+    ridge = ramp(op('SUBTRACT', 1, ao(.011, True)), .16, .6) # 1 along sharp outside edges
     ridge = op('MULTIPLY', ridge, ramp(near, .45, .85)) # and never where two parts meet
     blot = noise(17, 5, .72, 3.1)
-    bare = op('MULTIPLY', op('MULTIPLY', ridge, ramp(blot, .5 - .16 * wear, .62 - .1 * wear)), min(1, wear * 1.35))
+    bare = op('MULTIPLY', op('MULTIPLY', ridge, ramp(blot, .56 - .14 * wear, .66 - .1 * wear)), min(1, wear * 1.35))
     # scratches: long thin streaks in three directions, only in patches
     sc = raw = None
     if scratch:
@@ -148,11 +148,11 @@ def mat(name, color, rough=.5, metal=0, wear=.5, edge=None, camo=None, cscale=2.
         raw = op('MULTIPLY', op('MULTIPLY', sc, patch), scratch); sc = op('MULTIPLY', raw, ramp(near, .6, .95))
         bare = op('MAXIMUM', bare, op('MULTIPLY', sc, .75))
     ec = hexrgb(edge) if edge else [min(1, q * 2.4 + .04) for q in base]
-    c = mix(op('MULTIPLY', ridge, .22 if not glow else 0), c, ec) # the finish is thin on every edge
+    c = mix(op('MULTIPLY', ridge, .13 if not glow else 0), c, ec) # the finish is thin on every edge
     c = mix(bare, c, ec)
     c = mix(op('MULTIPLY', op('MAXIMUM', op('MULTIPLY', cutin, -1), 0, True), .55), c, (.004, .004, .004)) # dirt sits in what's cut in
     c = mix(op('MULTIPLY', op('MULTIPLY', painted, ramp(noise(45, 3, .7, 5.5), .28, .4)), .92), c, ink)
-    c = mix(op('MULTIPLY', op('MULTIPLY', op('SUBTRACT', 1, wide), ramp(noise(9, 4, .7, 6.2), .35, .7)), dust), c, hexrgb('8a8070')) # dust in the sheltered corners
+    c = mix(op('MULTIPLY', op('MULTIPLY', op('SUBTRACT', 1, wide), ramp(noise(9, 4, .7, 6.2), .35, .7)), dust), c, hexrgb('6f6d69')) # dust in the sheltered corners
     shade = op('MULTIPLY', op('ADD', 1 - dirt, op('MULTIPLY', op('POWER', near, 1.2), dirt)), op('ADD', 1 - dirt * .75, op('MULTIPLY', wide, dirt * .75)))
     c = mix(1.0, c, grey(shade), 'MULTIPLY')
     if glow: c = mix(1.0, base, base)
@@ -164,10 +164,10 @@ def mat(name, color, rough=.5, metal=0, wear=.5, edge=None, camo=None, cscale=2.
     e2 = node('ShaderNodeEmission', name='SURFACE'); L.new(cc.outputs[0], e2.inputs[0])
     # --- relief
     bev = node('ShaderNodeBevel', samples=8); bev.inputs['Radius'].default_value = radius
-    h = op('MULTIPLY', op('SUBTRACT', noise(bscale, 2, .5, 2.2), .5), bump * .006)
+    h = op('MULTIPLY', op('SUBTRACT', noise(bscale, 2, .5, 2.2), .5), bump * .0028)
     if brush: h = op('ADD', h, op('MULTIPLY', op('SUBTRACT', noise(1, 2, .5, 0, vec((190, 190, 5))), .5), brush * .004))
     if weave: h = op('ADD', h, op('MULTIPLY', weft, .002))
-    h = op('ADD', h, op('MULTIPLY', cutin, .012))
+    h = op('ADD', h, op('MULTIPLY', cutin, .0065))
     if raw is not None: h = op('SUBTRACT', h, op('MULTIPLY', raw, .0012)) # (no occlusion in here: relief is worked out three times a sample)
     b = node('ShaderNodeBump'); b.inputs['Strength'].default_value = 1; b.inputs['Distance'].default_value = 1; L.new(h, b.inputs['Height']); L.new(bev.outputs[0], b.inputs['Normal'])
     df = node('ShaderNodeBsdfDiffuse', name='NORMAL'); L.new(b.outputs[0], df.inputs['Normal'])
@@ -177,15 +177,40 @@ def mat(name, color, rough=.5, metal=0, wear=.5, edge=None, camo=None, cscale=2.
     return m
 
 # ===== throw away what can never be seen, and give the rest its share of the picture =====
-STATIC = {'Body', 'Optic', 'Foregrip', 'Brake', 'Laser'} # parts that hide each other only within themselves: any of them may be taken off
+# Sights, muzzle devices and foregrips come off in the game (Guns/AttachCuts sorts out the closed shapes that lie wholly inside these
+# boxes), so what they cover has to stay. Keep this the same as the list there.
+CUTS = {
+    'Ridgeback': {'Optic': [((-0.3, 0.495, -0.6), (0.3, 0.9, 0.0))], 'Irons': [((-0.3, 0.49, -1.96), (0.3, 0.6, -1.78))], 'Barrel': [((-0.3, 0.1, -3.0), (0.3, 0.5, -2.38))], 'Grip': [((-0.3, 0.05, -1.95), (0.3, 0.18, -1.73))]},
+    'Hornet': {'Optic': [((-0.3, 0.455, -0.46), (0.3, 0.9, 0.0))], 'Grip': [((-0.3, -0.4, -0.9), (0.3, 0.06, -0.76))]},
+    'M4': {'Optic': [((-0.3, 0.485, -0.7), (0.3, 0.9, -0.05))], 'Barrel': [((-0.3, 0.2, -2.4), (0.3, 0.5, -2.06))], 'Under': [((-0.3, 0.43, -1.75), (0.3, 0.7, -1.4))], 'Grip': [((-0.12, -0.5, -1.2), (0.12, 0.2, -0.85))]},
+    'R4C': {'Optic': [((-0.3, 0.485, -0.7), (0.3, 0.9, -0.05))], 'Barrel': [((-0.3, 0.2, -2.4), (0.3, 0.5, -1.53))], 'Irons': [((-0.3, 0.485, -1.5), (0.3, 0.6, -1.2)), ((-0.3, 0.485, -0.03), (0.3, 0.6, 0.2))]},
+    'AK12': {'Optic': [((-0.3, 0.485, -0.8), (0.3, 0.95, -0.2))], 'Irons': [((-0.3, 0.49, -0.1), (0.3, 0.6, 0.25))], 'Barrel': [((-0.3, 0.1, -3.0), (0.3, 0.4, -2.62))]},
+    'F2': {'Optic': [((-0.3, 0.72, -0.8), (0.3, 1.2, -0.3))], 'Barrel': [((-0.3, 0.1, -3.0), (0.3, 0.4, -1.56))]},
+    'M590A1': {'Irons': [((-0.3, 0.375, -0.45), (0.3, 0.6, -0.2))]},
+    'TCSG12': {'Irons': [((-0.3, 0.53, -1.0), (0.3, 0.95, 0.2)), ((-0.3, 0.445, -1.86), (0.3, 0.95, -1.6))]},
+}
 def _dirs(n=72):
     k = np.arange(n) + .5; a = np.pi * (1 + 5 ** .5) * k; t = np.arccos(1 - 2 * k / n)
     return [Vector((float(np.cos(q) * np.sin(p)), float(np.sin(q) * np.sin(p)), float(np.cos(p)))) for q, p in zip(a, t)]
-def cull(o, groups):
+def cull(o, groups, name=None):
     me = o.data; V = [v.co.copy() for v in me.vertices]; F = [tuple(p.vertices) for p in me.polygons]
     g = np.empty(len(F), np.int32); me.attributes['grp'].data.foreach_get('value', g); D = _dirs(); dead = []; rng = np.random.default_rng(1)
-    for i, name in enumerate(groups):
-        idx = np.flatnonzero(g == i); tree = BVHTree.FromPolygons(V, [F[j] for j in idx])
+    slot = np.zeros(len(F), int); up = list(range(len(V)))
+    def top(a):
+        while up[a] != a: up[a] = up[up[a]]; a = up[a]
+        return a
+    for f in F:
+        for q in f[1:]: up[top(q)] = top(f[0])
+    P = np.array(V); sh = np.array([top(q) for q in range(len(V))]); first = np.array([sh[f[0]] for f in F]); k = 0
+    for part, boxes in CUTS.get(name, {}).items():
+        k += 1
+        for s in np.unique(sh):
+            q = P[sh == s]
+            if any((q.min(0) >= lo).all() and (q.max(0) <= hi).all() for lo, hi in boxes): slot[first == s] = k
+    for i, k in [(i, k) for i in range(len(groups)) for k in range(slot.max() + 1)]:
+        idx = np.flatnonzero((g == i) & (slot == k))
+        if not len(idx): continue
+        tree = BVHTree.FromPolygons(V, [F[j] for j in idx])
         for j in idx:
             p = me.polygons[j]; n = p.normal
             if p.area < 1e-9: dead.append(int(j)); continue
@@ -260,7 +285,7 @@ def finish(name, build, eyes, draft=False):
     build(); ART.save()
     for f in ('art-m.png', 'art-p.png'):
         if f in bpy.data.images: bpy.data.images[f].reload()
-    o, groups = kit.join(); cull(o, groups); kit.smooth(o); unwrap(o, eyes); t1 = time.time()
+    o, groups = kit.join(); cull(o, groups, name); kit.smooth(o); unwrap(o, eyes); t1 = time.time()
     im = bake(o, name, 512 if draft else 1024, 4 if draft else 12); parts = kit.corners(o, groups); kit.module(name, parts)
     kit.picture(name + '_Colour', im['COLOUR'], 86); kit.picture(name + '_Surface', im['SURFACE'], 78); kit.picture(name + '_Normal', im['NORMAL'], 84)
     print(f'{name}: shapes {t1 - t:.0f} s, bake {time.time() - t1:.0f} s'); return o

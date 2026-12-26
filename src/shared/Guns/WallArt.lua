@@ -11,7 +11,7 @@ W.INFO = { -- width, height in pixels, versions
 	Splinter = {128, 256, 8}, -- the broken end of a board: fibres of different lengths. Even rows point right, odd rows left
 	Lip = {128, 256, 8},      -- along a hole: crumbs hanging into it (bottom), raw plaster, torn paper, then nothing (top)
 	Gypsum = {128, 32, 1},    -- the cut thickness of a plaster sheet, paper on both sides
-	Chunk = {64, 256, 4},     -- a broken-off slab of plaster, some paint still on it
+	Chunk = {64, 512, 8},     -- a broken-off slab of plaster, some paint still on it. Odd rows: the one before, seen from behind
 }
 
 local floor, abs, sin, sqrt, min, max = math.floor, math.abs, math.sin, math.sqrt, math.min, math.max
@@ -238,8 +238,12 @@ function paint.Gypsum(w, h, rest)
 end
 
 function paint.Chunk(w, h, rest)
-	local buf, put = canvas(w, h)
-	local rh = h / 4
+	local buf, set = canvas(w, h)
+	local function put(x, y, r, g, b)
+		set(x, y, r, g, b)
+		set(w - 1 - x, y + h / 8, r, g, b)
+	end
+	local rh = h / 8
 	for row = 0, 3 do
 		local rng = Random.new(900 + row * 5)
 		-- corners at random distances, straight breaks between them
@@ -263,9 +267,9 @@ function paint.Chunk(w, h, rest)
 					local k = 0.72 + 0.2 * c + 0.2 * (g - 0.5)
 					if edge - d < 0.07 then k *= 0.75 end
 					local onPaint = sqrt((px - cx) ^ 2 + (py - cy) ^ 2) + (c - 0.5) * 0.5
-					if onPaint < pr then put(x, row * rh + y, 192 * (0.9 + 0.1 * g), 183 * (0.9 + 0.1 * g), 160 * (0.9 + 0.1 * g))
-					elseif onPaint < pr + 0.1 then put(x, row * rh + y, 142 * k, 110 * k, 80 * k)
-					else put(x, row * rh + y, 208 * k, 199 * k, 182 * k) end
+					if onPaint < pr then put(x, row * 2 * rh + y, 192 * (0.9 + 0.1 * g), 183 * (0.9 + 0.1 * g), 160 * (0.9 + 0.1 * g))
+					elseif onPaint < pr + 0.1 then put(x, row * 2 * rh + y, 142 * k, 110 * k, 80 * k)
+					else put(x, row * 2 * rh + y, 208 * k, 199 * k, 182 * k) end
 				end
 			end
 			rest()

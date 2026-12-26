@@ -1050,7 +1050,7 @@ local function sootSheet(cf, flip, W, H, x, y, reach, strength, edge, holes, par
 		local w = step * r
 		local L = lobe(ang, 0)
 		streak(ang, r + (reach - r) * (0.24 + L * 0.2) * up, w * 3 + 0.05, strength * (0.4 + L * 0.2))
-		if i % 2 == 0 then streak(ang, r + (reach - r) * (0.4 + lobe(ang, 0.37) * 0.45) * up, w * 7 + 0.15, strength * (0.16 + L * 0.12)) end
+		if i % 2 == 0 then streak(ang, r + (reach - r) * (0.4 + lobe(ang, 0.37) * 0.45) * up, w * 4.5 + 0.1, strength * (0.15 + L * 0.13)) end
 		if math.random() < 0.6 then
 			streak(ang, r + (reach - r) * (0.2 + L * 0.25 + math.random() ^ 2 * 0.2) * up, 0.03 + math.random() * 0.06, strength * (0.15 + math.random() * 0.3))
 		end

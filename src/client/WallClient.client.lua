@@ -30,6 +30,8 @@ local pics = {} -- name -> Content
 local images = {} -- the pictures behind them, kept alive
 local ready, broken = false, false
 
+-- the same spot always picks the same number, 0 to n - 1
+local function pick(p, n) return math.floor(math.abs(p.X * 71.3 + p.Y * 113.7 + p.Z * 37.9) * 7) % n end
 -- n: the face, tu / tv: studs per tile, row: which version of a picture with several
 local function wear(part, n, name, color, tu, tv, row)
 	local t = Instance.new("Texture")
@@ -37,12 +39,11 @@ local function wear(part, n, name, color, tu, tv, row)
 	if color then t.Color3 = color end
 	t.StudsPerTileU = tu; t.StudsPerTileV = tv
 	if row then t.OffsetStudsV = row * tv / Art.INFO[name][3] end
+	if row and name == "Wood" then t.OffsetStudsU = pick(part.Position, 41) / 41 * tu end -- no two boards with their knots in line
 	t.Parent = part
 	return t
 end
 local function lighter(c, k) return Color3.new(math.min(1, c.R * k), math.min(1, c.G * k), math.min(1, c.B * k)) end
--- the same spot always picks the same number, 0 to n - 1
-local function pick(p, n) return math.floor(math.abs(p.X * 71.3 + p.Y * 113.7 + p.Z * 37.9) * 7) % n end
 
 local F = Enum.NormalId
 
@@ -144,8 +145,8 @@ function dress.BulletMark(p, wall)
 	local pic = _G.HolePicture and _G.HolePicture(Holes.LOOKS.wood[1] + pick(p.Position, Holes.LOOKS.wood[2])) -- HoleClient's
 	if not pic then return end
 	local c = ghost(); c.Name = "SplitHole"; c.Transparency = 1; c.Size = Vector3.new(0.2, 0.2, 0.02)
-	local z = p.CFrame.ZVector
-	c.CFrame = wall and wall.run and CFrame.fromMatrix(p.Position, wall.run, z:Cross(wall.run), z) or p.CFrame
+	local z = wall and ((p.Position - wall.at.Position):Dot(wall.out) > 0 and -wall.out or wall.out) -- into the floor
+	c.CFrame = z and wall.run and CFrame.fromMatrix(p.Position, wall.run, z:Cross(wall.run), z) or p.CFrame
 	local d = Instance.new("Decal"); d.Face = F.Front; d.ColorMapContent = pic; d.Parent = c
 	c.Parent = p
 	p.Transparency = 1
@@ -206,12 +207,15 @@ local function between(a, b) return rand:NextNumber(a, b) end
 local make = {} -- kind -> function(): the parts of a new piece
 function make.crumb() local p = ghost("WedgePart"); p.Material = Enum.Material.SmoothPlastic; return {p} end
 function make.splinter() local p = ghost("WedgePart"); p.Material = Enum.Material.Wood; return {p} end
-function make.slab()
-	local core = ghost(); core.Material = Enum.Material.SmoothPlastic
-	if not ready then return {core} end
-	local card = ghost(); card.Transparency = 1
-	local row = rand:NextInteger(0, 3)
-	return {core, card, wear(card, F.Front, "Chunk", nil, 1, 4, row), wear(card, F.Back, "Chunk", nil, 1, 4, row)}
+function make.slab() -- six sheets of the same broken shape close together: solid from any side, ragged all round
+	if not ready then local core = ghost(); core.Material = Enum.Material.SmoothPlastic; return {core} end
+	local list, row = {sheets = {}}, rand:NextInteger(0, 3)
+	for i = 1, 3 do
+		local c = ghost(); c.Transparency = 1; list[i] = c
+		list.sheets[i] = {wear(c, F.Back, "Chunk", nil, 1, 8, row * 2), wear(c, F.Front, "Chunk", nil, 1, 8, row * 2 + 1)}
+	end
+	list.row = row
+	return list
 end
 function make.board()
 	local p = ghost(); p.Material = Enum.Material.Wood
@@ -235,11 +239,14 @@ local shape = {}
 local function plain(b, size, color) b[1].Size = size; b[1].Color = color end
 shape.crumb, shape.splinter = plain, plain
 function shape.slab(b, size, color)
-	b[1].Size = b[2] and Vector3.new(size.X * 0.42, size.Y * 0.42, size.Z * 0.9) or size
-	b[1].Color = color
-	if b[2] then
-		b[2].Size = Vector3.new(size.X, size.Y, size.Z + 0.006)
-		for i = 3, 4 do local t = b[i]; t.StudsPerTileU = size.X; t.StudsPerTileV = size.Y * 4; t.OffsetStudsV = b.row and b.row * size.Y or 0; t.Color3 = color:Lerp(Color3.new(1, 1, 1), 0.6) end
+	if not b.sheets then b[1].Size = size; b[1].Color = color; return end
+	local c = color:Lerp(Color3.new(1, 1, 1), 0.6)
+	for i, pair in ipairs(b.sheets) do
+		b[i].Size = Vector3.new(size.X, size.Y, size.Z * (1.4 - i * 0.4))
+		for k, t in ipairs(pair) do
+			t.StudsPerTileU = size.X; t.StudsPerTileV = size.Y * 8; t.OffsetStudsV = (b.row * 2 + k - 1) * size.Y
+			t.Color3 = i == 1 and c or lighter(c, 0.72)
+		end
 	end
 end
 function shape.board(b, size, color)
@@ -280,7 +287,7 @@ local function spawnPiece(kind, size, cf, color, v, spin, stay)
 	end
 	local spare = pool[kind]
 	local b = spare and table.remove(spare)
-	if not b then b = make[kind](); b.kind = kind; b.row = rand:NextInteger(0, 3) end
+	if not b then b = make[kind](); b.kind = kind end
 	b.gone = nil
 	shape[kind](b, size, color)
 	alive += 1
@@ -398,7 +405,7 @@ end
 local function crumb(at, color, v, big, stay)
 	local d = 0.03 + (big or 0.1) * rand:NextNumber() ^ 2
 	color = (rand:NextNumber() < 0.7 and CRUMB or color):Lerp(Color3.fromRGB(150, 140, 122), between(0, 0.5))
-	if d > 0.1 then spawnPiece("slab", Vector3.new(d * between(1, 1.6), d, between(0.03, 0.05)), at, color, v, between(4, 14), stay)
+	if d > 0.1 then spawnPiece("slab", Vector3.new(d * between(1, 1.6), d, between(0.025, 0.04)), at, color, v, between(4, 14), stay)
 	else spawnPiece("crumb", Vector3.new(d * between(0.3, 0.6), d * between(0.6, 1.1), d * between(0.9, 1.9)), at, color, v, between(4, 16), stay) end
 end
 
@@ -456,7 +463,7 @@ end
 function show.slabs(list, color, push)
 	for _, s in ipairs(list) do
 		local w, h = math.clamp(s[2], 0.12, 1.3), math.clamp(s[3], 0.12, 1.3)
-		spawnPiece("slab", Vector3.new(w, h, 0.09), s[1], color:Lerp(CRUMB, 0.3), push * between(0.5, 2) + spread(0.4), between(0.5, 2.5), 14 + between(0, 4))
+		spawnPiece("slab", Vector3.new(w, h, 0.06), s[1], color:Lerp(CRUMB, 0.3), push * between(0.5, 2) + spread(0.4), between(0.5, 2.5), 14 + between(0, 4))
 	end
 end
 -- a blasted wall. cf: the middle of the hole (X along the wall, Y up); box: how far the wall goes from there
@@ -469,7 +476,7 @@ function show.rubble(cf, r, push, box, R, plaster, lath)
 	local function burnt(c) return c:Lerp(SOOT, rand:NextNumber() ^ 2 * 0.6) end
 	for _ = 1, R.Shards do
 		local w = 0.22 + 0.6 * rand:NextNumber() ^ 1.6
-		spawnPiece("slab", Vector3.new(w, w * between(0.6, 1.1), 0.09), spot() * anyTurn(), burnt(CRUMB), away(between(4, 10)), between(3, 11), R.Stay + between(0, 3))
+		spawnPiece("slab", Vector3.new(w, w * between(0.6, 1.1), 0.06), spot() * anyTurn(), burnt(CRUMB), away(between(4, 10)), between(3, 11), R.Stay + between(0, 3))
 	end
 	for _ = 1, R.Boards do
 		spawnPiece("board", Vector3.new(between(0.35, 1.5), between(0.13, 0.2), 0.06), spot() * CFrame.Angles(between(-0.4, 0.4), between(-0.6, 0.6), between(-0.6, 0.6)),

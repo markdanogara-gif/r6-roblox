@@ -126,7 +126,7 @@ end
 local function giveDefuser(who) -- a player, or a bot's model
 	clearDropped()
 	round.carrier = who
-	who:SetAttribute("HasDefuser", true) -- (everyone sees the pack on their back: OperatorClient)
+	who:SetAttribute("HasDefuser", true)
 	if who:IsA("Player") then
 		event:FireClient(who, "GotDefuser")
 	end

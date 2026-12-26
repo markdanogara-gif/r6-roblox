@@ -12,7 +12,6 @@ local Hitbox = require(Guns:WaitForChild("Hitbox"))
 local Skin = require(Guns:WaitForChild("Skin"))
 local GunCfg = require(Guns:WaitForChild("Config"))
 local RopeKit = require(Guns:WaitForChild("RopeKit"))
-local DefuserKit = require(Guns:WaitForChild("DefuserKit"))
 local extra = {} -- movements that live in modules of their own, picked up once they're there
 local function motion(name)
 	local m = not extra[name] and Guns:FindFirstChild(name)
@@ -74,7 +73,6 @@ local function drop(char)
 	for _, c in ipairs(a.conns) do c:Disconnect() end
 	if a.o and not a.dead then Operator.Remove(a.o) end -- (the fallen are in bodies)
 	if a.gear then RopeKit.Remove(a.gear); a.gear = nil end
-	if a.pack then DefuserKit.Remove(a.pack); a.pack = nil end
 end
 local function add(char)
 	if actors[char] or not char:IsA("Model") then return end
@@ -181,18 +179,6 @@ local function rope(a, root)
 	end
 end
 
--- the attackers' defuser, in a pack on the back of whoever carries it
-local PACK = CFrame.new(0, 0.62, 0.45) * CFrame.Angles(0, math.pi, 0)
-local function pack(a, char)
-	local p = Players:GetPlayerFromCharacter(char)
-	if not (p or char):GetAttribute("HasDefuser") or not (a.o and a.o.joints) then
-		if a.pack then DefuserKit.Remove(a.pack); a.pack = nil end
-		return
-	end
-	a.pack = a.pack or DefuserKit.New("Pack", folder)
-	if a.pack then DefuserKit.Place(a.pack, a.o.joints.chest * PACK) end
-end
-
 local mine -- your own body after you die: {o, t, look}
 local function step(a, dt, eye)
 	local char = a.char
@@ -221,7 +207,6 @@ local function step(a, dt, eye)
 			Operator.Pose(a.o, a.ground or root.CFrame * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight, 0), {move = Vector3.zero, phase = a.phase, crouch = a.crouch or 0, prone = a.prone or 0, lean = 0})
 		end
 		a.dead = os.clock()
-		if a.pack then DefuserKit.Remove(a.pack); a.pack = nil end -- it's dropped: MatchServer puts it on the floor
 		local push, head, blown = pushFrom(char, hum, root)
 		Operator.Fall(a.o, a.vel or Vector3.zero, push, head, blown)
 		table.insert(bodies, {o = a.o, gone = a.dead + LIE, at = root.Position})
@@ -262,7 +247,6 @@ local function step(a, dt, eye)
 	if me then hide(a, true) end -- the camera scripts keep turning your own body back on
 	Operator.SetGun(a.o, gunOf(char), kitOf(char))
 	local at = Operator.Stand(a.o, a, char, _G.DefuserHands and _G.DefuserHands[char] or _G.HeldItems and _G.HeldItems[char])
-	pack(a, char)
 	local MeleeBody = motion("MeleeBody")
 	if MeleeBody then MeleeBody.Pose(a.o, char, at) end
 	rope(a, root)

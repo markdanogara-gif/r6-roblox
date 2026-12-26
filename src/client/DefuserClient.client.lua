@@ -1,5 +1,5 @@
 -- The defuser on everyone's screen: planting and disabling it from your own eyes and on others, the armed one on the floor, and
--- the pack when it's dropped. (Who carries it wears the pack: OperatorClient.) MatchServer decides everything and says so with
+-- the pack when it's dropped. MatchServer decides everything and says so with
 -- attributes on the character: DefuserWork = "Plant" / "Disable", DefuserAt = the case's place, DefuserTime = how long it takes.
 -- Its models are tagged DefuserCase, with Base (their place) and State ("Dropped", "Armed", "Dead").
 -- _G.DefuserHands[character] = {[-1], [1]} (CFrames), for whoever draws his arms.

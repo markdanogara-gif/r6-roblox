@@ -615,7 +615,7 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	-- hide the third-person gun in first person
 	for _, d in ipairs(curTool:GetChildren()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end
 	-- sway, bob, kick
-	local md = UIS:GetMouseDelta()
+	local md = UIS:GetMouseDelta() / math.max(dt * 60, 0.05) -- how fast, not how far this frame: the same at 60 and 240 FPS
 	swayX += (math.clamp(-md.X * 0.0016, -0.08, 0.08) - swayX) * math.min(1, dt * 10)
 	swayY += (math.clamp(-md.Y * 0.0016, -0.08, 0.08) - swayY) * math.min(1, dt * 10)
 	local mv = _G.RopeRun and 1 or moveFrac()

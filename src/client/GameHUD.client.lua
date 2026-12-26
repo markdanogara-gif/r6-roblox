@@ -788,6 +788,8 @@ CS:GetInstanceRemovedSignal("HUDObjective"):Connect(removeWorldMarker)
 for _, p in ipairs(CS:GetTagged("HUDObjective")) do addWorldMarker(p) end
 
 local function roomAt(pos)
+	local scene = workspace:FindFirstChild("UmbraObservatory")
+	if scene and scene:FindFirstChild("Rooms") then return require(scene.Rooms).at(pos) end -- a map that knows its rooms
 	for _, p in ipairs(CS:GetTagged("HUDRoom")) do
 		if p:IsA("BasePart") then
 			local l = p.CFrame:PointToObjectSpace(pos)
@@ -1090,7 +1092,7 @@ local function heading()
 	return math.deg(math.atan2(lv.X, -lv.Z))   -- 0 = north (-Z), 90 = east (+X)
 end
 local lastRoomCheck = 0
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt)
 	local hd = heading()
 	for _, e in ipairs(letters) do
 		local rel = math.rad(e[2] - hd)
@@ -1126,7 +1128,7 @@ RunService.RenderStepped:Connect(function()
 		roomText.Text = roomAt(here)
 	end
 	-- health ghost drains after a moment
-	if ghost > shownHealth and now - ghostT > 0.8 then ghost = math.max(shownHealth, ghost - 60 * (1 / 60)) end
+	if ghost > shownHealth and now - ghostT > 0.8 then ghost = math.max(shownHealth, ghost - 60 * dt) end
 	setBar(shownHealth, math.max(shownHealth, ghost))
 end)
 

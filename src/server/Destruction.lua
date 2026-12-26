@@ -10,6 +10,7 @@
 -- Steel plates (attribute Reinforced = true) never break; the wall they're on still does, from its open side. Frames / Brick / Floor never break.
 local Debris = game:GetService("Debris")
 local CS = game:GetService("CollectionService")
+local Fair = require(script.Parent:WaitForChild("Fair")) -- friendly fire
 local D = {}
 local PLANK = 0.2        -- plank width in studs (smaller = denser, more detailed holes)
 local MELEE_HOLE = 0.16  -- melee punch hole radius (~0.32 studs across; Mark: small, a touch bigger than 0.1)
@@ -26,7 +27,7 @@ D.WOOD = WOOD
 -- and hit number MeleeHitsToClear smashes whatever is left.
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
 	Buckles = {5, 9}, -- the rails' joint plates sit under these slats (counted from the top)
-	WindowW = 4.3, WindowH = 6, WallFace = 0.5, -- a doorway barricade's size; WallFace = half the window frame's depth
+	WindowW = 4.3, WindowH = 6, WallFace = 0.5, -- a doorway barricade's size; WallFace = half the window frame's depth (a Glass part's own attribute WallFace wins)
 	Thick = 0.22, Color = Color3.fromRGB(100,104,58), Paint = Color3.fromRGB(212,146,50), Stroke = 0.2, MarkSize = 0.5,
 	Rail = Color3.fromRGB(186,124,46), RailT = 0.05, Bolt = Color3.fromRGB(118,96,72), BoltD = 0.1, Peg = Color3.fromRGB(150,148,140)}
 -- Barricade timelines, in seconds of the hold (MechanicsServer hold = Done). Mark (Dec 21): build ~2.5 s,
@@ -1814,7 +1815,10 @@ function D.Blast(pos, radius, opts)
 			seen[h] = true
 			local root = m:FindFirstChild("HumanoidRootPart") or p
 			local d = (root.Position - pos).Magnitude
-			h:TakeDamage(math.max(0, 120 * (1 - d / (radius * 2))))
+			local by = opts and opts.by
+			local dmg = math.max(0, 120 * (1 - d / (radius * 2))) * Fair.share(by, m)
+			if by and dmg >= 1 then h:SetAttribute("LastHitBy", by.UserId); h:SetAttribute("LastHitGun", opts.gun); h:SetAttribute("LastHitHead", false) end
+			h:TakeDamage(dmg)
 		end
 	end
 	local e = Instance.new("Explosion")
@@ -1838,7 +1842,7 @@ function D.Hurt(pos, e, by, gun, ahead)
 			local head = ch:FindFirstChild("Head")
 			if not workspace:Raycast(pos, to, rp) or head and not workspace:Raycast(pos, head.Position - pos, rp) then
 				local x = math.clamp((d - e.Full) / (e.Max - e.Full), 0, 1)
-				local dmg = e.Damage * (1 - x) ^ 2
+				local dmg = e.Damage * (1 - x) ^ 2 * Fair.share(by, ch)
 				if dmg >= 1 then
 					if by then h:SetAttribute("LastHitBy", by.UserId); h:SetAttribute("LastHitGun", gun); h:SetAttribute("LastHitHead", false) end
 					h:TakeDamage(dmg)
@@ -2015,7 +2019,7 @@ function D.BarricadeStart(slot, fromPos)
 		-- same barricade as a doorway's, hung on the face of the wall: its bottom buckle is level with the sill
 		local sill = slot.Position - vW * (H / 2)
 		W, H = B.WindowW, B.WindowH
-		centre = sill + vW * (H / 2 - H * (B.Planks - B.Buckles[2]) / B.Planks) + tW * (B.WallFace + B.Thick / 2 + 0.01)
+		centre = sill + vW * (H / 2 - H * (B.Planks - B.Buckles[2]) / B.Planks) + tW * ((slot:GetAttribute("WallFace") or B.WallFace) + B.Thick / 2 + 0.01)
 	end
 	-- doorways leave one slat-height open along the bottom (drones / grenades); windows have no gap
 	local gap = slot:GetAttribute("DoorSlot") and 1 or 0

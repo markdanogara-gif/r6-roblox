@@ -102,7 +102,7 @@ local MOVE = {
 	Crouch = 0.55,
 	Prone = 0.25,
 }
-local function setting(name, default) local v = plr:GetAttribute(name); return (type(v) == "number") and v or default end
+local function setting(name, default) if plr:GetAttribute("MatchRole") then return default end; local v = plr:GetAttribute(name); return (type(v) == "number") and v or default end
 local sprinting = false
 _G.MechStance = function() return stance end
 local function updateStatus()

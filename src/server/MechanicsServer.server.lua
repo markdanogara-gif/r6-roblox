@@ -31,6 +31,7 @@ local function playCue(parent, c)
 	s.Ended:Connect(function() s:Destroy() end)
 end
 local D = require(script.Parent.Destruction)
+local Fair = require(script.Parent:WaitForChild("Fair")) -- friendly fire
 local Plate = require(RS:WaitForChild("Guns"):WaitForChild("Plate"))
 local Sfx = require(RS:WaitForChild("Sfx")) -- event-driven sound cues (preloaded on every client)
 local remotes = RS:WaitForChild("MechRemotes")
@@ -301,7 +302,7 @@ local function setupMap(map)
 			slot.Name = "WindowSlot"; slot.Anchored = true; slot.Transparency = 1
 			slot.CanCollide = false; slot.CanQuery = false; slot.CanTouch = false
 			slot.Size = g.Size; slot.CFrame = g.CFrame
-			slot:SetAttribute("BarricadeSlot", true); slot:SetAttribute("Window", true)
+			slot:SetAttribute("BarricadeSlot", true); slot:SetAttribute("Window", true); slot:SetAttribute("WallFace", g:GetAttribute("WallFace"))
 			slot.Parent = g.Parent
 		end
 	end
@@ -413,6 +414,49 @@ fitFloors(map)
 backup = map:Clone()
 setupMap(map)
 spawnDummies(map)
+workspace:SetAttribute("Map", "House")
+
+-- The other maps wait in ServerStorage.Maps (maps/*.rbxm in the repository; Umbra comes from umbra-observatory/build_game.py). Each is a
+-- model holding MechanicsRange (everything that can break, already the right size) and the scenery, which goes in once and stays.
+-- The testing ground's own things are put away meanwhile: the basement of another map would be under its baseplate.
+local backups, scenery = {House = backup}, {}
+local HOUSE_ONLY = {"RangeControls", "Baseplate", "SpawnLocation", "HUDMarkers"}
+local away = Instance.new("Folder"); away.Name = "HousePutAway"; away.Parent = SS
+local function useMap(name) -- then call resetRange to have it built
+	local now = workspace:GetAttribute("Map")
+	if name == now then return true end
+	local maps = SS:FindFirstChild("Maps")
+	if not backups[name] then
+		local model = maps and maps:FindFirstChild(name)
+		if not model or not model:FindFirstChild("MechanicsRange") then warn("MechanicsServer: there's no map called " .. tostring(name)); return false end
+		backups[name] = model.MechanicsRange:Clone()
+		scenery[name] = {}
+		for _, m in ipairs(model:GetChildren()) do if m.Name ~= "MechanicsRange" then table.insert(scenery[name], m) end end
+		for _, m in ipairs(scenery[name]) do
+			if m:IsA("Model") then m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent end -- the whole of it, for every player
+			m:SetAttribute("Pieces", #m:GetDescendants()) -- so a client can tell when all of it has arrived (MapLook)
+		end
+	end
+	for _, m in ipairs(scenery[now] or {}) do m.Parent = away end
+	if name == "House" then
+		for _, n in ipairs(HOUSE_ONLY) do local m = away:FindFirstChild(n); if m then m.Parent = workspace end end
+	else
+		for _, n in ipairs(HOUSE_ONLY) do local m = workspace:FindFirstChild(n); if m then m.Parent = away end end
+	end
+	for _, m in ipairs(scenery[name] or {}) do m.Parent = workspace end
+	backup = backups[name]
+	-- somebody without a body (in a lobby, picking a loadout, watching) still gets the map: it's sent around this part
+	local focus = workspace:FindFirstChild("MapFocus")
+	if not focus then
+		focus = Instance.new("Part"); focus.Name = "MapFocus"; focus.Size = Vector3.one; focus.Transparency = 1; focus.Anchored = true
+		focus.CanCollide = false; focus.CanQuery = false; focus.CanTouch = false; focus.Parent = workspace
+		Players.PlayerAdded:Connect(function(p) p.ReplicationFocus = focus end)
+	end
+	focus.Position = backup:IsA("Model") and backup:GetPivot().Position or Vector3.new(0, 5, -30)
+	for _, p in ipairs(Players:GetPlayers()) do p.ReplicationFocus = focus end
+	workspace:SetAttribute("Map", name)
+	return true
+end
 
 local charges = {} -- plr -> their placed breach charge
 local flying = {} -- thrown things still in the air
@@ -430,7 +474,7 @@ local function resetRange(withDummies)
 	else for _, d in ipairs(workspace:GetChildren()) do if d.Name == "TestDummy" then d:Destroy() end end end
 end
 -- for MatchServer: a fresh map every round, and target dummies as stand-in players
-_G.MechRange = {reset = resetRange, dummy = function() return template:Clone() end}
+_G.MechRange = {reset = resetRange, use = useMap, dummy = function() return template:Clone() end}
 
 local ctl = workspace:FindFirstChild("RangeControls")
 if ctl and ctl:FindFirstChild("ResetButton") then
@@ -459,32 +503,6 @@ local function alive(char)
 	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0
 end
 
-remotes.Fire.OnServerEvent:Connect(function(plr, origin, dir)
-	local char = plr.Character
-	if not alive(char) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
-	local now = os.clock(); if lastFire[plr] and now - lastFire[plr] < 0.07 then return end; lastFire[plr] = now
-	origin = validOrigin(char, origin); if not origin then return end
-	dir = dir.Unit
-	local params = charParams(char)
-	local mult, dist = 1, RANGE
-	for _ = 1, 4 do -- bullets punch through soft stuff, losing damage each time
-		local res = workspace:Raycast(origin, dir * dist, params)
-		if not res then return end
-		local m = res.Instance:FindFirstAncestorOfClass("Model")
-		local h = m and m:FindFirstChildOfClass("Humanoid")
-		if h then
-			local head = res.Instance.Name == "Head"
-			h:TakeDamage((head and HEAD or BODY) * mult)
-			return
-		end
-		D.spark(res.Position, res.Normal)
-		local soft = D.Damage(res.Instance, res.Position, "bullet", dir)
-		if not soft then return end
-		mult *= 0.6
-		dist -= (res.Position - origin).Magnitude
-		origin = res.Position + dir * 1.1
-	end
-end)
 
 -- while vaulting, the player's parts go in group "Vaulting" (set by FPControls) so they slide over sills/frames
 -- (and over what's left of a barricade: the vault's own Blockcast already checked the path is clear).
@@ -607,7 +625,7 @@ remotes.Detonate.OnServerEvent:Connect(function(plr)
 	if D.BeforeSteel(center) then pos = center + n * 0.05 end -- steel behind the plaster: it goes off against it, not past it
 	c:Destroy()
 	Sfx.Play("BreachBlast", center + n * 0.5) -- the detonator click was already played by the owner's key press
-	D.Blast(pos, 3.6, {normal = n})
+	D.Blast(pos, 3.6, {normal = n, by = plr, gun = "Breach"})
 end)
 
 Players.PlayerRemoving:Connect(function(plr)
@@ -798,7 +816,7 @@ local function explode(pos, thrower)
 				local armor = h:GetAttribute("Armor") or (owner and owner:GetAttribute("Armor")) or 1
 				local full = Grenade.FRAG_DAMAGE[math.clamp(math.floor(armor), 1, #Grenade.FRAG_DAMAGE)]
 				local x = math.clamp((d - Grenade.FRAG_FULL * Grenade.METRE) / ((Grenade.FRAG_MAX - Grenade.FRAG_FULL) * Grenade.METRE), 0, 1)
-				local dmg = full * (1 - x) ^ 2
+				local dmg = full * (1 - x) ^ 2 * Fair.share(thrower, ch)
 				if dmg >= 1 then
 					if thrower then h:SetAttribute("LastHitBy", thrower.UserId); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
 					h:TakeDamage(dmg)
@@ -806,7 +824,7 @@ local function explode(pos, thrower)
 			end
 		end
 	end
-	D.Blast(pos, GRENADE_RADIUS, {noHatch = true})
+	D.Blast(pos, GRENADE_RADIUS, {noHatch = true, by = thrower, gun = "Frag"})
 end
 local function flash(pos)
 	Sfx.Play("FlashBang", pos)
@@ -1028,6 +1046,7 @@ pingRemote.OnServerEvent:Connect(function(p, pos)
 	if typeof(pos) ~= "Vector3" or pos.Magnitude > 1e5 then return end
 	if lastPing[p] and os.clock() - lastPing[p] < 0.5 then return end
 	lastPing[p] = os.clock()
-	pingRemote:FireAllClients(pos, 1, p) -- clients keep one marker per player (a new ping moves it)
+	local team = p:GetAttribute("HUDTeam") -- clients keep one marker per player (a new ping moves it)
+	for _, other in ipairs(Players:GetPlayers()) do if other:GetAttribute("HUDTeam") == team then pingRemote:FireClient(other, pos, 1, p) end end
 end)
 Players.PlayerRemoving:Connect(function(p) lastPing[p] = nil end)

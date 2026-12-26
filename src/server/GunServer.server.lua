@@ -3,6 +3,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local D = require(script.Parent.Destruction)
+local Fair = require(script.Parent:WaitForChild("Fair")) -- friendly fire
 local C = require(RS.Guns.Config)
 local Attach = require(RS.Guns.Models).Attach
 local R = RS.Guns.Remotes
@@ -89,6 +90,8 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 					if zone == "Limb" then dmg *= C.Shared.LimbMult end
 					dmg = math.floor(dmg + 0.5)
 				end
+				if plr then dmg *= Fair.share(plr, m) end
+				if dmg <= 0 then break end
 				h:SetAttribute("LastHitBy", plr and plr.UserId or 0)
 				h:SetAttribute("LastHitName", bot and bot.name or nil); h:SetAttribute("LastHitTeam", bot and bot.team or nil)
 				h:SetAttribute("LastHitGun", id)

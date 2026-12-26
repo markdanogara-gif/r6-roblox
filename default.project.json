@@ -9,6 +9,12 @@
       "NoJump": { "$path": "src/server/NoJump.server.lua" },
       "GunServer": { "$path": "src/server/GunServer.server.lua" },
       "HUDServer": { "$path": "src/server/HUDServer.server.lua" },
+      "Fair": { "$path": "src/server/Fair.lua" },
+      "Travel": { "$path": "src/server/Travel.lua" },
+      "Career": { "$path": "src/server/Career.lua" },
+      "Matchmaker": { "$path": "src/server/Matchmaker.lua" },
+      "LobbyServer": { "$path": "src/server/LobbyServer.server.lua" },
+      "RankedServer": { "$path": "src/server/RankedServer.server.lua" },
       "MatchRules": { "$path": "src/server/MatchRules.lua" },
       "MatchMap": { "$path": "src/server/MatchMap.lua" },
       "MatchProps": { "$path": "src/server/MatchProps.lua" },
@@ -18,8 +24,23 @@
       "TestGround": { "$path": "src/server/TestGround.server.lua" },
       "MatchServer": { "$path": "src/server/MatchServer.server.lua" }
     },
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "Maps": {
+        "$className": "Folder",
+        "Umbra": { "$path": "maps/Umbra.rbxm" }
+      }
+    },
+    "Lighting": {
+      "$ignoreUnknownInstances": true,
+      "$properties": { "LightingStyle": "Realistic" }
+    },
     "ReplicatedStorage": {
       "$ignoreUnknownInstances": true,
+      "Modes": { "$path": "src/shared/Modes.lua" },
+      "Ranks": { "$path": "src/shared/Ranks.lua" },
+      "LobbyPage": { "$path": "src/shared/LobbyPage.lua" },
+      "CareerPage": { "$path": "src/shared/CareerPage.lua" },
       "Binds": { "$path": "src/shared/Binds.lua" },
       "Loadouts": { "$path": "src/shared/Loadouts.lua" },
       "Sfx": { "$path": "src/shared/Sfx.lua" },
@@ -94,6 +115,7 @@
         "OperatorClient": { "$path": "src/client/OperatorClient.client.lua" },
         "BombClient": { "$path": "src/client/BombClient.client.lua" },
         "DefuserClient": { "$path": "src/client/DefuserClient.client.lua" },
+        "MapLook": { "$path": "src/client/MapLook.client.lua" },
         "MainMenu": { "$path": "src/client/MainMenu.client.lua" },
         "AttachClient": { "$path": "src/client/AttachClient.client.lua" },
         "TestMenu": { "$path": "src/client/TestMenu.client.lua" },

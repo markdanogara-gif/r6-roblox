@@ -155,6 +155,29 @@ local resetBinds = button("Reset key binds", 20, 0, 150, 30, ctrlPage)
 resetBinds.Position = UDim2.new(0, 20, 1, -44)
 resetBinds.MouseButton1Click:Connect(function() for _, e in ipairs(Binds.List) do setBind(e[1], nil) end; refreshBinds() end)
 
+-- in a custom game or a ranked match: the way out, and for a host the way to stop it
+do
+	local MS, lobby = RS:WaitForChild("HUD"):WaitForChild("MatchState"), RS:WaitForChild("LobbyState")
+	local leave, stop = button("", 180, 0, 210, 30, gamePage), button("End the match", 400, 0, 140, 30, gamePage)
+	leave.Position, stop.Position = UDim2.new(0, 180, 1, -84), UDim2.new(0, 400, 1, -84)
+	local sure = 0
+	local function draw()
+		local match, ranked = MS:GetAttribute("Mode") == "Match", MS:GetAttribute("Room") == "Ranked"
+		sure = 0
+		leave.Visible = MS:GetAttribute("Room") ~= nil; stop.Visible = match and not ranked and lobby:GetAttribute("Host") == plr.UserId
+		leave.Text = ranked and match and "Leave (counts as a loss)" or ranked and "Leave the match" or "Leave the lobby"
+	end
+	draw()
+	for _, a in ipairs({"Mode", "Room"}) do MS:GetAttributeChangedSignal(a):Connect(draw) end
+	lobby:GetAttributeChangedSignal("Host"):Connect(draw); gui:GetPropertyChangedSignal("Enabled"):Connect(draw)
+	leave.MouseButton1Click:Connect(function()
+		if sure == 0 then sure = 1; leave.Text = "Sure? Click again"; return end
+		remotes:WaitForChild(MS:GetAttribute("Room") == "Ranked" and "Ranked" or "Lobby"):FireServer("Leave")
+		draw(); gui.Enabled = false; _G.MechMenuOpen = _G.TestMenuOpen == true
+	end)
+	stop.MouseButton1Click:Connect(function() remotes:WaitForChild("Lobby"):FireServer("Stop"); gui.Enabled = false; _G.MechMenuOpen = _G.TestMenuOpen == true end)
+end
+
 local reset = button("Reset to defaults", 20, 0, 150, 30, gamePage)
 reset.Position = UDim2.new(0, 20, 1, -44)
 reset.MouseButton1Click:Connect(function() for _, s in ipairs(sliders) do s.set(s.def) end end)

@@ -2,8 +2,10 @@
 -- Any map can define its own with tagged parts (they win over the built-in test map layout):
 --   "BombSite"    an invisible box filling the bomb's room. Attributes: Site (number, two bombs share one),
 --                 Label ("A" / "B"). The bomb stands on the floor under the box's centre; planting works
---                 anywhere in the box that's in reach of the bomb.
---   "AttackSpawn" a part where one attacker starts, facing the part's front.
+--                 anywhere in the box that's in reach of the bomb. SiteName: what the site is called when it's voted for.
+--   "BombSpot"    (optional) same Site and Label: where in the room the bomb stands, its control box towards the part's front.
+--   "AttackSpawn" a part where one attacker starts, facing the part's front. Attribute Spawn: the place it belongs to; attackers
+--                 choose between those.
 --   "DefendSpawn" the same for defenders; attribute Site ties it to a site (none = used for every site).
 local CS = game:GetService("CollectionService")
 local M = {}
@@ -16,14 +18,14 @@ local function testMap()
 	local attack = {}
 	for i, x in ipairs({0, -5, 5, -10, -15}) do attack[i] = look(x, 1, 58, x, 0) end
 	return {
-		attack = attack,
+		attack = attack, spawns = {{name = "FRONT YARD", at = attack}},
 		botAttack = {look(-9, 0, -8, -9, -30), look(-1, 0, -5, -1, -30), look(7, 0, -9, 7, -30)},
 		sites = {
-			{name = "1F Test House", bombs = {
+			{name = "FIRST FLOOR", bombs = {
 				{label = "A", pos = v(-12, 0, -36), zone = CFrame.new(-8, 4.5, -30), size = v(16, 9, 20)},
 				{label = "B", pos = v(12, 0, -24), zone = CFrame.new(8, 4.5, -30), size = v(16, 9, 20)},
 			}, defend = {look(-5, 0, -26, -5, 0), look(5, 0, -34, 5, 0), look(-5, 0, -34, -20, -34), look(11, 0, -33, 11, 0), look(5, 0, -26, 5, 0)}},
-			{name = "2F Test House", bombs = {
+			{name = "SECOND FLOOR", bombs = {
 				{label = "A", pos = v(-12, 10, -36), zone = CFrame.new(-8, 14.5, -35), size = v(16, 9, 10)},
 				{label = "B", pos = v(11, 10, -37), zone = CFrame.new(8, 14.5, -30), size = v(16, 9, 20)},
 			}, defend = {look(4, 10, -24, 20, -27), look(-5, 10, -35, 10, -35), look(12, 10, -31, 16, -27), look(-5, 10, -24, 10, -24), look(1, 10, -36, 10, -30)}},
@@ -32,22 +34,35 @@ local function testMap()
 end
 
 local function tagged()
-	local zones = CS:GetTagged("BombSite")
-	local attackParts = CS:GetTagged("AttackSpawn")
+	local function out(tag) -- in the world, not in a map that's put away
+		local t = {}
+		for _, p in ipairs(CS:GetTagged(tag)) do if p:IsDescendantOf(workspace) then table.insert(t, p) end end
+		return t
+	end
+	local zones, attackParts = out("BombSite"), out("AttackSpawn")
 	if #zones == 0 or #attackParts == 0 then return nil end
 	local function floorCF(p) return p.CFrame * CFrame.new(0, -p.Size.Y / 2, 0) end
-	local map, byId = {attack = {}, sites = {}}, {}
-	for _, p in ipairs(attackParts) do table.insert(map.attack, floorCF(p)) end
+	local map, byId, places = {attack = {}, sites = {}, spawns = {}}, {}, {}
+	for _, p in ipairs(attackParts) do
+		table.insert(map.attack, floorCF(p))
+		local n = string.upper(p:GetAttribute("Spawn") or "START")
+		if not places[n] then places[n] = {name = n, at = {}}; table.insert(map.spawns, places[n]) end
+		table.insert(places[n].at, floorCF(p))
+	end
+	table.sort(map.spawns, function(a, b) return a.name < b.name end)
+	local spots = {}
+	for _, p in ipairs(out("BombSpot")) do spots[(p:GetAttribute("Site") or 1) .. (p:GetAttribute("Label") or "A")] = floorCF(p) end
 	for _, z in ipairs(zones) do
 		local id = z:GetAttribute("Site") or 1
 		local s = byId[id]
-		if not s then s = {id = id, name = "", bombs = {}, defend = {}}; byId[id] = s; table.insert(map.sites, s) end
-		table.insert(s.bombs, {label = z:GetAttribute("Label") or "A", pos = floorCF(z).Position, zone = z.CFrame, size = z.Size})
+		if not s then s = {id = id, name = z:GetAttribute("SiteName") or "SITE " .. id, bombs = {}, defend = {}}; byId[id] = s; table.insert(map.sites, s) end
+		local spot = spots[id .. (z:GetAttribute("Label") or "A")] or floorCF(z)
+		table.insert(s.bombs, {label = z:GetAttribute("Label") or "A", pos = spot.Position, zone = z.CFrame, size = z.Size})
 	end
 	table.sort(map.sites, function(a, b) return a.id < b.id end)
 	for _, s in ipairs(map.sites) do
 		table.sort(s.bombs, function(a, b) return a.label < b.label end)
-		for _, p in ipairs(CS:GetTagged("DefendSpawn")) do
+		for _, p in ipairs(out("DefendSpawn")) do
 			local id = p:GetAttribute("Site")
 			if id == nil or id == s.id then table.insert(s.defend, floorCF(p)) end
 		end

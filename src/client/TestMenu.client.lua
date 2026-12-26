@@ -1,5 +1,7 @@
 -- The selection menu, opened by Testing ground on the main menu (MainMenu): SIDE > OPERATORS > LOADOUT, then DEPLOY into
 -- the testing ground. Laid out like references/operator-select-dec24-ref.png and loadout-dec24-ref.png, own art.
+-- In a match it opens by itself before every round (MatchState.Phase "Pick") for the side you're on: choose what to carry, vote for the
+-- bomb site or pick where to start from, READY. What you had on that side last time is still there.
 -- What can be picked: ReplicatedStorage.Loadouts. The server side is TestGround (player attribute InMenu = open).
 -- The Menu key (L) brings it back up in the testing ground; there DEPLOY reads RESPAWN.
 local Players = game:GetService("Players")
@@ -45,6 +47,15 @@ local remote = RS:WaitForChild("MechRemotes"):WaitForChild("TestMenu")
 
 local pick = {Side = nil, Operator = "Recruit", Primary = L.Primary[1], Secondary = L.Secondary[1], Gadgets = {}, Attach = {}} -- Attach: gun id -> its attachments, kept while you play
 local page = "SIDE"
+local matchPick = RS:WaitForChild("MechRemotes"):WaitForChild("MatchPick")
+local function picking() return MS:GetAttribute("Mode") == "Match" and MS:GetAttribute("Phase") == "Pick" and plr:GetAttribute("MatchRole") ~= nil end
+local kept = {} -- side -> what was picked for it, while you play the other one
+local function takeSide(side)
+	if pick.Side == side then return end
+	if pick.Side then kept[pick.Side] = {Operator = pick.Operator, Primary = pick.Primary, Secondary = pick.Secondary, Gadgets = pick.Gadgets} end
+	local old = kept[side] or L.Check({Side = side, Primary = pick.Primary, Secondary = pick.Secondary})
+	pick.Side, pick.Operator, pick.Primary, pick.Secondary, pick.Gadgets = side, old.Operator, old.Primary, old.Secondary, table.clone(old.Gadgets)
+end
 local open = false
 local fit, fitSlot = nil, "Sight" -- the gun whose attachments are being picked (part of the LOADOUT page), and which slot
 local function kitOf(gun) return A.Check(gun, pick.Side, pick.Attach[gun]) end
@@ -150,7 +161,7 @@ local topMid = box(bar, 0, 0, 200, 62, WHITE, 1); topMid.AnchorPoint = Vector2.n
 local topEmblem = box(topMid, 26, 0, 46, 62, WHITE, 1)
 local timer = text(topMid, "60:00", 36, 82, 0, 140, 62, WHITE, FN)
 local topRight = box(bar, 0, 0, 320, 62, WHITE, 1); topRight.AnchorPoint = Vector2.new(1, 0); topRight.Position = UDim2.new(1, -56, 0, 0)
-text(topRight, "TESTING GROUND", 16, 0, 8, 246, 22, DIM, FM, RIGHT); text(topRight, "CLEAR THE HOUSE", 20, 0, 28, 246, 24, WHITE, FB, RIGHT)
+local topSmall, topBig = text(topRight, "", 16, 0, 8, 246, 22, DIM, FM, RIGHT), text(topRight, "", 20, 0, 28, 246, 24, WHITE, FB, RIGHT)
 local gear = box(topRight, 264, 6, 50, 50, DARK, 0.4, "TextButton"); stroke(gear, WHITE, 1, 0.6)
 do
 	for i = 0, 3 do local t = box(gear, 22, 11, 6, 28, WHITE); t.Rotation = i * 45 end
@@ -174,6 +185,7 @@ local function drawTabs()
 	for _, c in ipairs(tabBar:GetChildren()) do c:Destroy() end
 	local at = table.find(TABS, page)
 	for i, name in ipairs(TABS) do
+		if i == 1 and picking() then continue end -- the side is settled
 		local x = (i - 1) * 180
 		local on = i == at
 		local b = box(tabBar, x, 0, 180, 36, WHITE, 1, "TextButton")
@@ -182,7 +194,7 @@ local function drawTabs()
 		if i < #TABS then box(tabBar, x + 98, 46, 164, 2, WHITE, i < at and 0 or 0.6) end
 	end
 	box(tabBar, (at - 1) * 180, 44, 180, 5, ORANGE)
-	for i = 1, #TABS do
+	for i = picking() and 2 or 1, #TABS do
 		local d = round(box(tabBar, (i - 1) * 180 + 82, 39, 16, 16, i == at and ORANGE or Color3.fromRGB(46, 57, 71)))
 		stroke(d, WHITE, 2, i == at and 0 or 0.35)
 	end
@@ -203,8 +215,7 @@ local function sideIcon(parent, side, x, y)
 end
 local pages = {}
 local function choose(side)
-	if pick.Side ~= side then pick.Gadgets = L.Check({Side = side}).Gadgets end
-	pick.Side = side
+	takeSide(side)
 	tint(side)
 	show("OPERATORS")
 end
@@ -290,7 +301,34 @@ local function slotIcon(parent, slot, x, y, col, k) -- 18 x 18
 	else bit(0, 5, 9, 8, 2); bit(10, 8, 3, 2); bit(14, 8, 3, 2) end
 end
 local function deploy()
-	remote:FireServer("Deploy", pick)
+	if not picking() then remote:FireServer("Deploy", pick); return end
+	if plr:GetAttribute("Ready") then matchPick:FireServer("Wait"); return end
+	remote:FireServer("Pick", pick)
+	matchPick:FireServer("Ready")
+end
+-- before a round: defenders vote for the bomb site, attackers choose where they start
+local function drawVotes()
+	local old = content:FindFirstChild("Votes")
+	if old then old:Destroy() end
+	if not picking() or page ~= "LOADOUT" or fit then return end
+	local attack = pick.Side == "Attack"
+	local list = MS:GetAttribute(attack and "Spawns" or "Sites")
+	if not list then return end
+	list = string.split(list, "|")
+	local f = box(content, 664, 664, 820, 90, WHITE, 1); f.Name = "Votes"
+	text(f, attack and "WHERE YOU START" or "VOTE FOR THE BOMB SITE", 18, 0, 0, 500, 24, WHITE, FB)
+	local w = (820 - (#list - 1) * 10) / #list
+	for i, name in ipairs(list) do
+		local key, n = attack and "PickSpawn" or "PickSite", 0
+		for _, p in ipairs(Players:GetPlayers()) do if p:GetAttribute("HUDTeam") == plr:GetAttribute("HUDTeam") and p:GetAttribute(key) == i then n += 1 end end
+		local on = plr:GetAttribute(key) == i
+		local b = box(f, (i - 1) * (w + 10), 30, w, 58, on and WHITE or DARK, on and 0.04 or 0.45, "TextButton"); local st = stroke(b, WHITE, 1, on and 0 or 0.7)
+		local t = text(b, name, 17, 8, 4, w - 16, 32, on and DARK or WHITE, FB, MID); t.TextWrapped = true
+		dots(b, w / 2 - math.max(n, 1) * 8 + 4, 42, n, n, 8)
+		for _, c in ipairs(b:GetChildren()) do if on and c:IsA("Frame") then c.BackgroundColor3 = DARK end end
+		b.MouseEnter:Connect(function() st.Transparency = 0 end); b.MouseLeave:Connect(function() st.Transparency = on and 0 or 0.7 end)
+		b.MouseButton1Click:Connect(function() matchPick:FireServer(attack and "Spawn" or "Site", i) end)
+	end
 end
 local function cycle(list, now, by) return list[(table.find(list, now) - 1 + by) % #list + 1] end
 -- one card with arrows either side and a dash for every option
@@ -394,7 +432,8 @@ function pages.LOADOUT()
 	local was = plr:GetAttribute("TestSide") ~= nil
 	local go = box(content, 68, 4, 444, 72, ORANGE, 0, "TextButton")
 	gradient(go, Color3.fromRGB(170, 170, 170), Color3.new(1, 1, 1), 90); box(go, 0, 66, 444, 6, Color3.fromRGB(255, 120, 74)).ZIndex = 2
-	text(go, was and "RESPAWN" or "DEPLOY", 36, 0, 0, 444, 66, WHITE, FN, MID)
+	local ready = picking() and plr:GetAttribute("Ready")
+	text(go, ready and "WAITING FOR THE OTHERS" or picking() and "READY" or was and "RESPAWN" or "DEPLOY", ready and 28 or 36, 0, 0, 444, 66, WHITE, FN, MID)
 	local st = stroke(go, WHITE, 2, 1)
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
 	go.MouseButton1Click:Connect(deploy)
@@ -450,10 +489,16 @@ function show(name)
 	for _, c in ipairs(topEmblem:GetChildren()) do c:Destroy() end
 	topMid.Visible = pick.Side ~= nil
 	if pick.Side then recruitEmblem(topEmblem, 0, 0, 46, pick.Side); box(topEmblem, 0, 46, 46, 16, Color3.fromRGB(170, 30, 32)) end
+	main.Visible = not picking()
+	if picking() then
+		topSmall.Text = "ROUND " .. (MS:GetAttribute("Round") or 1) .. "  \u{00B7}  " .. (MS:GetAttribute("BlueScore") or 0) .. " - " .. (MS:GetAttribute("OrangeScore") or 0)
+		topBig.Text = pick.Side == "Attack" and "YOU'RE ATTACKING" or "YOU'RE DEFENDING"
+	else topSmall.Text, topBig.Text = "CLEAR HOUSE", "CLEAR THE HOUSE" end
 	drawTabs()
 	pages[name]()
+	drawVotes()
 	-- the way back out, once you've been in
-	if plr:GetAttribute("TestSide") then
+	if plr:GetAttribute("TestSide") and not picking() then
 		local b = box(content, 0, 0, 300, 30, WHITE, 1, "TextButton"); b.AnchorPoint = Vector2.new(0, 1); b.Position = UDim2.new(0, 100, 1, -34)
 		text(b, "[" .. Binds.label("TestMenu") .. "]  BACK TO THE TESTING GROUND", 17, 0, 0, 420, 30, WHITE, FB)
 		b.MouseButton1Click:Connect(function() remote:FireServer("Close") end)
@@ -466,16 +511,22 @@ end
 local function setOpen(on)
 	open = on; gui.Enabled = on; fit = nil
 	setMenuFlag(on)
-	if on then show(plr:GetAttribute("TestSide") and "LOADOUT" or "SIDE") else content:ClearAllChildren() end
+	if on and picking() then takeSide(plr:GetAttribute("MatchRole")); tint(pick.Side); show("LOADOUT")
+	elseif on then show(plr:GetAttribute("TestSide") and pick.Side and "LOADOUT" or "SIDE") else content:ClearAllChildren() end
 end
 local function refresh()
-	local want = MS:GetAttribute("Mode") ~= "Match" and plr:GetAttribute("InMenu") == true and not _G.MainMenuOpen
-	if want ~= open then setOpen(want) end
+	local want = not _G.MainMenuOpen and (picking() or MS:GetAttribute("Mode") ~= "Match" and not MS:GetAttribute("Room") and plr:GetAttribute("InMenu") == true)
+	if want ~= open or want and picking() and pick.Side ~= plr:GetAttribute("MatchRole") then setOpen(want) end
 end
-if MS:GetAttribute("Mode") ~= "Match" and not _G.MainMenuOpen then setOpen(true) else setOpen(false) end
+for _, a in ipairs({"Phase", "Room", "Mode"}) do MS:GetAttributeChangedSignal(a):Connect(refresh) end
+plr:GetAttributeChangedSignal("MatchRole"):Connect(refresh)
+plr:GetAttributeChangedSignal("Ready"):Connect(function() if open and picking() then show(page) end end)
+local function votes(p) for _, a in ipairs({"PickSite", "PickSpawn"}) do p:GetAttributeChangedSignal(a):Connect(function() if open then drawVotes() end end) end end
+Players.PlayerAdded:Connect(votes)
+for _, p in ipairs(Players:GetPlayers()) do votes(p) end
+if MS:GetAttribute("Mode") ~= "Match" and not MS:GetAttribute("Room") and not _G.MainMenuOpen then setOpen(true) else setOpen(false); refresh() end
 _G.RefreshTestMenu = refresh -- MainMenu opened or closed
 plr:GetAttributeChangedSignal("InMenu"):Connect(refresh)
-MS:GetAttributeChangedSignal("Mode"):Connect(refresh)
 
 plr.AttributeChanged:Connect(function(a) if open and a:sub(1, 5) == "Bind_" then show(page) end end) -- key labels
 local CARD_KEYS = {"One", "Two", "Three", "Four"}
@@ -493,15 +544,23 @@ UIS.InputBegan:Connect(function(i, gp)
 		elseif k == Enum.KeyCode.Return then if page == "OPERATORS" then show("LOADOUT") else deploy() end
 		elseif k == Enum.KeyCode.Backspace and fit then fit = nil; show("LOADOUT")
 		elseif page == "LOADOUT" and FIT_KEYS[k.Name] then fit = pick[FIT_KEYS[k.Name]]; show("LOADOUT")
-		elseif k == Enum.KeyCode.Backspace then show(page == "LOADOUT" and "OPERATORS" or "SIDE")
+		elseif k == Enum.KeyCode.Backspace then show((page == "LOADOUT" or picking()) and "OPERATORS" or "SIDE")
 		elseif page == "LOADOUT" then
 			local turn = turns[table.find(CARD_KEYS, k.Name) or 0]
 			if turn then turn(UIS:IsKeyDown(Enum.KeyCode.LeftShift) and -1 or 1); show("LOADOUT") end
 		end
 	end
 end)
+local sent = false
 RunService.Heartbeat:Connect(function()
 	if not open then return end
+	if picking() then
+		local left = MS:GetAttribute("TimeLeft") or 0
+		timer.Text = string.format("0:%02d", math.ceil(left)); timer.TextColor3 = left < 6 and ORANGE or WHITE
+		if left > 2 then sent = false elseif not sent then sent = true; remote:FireServer("Pick", pick) end -- time's nearly up: what's on the screen counts, ready or not
+		return
+	end
+	timer.TextColor3 = WHITE
 	local ends = MS:GetAttribute("HouseEnds")
 	local t = ends and math.max(0, math.ceil(ends - workspace:GetServerTimeNow())) or 3600
 	timer.Text = string.format("%d:%02d", t // 60, t % 60)

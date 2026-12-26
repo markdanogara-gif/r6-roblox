@@ -1,9 +1,11 @@
--- The game's main menu, the first thing you see when you join: a top bar with the name, five tabs and you, your squad,
+-- The game's main menu, the first thing you see when you join: a top bar with the name, the tabs and you, your squad,
 -- and three cards over Umbra Observatory (Mark's design D, "B layout on the A background").
 --   The big card is the gamemode Play starts (MODES). "Change gamemode" lists them all; the card beside it is the next one, a click swaps them:
---     Bomb            starts a bomb match (TestMenu remote "Play" > TestGround > MatchServer)
---     Testing ground  hands over to the attacker / defender menu (TestMenu), whose MAIN MENU link comes back here
---   The squad shows your friends in this server; a + opens Roblox's own invite window
+--     Ranked        looks for a match with your squad (RankedServer); Play turns into Cancel meanwhile
+--     Clear House   hands over to the attacker / defender menu (TestMenu), whose MAIN MENU link comes back here
+--     Custom Games  create a lobby or type a friend's code (LobbyServer). In a lobby the Play tab is the lobby (LobbyPage)
+--   Squad: you and up to four friends for ranked; a + asks somebody in this server or opens Roblox's own invite window
+--   Career  your ranked record (CareerPage)
 --   Operators, Locker, Shop  plain pages for now; Settings opens the settings panel
 -- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The pictures are text in MenuPicture, Guns/MenuTile1 to 6 and
 -- Guns/MenuCards, unpacked here.
@@ -13,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 local AssetService = game:GetService("AssetService")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 local SocialService = game:GetService("SocialService")
 local RS = game:GetService("ReplicatedStorage")
 local plr = Players.LocalPlayer
@@ -109,20 +112,72 @@ local note = box(home, "Frame", UDim2.new(1, -SIDE, 0, BAR + 130), UDim2.fromOff
 note.AutomaticSize = Enum.AutomaticSize.X
 local noteText = text(note, "Your squad of five", 23, FR, WHITE, UDim2.fromOffset(0, 5))
 do local p = Instance.new("UIPadding"); p.PaddingLeft = UDim.new(0, 13); p.PaddingRight = UDim.new(0, 13); p.Parent = note end
-local function invite()
-	local ok, can = pcall(function() return SocialService:CanSendGameInviteAsync(plr) end)
-	if ok and can and pcall(function() SocialService:PromptGameInvite(plr) end) then return end
-	noteText.Text = "Can't invite from here"
-	task.delay(3, function() noteText.Text = "Your squad of five" end)
+local rankedRemote, lobbyRemote = RS:WaitForChild("MechRemotes"):WaitForChild("Ranked"), RS.MechRemotes:WaitForChild("Lobby")
+local lobbyState = RS:WaitForChild("LobbyState")
+local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
+
+-- a line across the bottom of the bar: what the server says, or a question with a button (a squad invite, a match to go back to)
+local toast = box(root, "Frame", UDim2.new(0.5, 0, 0, BAR + 14), UDim2.fromOffset(0, 58), NIGHT, 0.05); toast.AnchorPoint = Vector2.new(0.5, 0); toast.ZIndex = 9
+toast.AutomaticSize = Enum.AutomaticSize.X; toast.Visible = false; outline(toast, LAMP, 2)
+do
+	local p = Instance.new("UIPadding"); p.PaddingLeft = UDim.new(0, 22); p.PaddingRight = UDim.new(0, 10); p.Parent = toast
+	local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.VerticalAlignment = Enum.VerticalAlignment.Center
+	l.Padding = UDim.new(0, 14); l.SortOrder = Enum.SortOrder.LayoutOrder; l.Parent = toast
 end
-local friends = {} -- [player] = true, once Roblox has said so
+local toastText = text(toast, "", 25, FS, WHITE)
+local toastN, asking = 0, false
+local function say(str, seconds, actions) -- actions: {{name, what it does}, ...}
+	if asking and not actions then return end -- a question stays until it's answered or times out
+	toastN += 1; asking = actions ~= nil
+	local mine = toastN
+	toastText.Text = str; toast.Visible = true
+	for _, c in ipairs(toast:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+	for i, a in ipairs(actions or {}) do
+		local b = box(toast, "TextButton", UDim2.new(), UDim2.fromOffset(#a[1] * 13 + 34, 42), i == 1 and LAMP or EDGE); b.LayoutOrder = i
+		b.Text = a[1]; b.TextSize = 23; b.FontFace = FS; b.TextColor3 = i == 1 and INK or WHITE
+		b.MouseButton1Click:Connect(function() asking = false; toast.Visible = false; if a[2] then a[2]() end end)
+	end
+	task.delay(seconds or 6, function()
+		if toastN ~= mine then return end
+		asking = false
+		toast.Visible = false
+	end)
+end
+RS.MechRemotes:WaitForChild("Note").OnClientEvent:Connect(function(str) say(str, 8) end)
+
+local function invite(data) -- Roblox's own window. data goes along with the invite and says where they should end up
+	local ok, can = pcall(function() return SocialService:CanSendGameInviteAsync(plr) end)
+	if ok and can and pcall(function()
+		local options = Instance.new("ExperienceInviteOptions"); options.LaunchData = data
+		SocialService:PromptGameInvite(plr, options)
+	end) then return end
+	say("Invites work once the game is published")
+end
+local people = box(home, "Frame", UDim2.new(1, -SIDE, 0, BAR + 176), UDim2.fromOffset(SQUAD * 86 - 10, 0), NIGHT, 0.06); people.AnchorPoint = Vector2.new(1, 0)
+people.Visible = false; people.ZIndex = 5; outline(people, EDGE, 2)
+local function mates(p) return p == plr or plr:GetAttribute("Squad") ~= nil and p:GetAttribute("Squad") == plr:GetAttribute("Squad") end
+local function drawPeople() -- who a + can ask: the others in this server, and everybody else over Roblox
+	for _, c in ipairs(people:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do if not mates(p) and #list < 7 then table.insert(list, {"Ask " .. p.DisplayName, function() rankedRemote:FireServer("Invite", p.UserId) end}) end end
+	table.insert(list, {"Invite friends from Roblox", function() rankedRemote:FireServer("Outside"); invite("squad:" .. (plr:GetAttribute("Squad") or plr.UserId)) end})
+	if plr:GetAttribute("Squad") then table.insert(list, {"Leave the squad", function() rankedRemote:FireServer("LeaveSquad") end}) end
+	for i, e in ipairs(list) do
+		local b = box(people, "TextButton", UDim2.fromOffset(6, 6 + (i - 1) * 52), UDim2.new(1, -12, 0, 46), EDGE, 0.5)
+		local t = text(b, e[1], 23, FS, WHITE, UDim2.fromOffset(16, 9)); t.AutomaticSize = Enum.AutomaticSize.None; t.Size = UDim2.new(1, -30, 0, 28); t.TextTruncate = Enum.TextTruncate.AtEnd
+		b.MouseEnter:Connect(function() t.TextColor3 = LAMP end); b.MouseLeave:Connect(function() t.TextColor3 = WHITE end)
+		b.MouseButton1Click:Connect(function() people.Visible = false; e[2]() end)
+	end
+	people.Size = UDim2.fromOffset(SQUAD * 86 - 10, 12 + #list * 52 - 6)
+end
 local function drawSquad()
 	squad:ClearAllChildren()
 	local there = {plr}
-	for _, p in ipairs(Players:GetPlayers()) do if friends[p] and #there < SQUAD then table.insert(there, p) end end
+	for _, p in ipairs(Players:GetPlayers()) do if p ~= plr and mates(p) and #there < SQUAD then table.insert(there, p) end end
+	noteText.Text = #there > 1 and "Your squad: " .. #there .. " of " .. SQUAD or "Your squad of five"
 	for i = 1, SQUAD do
 		local p = there[i]
-		local b = box(squad, p and "Frame" or "TextButton", UDim2.fromOffset((i - 1) * 86, 0), UDim2.fromOffset(76, 76), i == 1 and RED or NIGHT, i == 1 and 0 or 0.15)
+		local b = box(squad, "TextButton", UDim2.fromOffset((i - 1) * 86, 0), UDim2.fromOffset(76, 76), i == 1 and RED or NIGHT, i == 1 and 0 or 0.15)
 		local line = outline(b, i == 1 and LAMP or EDGE, 2)
 		if i == 1 then recruit(b, UDim2.fromOffset(16, 16), 44)
 		elseif p then
@@ -131,22 +186,22 @@ local function drawSquad()
 		else
 			box(b, "Frame", UDim2.fromOffset(30, 37), UDim2.fromOffset(16, 2), LAMP); box(b, "Frame", UDim2.fromOffset(37, 30), UDim2.fromOffset(2, 16), LAMP)
 			b.MouseEnter:Connect(function() line.Color = LAMP end); b.MouseLeave:Connect(function() line.Color = EDGE end)
-			b.MouseButton1Click:Connect(invite)
 		end
+		b.MouseButton1Click:Connect(function() if not people.Visible then drawPeople() end; people.Visible = not people.Visible end)
 	end
+	if people.Visible then drawPeople() end
 end
-local function meet(p)
-	if p == plr then return end
-	local ok, yes = pcall(function() return plr:IsFriendsWith(p.UserId) end)
-	if ok and yes and p.Parent then friends[p] = true; drawSquad() end
+do
+	local function hook(p) p:GetAttributeChangedSignal("Squad"):Connect(drawSquad) end
+	for _, p in ipairs(Players:GetPlayers()) do hook(p) end
+	Players.PlayerAdded:Connect(function(p) hook(p); drawSquad() end)
+	Players.PlayerRemoving:Connect(function() task.defer(drawSquad) end)
+	drawSquad()
 end
-drawSquad()
-for _, p in ipairs(Players:GetPlayers()) do task.spawn(meet, p) end
-Players.PlayerAdded:Connect(meet)
-Players.PlayerRemoving:Connect(function(p) if friends[p] then friends[p] = nil; drawSquad() end end)
 
 -- ===== the cards: the gamemode with Play, the next gamemode, the locker =====
-local MODES = {{name = "Bomb", line = "5 v 5 on Umbra Observatory", art = "Bomb"}, {name = "Testing ground", line = "Practise on your own", art = "Testing"}}
+local MODES = {{name = "Ranked", line = "5 v 5 on Umbra Observatory", art = "Bomb"}, {name = "Custom Games", line = "Your own lobby with friends", art = "Custom"},
+	{name = "Clear House", line = "Practise on your own", art = "Testing"}}
 local mode = 1
 local cards = box(home, "Frame", UDim2.new(0, SIDE, 1, -42), UDim2.new(1, -SIDE * 2, 0, 290), nil, 1); cards.AnchorPoint = Vector2.new(0, 1)
 local GAP = 20
@@ -204,11 +259,11 @@ for i, m in ipairs(MODES) do
 	local b = box(list, "TextButton", UDim2.fromOffset(0, (i - 1) * 86), UDim2.new(1, 0, 0, 84), NIGHT, 0.04)
 	choices[i] = text(b, m.name, 32, FS, WHITE, UDim2.fromOffset(22, 10)); text(b, m.line, 23, FR, SOFT, UDim2.fromOffset(22, 47))
 	b.MouseEnter:Connect(function() b.BackgroundColor3 = Color3.fromRGB(35, 40, 56) end); b.MouseLeave:Connect(function() b.BackgroundColor3 = NIGHT end)
-	b.MouseButton1Click:Connect(function() if go.Text == "Play" then pickMode(i) end end)
+	b.MouseButton1Click:Connect(function() if not plr:GetAttribute("Queue") then pickMode(i) end end)
 end
 pickMode(1)
 picker.MouseButton1Click:Connect(function() unfold(not list.Visible) end)
-other.MouseButton1Click:Connect(function() if go.Text == "Play" then pickMode(mode % #MODES + 1) end end)
+other.MouseButton1Click:Connect(function() if not plr:GetAttribute("Queue") then pickMode(mode % #MODES + 1) end end)
 
 -- the SMG 11 on the locker card, side on
 local function gunPicture()
@@ -227,12 +282,62 @@ local function gunPicture()
 end
 task.spawn(function() require(RS:WaitForChild("Guns"):WaitForChild("Skin")).OnReady("Hornet", gunPicture) end)
 
+-- custom games before you're in one: create, or a friend's code
+local custom = box(root, "Frame", UDim2.new(), UDim2.fromScale(1, 1), nil, 1); custom.Visible = false
+do
+	local f = box(custom, "Frame", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(980, 420), NIGHT, 0.08); f.AnchorPoint = Vector2.new(0.5, 0.5); outline(f, EDGE, 2)
+	text(f, "Custom Games", 54, FB, WHITE, UDim2.fromOffset(44, 34)); text(f, "Up to ten players. You choose the teams and the rules.", 25, FR, SOFT, UDim2.fromOffset(46, 104))
+	local make = box(f, "TextButton", UDim2.fromOffset(44, 180), UDim2.fromOffset(430, 130), LAMP); make.Text = "Create a lobby"; make.TextSize = 40; make.FontFace = FB; make.TextColor3 = INK
+	make.MouseEnter:Connect(function() make.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end); make.MouseLeave:Connect(function() make.BackgroundColor3 = LAMP end)
+	make.MouseButton1Click:Connect(function() lobbyRemote:FireServer("Create") end)
+	text(f, "Join with a code", 27, FS, WHITE, UDim2.fromOffset(510, 180))
+	local code = box(f, "TextBox", UDim2.fromOffset(510, 226), UDim2.fromOffset(270, 84), Color3.fromRGB(33, 37, 50)); outline(code, EDGE, 2)
+	code.PlaceholderText = "ABC234"; code.Text = ""; code.TextSize = 44; code.FontFace = FB; code.TextColor3 = WHITE; code.PlaceholderColor3 = EDGE; code.ClearTextOnFocus = false
+	code:GetPropertyChangedSignal("Text"):Connect(function() local t = code.Text:upper():gsub("[^%w]", ""):sub(1, 6); if t ~= code.Text then code.Text = t end end)
+	local join = box(f, "TextButton", UDim2.fromOffset(796, 226), UDim2.fromOffset(140, 84), EDGE); join.Text = "Join"; join.TextSize = 32; join.FontFace = FB; join.TextColor3 = WHITE
+	local function go() if #code.Text > 0 then lobbyRemote:FireServer("Join", code.Text) end end
+	join.MouseButton1Click:Connect(go); code.FocusLost:Connect(function(enter) if enter then go() end end)
+	text(f, "Press Backspace to go back", 20, FR, SOFT, UDim2.fromOffset(46, 356))
+end
+-- ranked's own server: before the match starts, and after it
+local waiting = box(root, "Frame", UDim2.new(), UDim2.fromScale(1, 1), nil, 1); waiting.Visible = false
+local waitHead = text(waiting, "", 90, FB, WHITE, UDim2.fromScale(0.5, 0.36)); waitHead.AnchorPoint = Vector2.new(0.5, 0)
+local waitLine = text(waiting, "", 34, FR, SOFT, UDim2.new(0.5, 0, 0.36, 124)); waitLine.AnchorPoint = Vector2.new(0.5, 0)
+local result -- what the match did to your rank (RankedServer)
+local function drawWaiting()
+	if result then
+		waitHead.Text = result.won and "Victory" or "Defeat"
+		waitLine.Text = not result.saved and "Your result couldn't be saved" or result.rp and (result.change and (result.change >= 0 and "+" or "") .. result.change .. " RP   \u{00B7}   " or "You placed in ") .. require(RS:WaitForChild("Ranks")).name(result.rp)
+			or "Placement match " .. result.placed .. " of 5 played"
+		return
+	end
+	local w, load = MS:GetAttribute("Waiting"), plr:GetAttribute("MapLoad")
+	waitHead.Text = "Match found"
+	waitLine.Text = load and "Loading the map  " .. math.floor(load * 100) .. "%" or w and "Waiting for players  " .. w or "One moment"
+end
+MS:GetAttributeChangedSignal("Waiting"):Connect(drawWaiting); plr:GetAttributeChangedSignal("MapLoad"):Connect(drawWaiting)
+
+-- your rank, under your name
+do
+	local rank = text(bar, "", 19, FS, LAMP, UDim2.new(1, -SIDE - 58, 0, 57)); rank.AnchorPoint = Vector2.new(1, 0)
+	local function draw()
+		local rp, placed = plr:GetAttribute("Rank"), plr:GetAttribute("Placed")
+		rank.Text = rp and require(RS:WaitForChild("Ranks")).name(rp) or placed and "Placements " .. placed .. "/5" or ""
+		you.Position = UDim2.new(1, -SIDE - 58, 0, rank.Text == "" and 30 or 22)
+	end
+	draw(); plr:GetAttributeChangedSignal("Rank"):Connect(draw); plr:GetAttributeChangedSignal("Placed"):Connect(draw)
+end
+
 -- the plain pages: a heading, a line and the Recruit
 local page = Instance.new("Frame"); page.BackgroundTransparency = 1; page.Size = UDim2.fromScale(1, 1); page.Visible = false; page.Parent = root
 local head = text(page, "", 110, FB, WHITE, UDim2.new(0, 96, 0.5, -90))
 local line = text(page, "", 32, FR, SOFT, UDim2.new(0, 98, 0.5, 40))
 local figure
 local PAGES = {Operators = {"Recruit", "Plays both attack and defence."}, Locker = {"Locker", "Nothing in here yet."}, Shop = {"Shop", "Nothing for sale yet."}}
+
+local ui = {text = text, box = box, outline = outline, scale = scale, invite = invite, WHITE = WHITE, SOFT = SOFT, NIGHT = NIGHT, LAMP = LAMP, INK = INK, EDGE = EDGE,
+	FB = FB, FS = FS, FR = FR, SIDE = SIDE, BAR = BAR}
+local careerPage, lobbyPage = require(RS:WaitForChild("CareerPage")).New(ui, root), require(RS:WaitForChild("LobbyPage")).New(ui, root)
 
 local buttons = {}
 local now
@@ -241,11 +346,18 @@ local pictured = false
 local function show(name)
 	now = name
 	for n, b in pairs(buttons) do
-		b:SetAttribute("On", n == name); b.TextColor3 = n == name and LAMP or WHITE; b.Line.Visible = n == name
+		local lit = n == name or n == "Play" and name == "Custom"
+		b:SetAttribute("On", lit); b.TextColor3 = lit and LAMP or WHITE; b.Line.Visible = lit
 	end
+	people.Visible = false
 	unfold(false)
 	local p = PAGES[name]
-	home.Visible = p == nil; page.Visible = p ~= nil
+	local inLobby, ranked = lobbyState:GetAttribute("Active") == true, MS:GetAttribute("Room") == "Ranked"
+	local play = name == "Play" or name == "Custom"
+	home.Visible = name == "Play" and not inLobby and not ranked; page.Visible = p ~= nil
+	custom.Visible = name == "Custom" and not inLobby and not ranked
+	waiting.Visible = play and ranked; drawWaiting()
+	lobbyPage.show(play and inLobby and not ranked); careerPage.show(name == "Career")
 	if p then
 		head.Text, line.Text = p[1], p[2]
 		if not figure then
@@ -253,11 +365,11 @@ local function show(name)
 			figure.AnchorPoint = Vector2.new(1, 1); figure.Position = UDim2.new(1, -140, 1, 0); figure.Size = UDim2.fromOffset(560, 912); figure.Parent = page
 		end
 	end
-	if pictured then dim(p and 0.35 or 1) end
+	if pictured then dim(home.Visible and 1 or 0.35) end
 end
 local tabs = box(bar, "Frame", UDim2.fromScale(0.5, 0), UDim2.new(0, 0, 1, 0), nil, 1); tabs.AnchorPoint = Vector2.new(0.5, 0); tabs.AutomaticSize = Enum.AutomaticSize.X
 do local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder; l.Parent = tabs end
-for i, name in ipairs({"Play", "Operators", "Locker", "Shop", "Settings"}) do
+for i, name in ipairs({"Play", "Operators", "Career", "Locker", "Shop", "Settings"}) do
 	local b = box(tabs, "TextButton", UDim2.new(), UDim2.fromScale(0, 1), nil, 1); b.AutomaticSize = Enum.AutomaticSize.X; b.LayoutOrder = i
 	b.Text = name; b.TextSize = 30; b.FontFace = FS; b.TextColor3 = WHITE
 	b.MouseEnter:Connect(function() b.TextColor3 = LAMP end)
@@ -282,43 +394,68 @@ local function coreGui(on)
 end
 
 -- ===== open / close =====
-local starting = 0
 local function setOpen(on)
 	if open == on then return end
 	open = on; gui.Enabled = on
 	setFlags(on)
-	starting += 1; go.Text = "Play"
 	coreGui(not on)
 	if on then show("Play") end
 	if _G.RefreshTestMenu then _G.RefreshTestMenu() end -- takes over, or gives way
 end
 _G.OpenMainMenu = function() setOpen(true) end
 
-local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
-local remote = RS:WaitForChild("MechRemotes"):WaitForChild("TestMenu")
-local visited = false -- been let into the testing ground's own menu
+local visited = MS:GetAttribute("Practice") == true -- been let into the testing ground's own menu (or this server is only for that)
+local function matchOn() return MS:GetAttribute("Mode") == "Match" end
 local function play()
-	if go.Text ~= "Play" then return end
-	if MODES[mode].name == "Testing ground" then visited = true; setOpen(false); return end
-	starting += 1
-	local mine = starting
-	go.Text = "Starting"
-	remote:FireServer("Play") -- the match closes this menu when it begins
-	task.delay(8, function() if starting == mine then go.Text = "Play" end end)
+	if plr:GetAttribute("Travelling") then return end
+	if plr:GetAttribute("Queue") then rankedRemote:FireServer("Cancel"); return end
+	local m = MODES[mode].name
+	if m == "Ranked" then rankedRemote:FireServer("Queue")
+	elseif m == "Custom Games" then show("Custom")
+	elseif #Players:GetPlayers() > 1 and not RunService:IsStudio() then RS.MechRemotes:WaitForChild("TestMenu"):FireServer("Practice") -- a house of your own (TestGround)
+	else visited = true; setOpen(false) end
 end
 go.MouseButton1Click:Connect(play)
+-- looking for a match: how long already, and Play cancels it
+local function searching()
+	local since = plr:GetAttribute("Queue")
+	go.Text = since and "Cancel" or "Play"; go.TextSize = since and 54 or 70
+	if since then
+		local s = math.max(0, math.floor(workspace:GetServerTimeNow() - since))
+		bigLine.Text = string.format("Looking for a match  %d:%02d", s // 60, s % 60)
+	else bigLine.Text = MODES[mode].line end
+end
+plr:GetAttributeChangedSignal("Queue"):Connect(function() if plr:GetAttribute("Queue") then pickMode(1) end; searching() end)
+task.spawn(function() while true do task.wait(1); if plr:GetAttribute("Queue") then searching() end end end)
+rankedRemote.OnClientEvent:Connect(function(what, a, b)
+	if what == "Invite" then say(b .. " wants you in their squad", 30, {{"Join", function() rankedRemote:FireServer("Accept", a) end}, {"Not now"}})
+	elseif what == "Result" then result = a; drawWaiting() end
+end)
+local function rejoin()
+	if plr:GetAttribute("Rejoin") then say("Your ranked match is still going", 60, {{"Rejoin", function() rankedRemote:FireServer("Rejoin") end}, {"Not now"}}) end
+end
+plr:GetAttributeChangedSignal("Rejoin"):Connect(rejoin); rejoin()
+
 UIS.InputBegan:Connect(function(i, gp)
 	local set = plr.PlayerGui:FindFirstChild("SettingsMenu")
-	if gp or not open or set and set.Enabled then return end
-	if i.KeyCode == Enum.KeyCode.Return and now == "Play" then play()
+	if gp or not open or set and set.Enabled or UIS:GetFocusedTextBox() then return end
+	if i.KeyCode == Enum.KeyCode.Return and now == "Play" and home.Visible then play()
 	elseif i.KeyCode == Enum.KeyCode.Backspace then show("Play") end
 end)
-local function matchOn() return MS:GetAttribute("Mode") == "Match" end
-MS:GetAttributeChangedSignal("Mode"):Connect(function() if matchOn() then visited = false; setOpen(false) end end)
+-- which menu is up: none in a match, this one in a lobby and before you've been into the testing ground
+local function settle()
+	if matchOn() then visited = false; result = nil; setOpen(false)
+	elseif MS:GetAttribute("Room") then if open then show("Play") else setOpen(true) end
+	elseif open and (now == "Play" or now == "Custom") then show(now) end
+end
+MS:GetAttributeChangedSignal("Mode"):Connect(settle)
+MS:GetAttributeChangedSignal("Room"):Connect(settle)
+lobbyState:GetAttributeChangedSignal("Active"):Connect(settle)
+MS:GetAttributeChangedSignal("Practice"):Connect(function() if MS:GetAttribute("Practice") and not matchOn() then visited = true; setOpen(false) end end)
 plr:GetAttributeChangedSignal("InMenu"):Connect(function() -- back from a match without a loadout: here, not the side menu
-	if plr:GetAttribute("InMenu") and not plr:GetAttribute("TestSide") and not visited then setOpen(true) end
+	if plr:GetAttribute("InMenu") and (MS:GetAttribute("Room") or not plr:GetAttribute("TestSide") and not visited) then setOpen(true) end
 end)
-if matchOn() then open = true; setOpen(false) else setOpen(true) end
+if matchOn() or visited then open = true; setOpen(false) else setOpen(true) end
 
 -- ===== unpack the picture =====
 -- First a small quick copy, then the sharp one over it, a tile at a time (an editable image can be 1024 wide at most).
@@ -345,7 +482,7 @@ task.spawn(function()
 	local ok, err = pcall(function()
 		tile(require(RS:WaitForChild("MenuPicture")), 0, 0, 1, 1, 1)
 		pictured = true
-		dim(PAGES[now] and 0.35 or 1)
+		dim(home.Visible and 1 or 0.35)
 	end)
 	if not ok then warn("MainMenu: no picture, plain night sky instead: " .. tostring(err)); return end
 	ok, err = pcall(function()

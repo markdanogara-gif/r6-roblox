@@ -253,9 +253,9 @@ local function poseViewmodel(root)
 	-- arms: right hand on the grip, left on the handguard (or busy with the reload)
 	local view = cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0)
 	Arms.Pose(arms, 1, rl and rl.rightPose or "Grip", root * (rl and rl.right or spec.RightHand), Arms.Shoulder(view, 1))
-	if Melee.Knife() then Arms.Hide(arms, -1) -- that arm is stabbing (MeleeClient)
+	if Melee.Knife() or _G.VaultHand then Arms.Hide(arms, -1) -- that arm is stabbing (MeleeClient) or on a ledge (FPControls)
 	else Arms.Pose(arms, -1, pose, root * lHand, Arms.Shoulder(view, -1)) end
-	Near.Shrink(vm) -- last: the same picture, drawn too close to you for a wall to cut into it
+	Near.Shrink(vm, (view.Position - (root * CFrame.new(spec.Muzzle)).Position).Magnitude + 0.25) -- last: the same picture, drawn too close to you for a wall to cut into it
 end
 
 -- ===== equip / unequip =====
@@ -339,13 +339,19 @@ end)
 if plr.Character then hookChar(plr.Character) end
 
 -- ===== reload =====
+-- the finer sounds are GunSound's; without it the old three stand in
+local OLD = {BoltBack = "Chamber", Slide = "Chamber", PumpBack = "Chamber", ShellIn = "MagIn", BoltHome = false, PumpHome = false}
+local function handle(key, vol)
+	if OLD[key] ~= nil and not RS.Guns:FindFirstChild("GunSound") then key = OLD[key] end
+	if key then named(key, vol) end
+end
 local function rack(case) -- work the pump; case = there's a spent one to throw out
 	pumpT = os.clock()
 	ejected = not case
 	named("Chamber", 0.7, 0.9)
 end
 local function reload()
-	if not cur or reloading or os.clock() - pumpT < 0.4 then return end
+	if not cur or reloading or os.clock() - pumpT < 0.4 or plr:GetAttribute("Vaulting") then return end
 	local a = ammo[cur]
 	local full = g.Mag + (g.Chamber and 1 or 0)
 	if a[1] >= full or a[2] <= 0 then return end
@@ -363,14 +369,17 @@ local function reload()
 	local function still() return reloading and reloadT0 == myT0 and cur == id end
 	if gg.ReloadShell then -- the count comes from the server as each one goes in
 		for i = 1, shells do
-			task.delay(gg.ReloadStart + gg.ReloadShell * (i - 0.4), function() if still() then named("MagIn", 0.45, 1.5) end end)
+			task.delay(gg.ReloadStart + gg.ReloadShell * (i - 0.4), function() if still() then handle("ShellIn", 0.5) end end)
 		end
-		if reloadEmpty then for _, t in ipairs({0.1, gg.ReloadStart + gg.ReloadShell * 0.75}) do task.delay(t, function() if still() then named("Chamber", 0.6, 0.9) end end) end end -- pump back, pump closed
+		if reloadEmpty then -- pump back, first shell in the chamber, pump closed
+			task.delay(0.12, function() if still() then handle("PumpBack", 0.6) end end)
+			task.delay(gg.ReloadStart + gg.ReloadShell * 0.8, function() if still() then handle("PumpHome", 0.6) end end)
+		end
 		task.delay(reloadDur, function() if still() then reloading = false; showAmmo() end end)
 		return
 	end
-	for _, c in ipairs(Reload.Cues(gg, reloadDur, reloadEmpty)) do -- in time with the hands
-		task.delay(c[1], function() if still() then named(c[2], c[2] == "MagOut" and 0.5 or 0.6) end end)
+	for _, c in ipairs(Reload.Cues(gg, spec, reloadDur, reloadEmpty)) do -- in time with the hands
+		task.delay(c[1], function() if still() then handle(c[2], c[2] == "MagOut" and 0.5 or 0.6) end end)
 	end
 	task.delay(reloadDur, function()
 		if not still() then return end
@@ -440,9 +449,9 @@ local function shoot()
 		local res = workspace:Raycast(cf.Position, d * C.Shared.MaxRange, params)
 		if res and _G.BulletHole then _G.BulletHole(res, d, g.Pellets and seed + i or seed) end -- shown at once, before the server answers
 		if res then Fx.Impact(res.Position, res.Normal, res.Instance) end
-		if muzzle then Fx.Tracer(cur, muzzle.Position, res and res.Position or cf.Position + d * C.Shared.MaxRange, true) end
+		if muzzle and not g.Quiet then Fx.Tracer(cur, muzzle.Position, res and res.Position or cf.Position + d * C.Shared.MaxRange, true) end
 	end
-	if muzzle then Fx.Flash(muzzle, flashSize(g, vm), true, muzzleNow) end
+	if muzzle and not g.Quiet then Fx.Flash(muzzle, flashSize(g, vm), true, muzzleNow) end
 	if spec.Moves and spec.Moves.Pump then
 		local id = cur
 		task.delay(0.12, function() if cur == id and lastShot == now then rack(true) end end)
@@ -537,12 +546,13 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 			reloading = false
 			nextShot = now + 0.25 -- (time to close the pump on the first one)
 		end
-		if trigger and not free and not reloading and not Melee.State() and now >= nextShot then
+		local over = plr:GetAttribute("Vaulting") -- hands full: no shooting or aiming on the way over
+		if trigger and not free and not over and not reloading and not Melee.State() and now >= nextShot then
 			shoot()
 			nextShot = (now - nextShot > g.Rate) and (now + g.Rate) or (nextShot + g.Rate)
 			if mode() ~= "Auto" then trigger = false end
 		end
-		local want = (aiming and not reloading and not Melee.State() and not free) and 1 or 0
+		local want = (aiming and not reloading and not Melee.State() and not free and not over) and 1 or 0
 		-- coming straight out of a sprint (or right-clicking during one) the sights come up ~1.8x slower
 		local slow = (want == 1 and (sprintK > 0.15 or os.clock() - lastSprintT < 0.35)) and 1.8 or 1
 		adsK = math.clamp(adsK + (want == 1 and 1 or -1) * dt / (g.AdsTime * slow), 0, 1)
@@ -609,6 +619,6 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	kick += (0 - kick) * math.min(1, dt * 18)
 	-- is there a wall where the barrel would be?
 	local hipAt, k = Vector3.new(g.HipOffset[1], g.HipOffset[2], g.HipOffset[3]), ease(adsK)
-	Near.Press(dt, cam.CFrame, (hipAt + spec.Muzzle):Lerp(spec.Muzzle - spec.Sight - Vector3.new(0, 0, g.EyeDist), k), plr.Character)
+	Near.Press(dt, cam.CFrame, (hipAt + spec.Muzzle):Lerp(spec.Muzzle - spec.Sight - Vector3.new(0, 0, g.EyeDist), k))
 	poseViewmodel(vmRoot())
 end)

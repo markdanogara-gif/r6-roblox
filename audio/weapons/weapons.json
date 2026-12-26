@@ -1,0 +1,182 @@
+{
+ "fire-ridgeback": {
+  "len": 0.62,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-m4": {
+  "len": 0.66,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-r4c": {
+  "len": 0.58,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-ak12": {
+  "len": 0.7,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-f2": {
+  "len": 0.5,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-m590a1": {
+  "len": 1.1,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-tcsg12": {
+  "len": 0.92,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-smg11": {
+  "len": 0.42,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-p9": {
+  "len": 0.5,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "supp-rifle": {
+  "len": 0.45,
+  "peak_db": -4.0,
+  "loop": false
+ },
+ "supp-pistol": {
+  "len": 0.38,
+  "peak_db": -4.0,
+  "loop": false
+ },
+ "supp-shotgun": {
+  "len": 0.65,
+  "peak_db": -4.0,
+  "loop": false
+ },
+ "tail-indoor": {
+  "len": 0.75,
+  "peak_db": -5.0,
+  "loop": false
+ },
+ "tail-outdoor": {
+  "len": 2.1,
+  "peak_db": -5.0,
+  "loop": false
+ },
+ "tail-far": {
+  "len": 1.699,
+  "peak_db": -4.0,
+  "loop": false
+ },
+ "mag-out": {
+  "len": 0.42,
+  "peak_db": -5.0,
+  "loop": false
+ },
+ "mag-in": {
+  "len": 0.42,
+  "peak_db": -3.0,
+  "loop": false
+ },
+ "bolt-back": {
+  "len": 0.36,
+  "peak_db": -4.0,
+  "loop": false
+ },
+ "bolt-home": {
+  "len": 0.317,
+  "peak_db": -2.0,
+  "loop": false
+ },
+ "pump-back": {
+  "len": 0.34,
+  "peak_db": -3.0,
+  "loop": false
+ },
+ "pump-home": {
+  "len": 0.338,
+  "peak_db": -2.0,
+  "loop": false
+ },
+ "shell-in": {
+  "len": 0.36,
+  "peak_db": -5.0,
+  "loop": false
+ },
+ "slide": {
+  "len": 0.258,
+  "peak_db": -3.0,
+  "loop": false
+ },
+ "dry-fire": {
+  "len": 0.12,
+  "peak_db": -8.0,
+  "loop": false
+ },
+ "selector": {
+  "len": 0.1,
+  "peak_db": -10.0,
+  "loop": false
+ },
+ "casing-brass": {
+  "len": 0.55,
+  "peak_db": -8.0,
+  "loop": false
+ },
+ "casing-shell": {
+  "len": 0.5,
+  "peak_db": -9.0,
+  "loop": false
+ },
+ "melee-swing": {
+  "len": 0.256,
+  "peak_db": -7.0,
+  "loop": false
+ },
+ "knife-hit": {
+  "len": 0.3,
+  "peak_db": -3.0,
+  "loop": false
+ },
+ "drone-motor": {
+  "len": 2.0,
+  "peak_db": -12.0,
+  "loop": true
+ },
+ "drone-hop": {
+  "len": 0.28,
+  "peak_db": -6.0,
+  "loop": false
+ },
+ "drone-land": {
+  "len": 0.3,
+  "peak_db": -4.0,
+  "loop": false
+ },
+ "thermite-burn": {
+  "len": 1.848,
+  "peak_db": -3.0,
+  "loop": false
+ },
+ "defuser-beep": {
+  "len": 0.11,
+  "peak_db": -8.0,
+  "loop": false
+ },
+ "defuser-work": {
+  "len": 6.95,
+  "peak_db": -7.0,
+  "loop": false
+ },
+ "defuser-set": {
+  "len": 0.85,
+  "peak_db": -3.0,
+  "loop": false
+ }
+}

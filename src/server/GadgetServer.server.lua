@@ -440,22 +440,23 @@ function START.HardBreach(it, frame)
 	Sfx.Play("HardBreachArm", frame.Position)
 	task.spawn(function()
 		local t0 = os.clock()
-		while os.clock() - t0 < I.Fuse do -- the igniter light speeds up
-			task.wait(math.max(0.07, 0.4 * (1 - (os.clock() - t0) / I.Fuse)))
+		while os.clock() - t0 < I.Fuse do -- the igniter light blinks, faster and faster
+			task.wait(math.min(math.max(0.07, 0.2 * (1 - (os.clock() - t0) / I.Fuse)), math.max(0, t0 + I.Fuse - os.clock())))
 			if items[it.model] ~= it then return end
 			it.blink = not it.blink; light(it.model, it.blink and Color3.fromRGB(60, 14, 10) or nil)
 		end
-		Sfx.Play("HardBreachBurn", frame.Position)
+		local burn = Sfx.Play("HardBreachBurn", frame.Position)
 		local trims = {}
 		for _, e in ipairs(it.list) do if e[1].Name == "Trim" and e[2].Position.Magnitude < 1.3 then table.insert(trims, e[1]) end end
 		local glow = Instance.new("PointLight"); glow.Color = Color3.fromRGB(255, 150, 60); glow.Range = 14; glow.Brightness = 3; glow.Parent = it.model.PrimaryPart
 		t0 = os.clock()
 		for i, p in ipairs(trims) do -- it burns round the hole
 			while os.clock() - t0 < I.Burn * i / #trims do task.wait() end
-			if items[it.model] ~= it then return end
+			if items[it.model] ~= it then Sfx.Stop(burn); return end
 			p.Material = Enum.Material.Neon; p.Color = Color3.fromRGB(255, 170, 80)
 			if i % 2 == 0 then sparks(p.Position + frame.ZVector * 0.15, 12, Color3.fromRGB(255, 180, 90), 16, 0.14, 0.5) end
 		end
+		Sfx.Stop(burn) -- the recording is longer than the burn
 		if items[it.model] ~= it then return end
 		local owner = it.owner
 		remove(it)
@@ -497,6 +498,20 @@ end
 local lastPlace = {}
 use.OnServerEvent:Connect(function(plr, what, kind, origin, dir)
 	if what == "C4" then setOffC4(plr); return end
+	local body = plr.Character
+	if what == "Hold" or what == "Start" or what == "Stop" then -- only for what the others see (GadgetBodies): nothing is placed here
+		if not body then return end
+		if what ~= "Start" then body:SetAttribute("PlaceAt", nil) end
+		if what == "Stop" then return end
+		local ok = type(kind) == "string" and INFO[kind] and INFO[kind].way == "Place" and sideOf(plr) and alive(body) and (plr:GetAttribute(L.CountAttr(kind)) or 0) ~= 0
+		body:SetAttribute("HeldGadget", ok and kind or nil)
+		if what == "Start" and ok and finite(origin) and finite(dir) and dir.Magnitude > 0.5 then
+			local from = handOf(body, origin)
+			local frame = from and Gd.Find(kind, from, dir, chars())
+			body:SetAttribute("PlaceAt", frame or nil)
+		end
+		return
+	end
 	if what ~= "Place" or not INFO[kind] or INFO[kind].way ~= "Place" then return end
 	local side, char = sideOf(plr), plr.Character
 	if not side or not alive(char) or plr:GetAttribute("MatchFrozen") or (plr:GetAttribute(L.CountAttr(kind)) or 0) == 0 then return end
@@ -507,6 +522,7 @@ use.OnServerEvent:Connect(function(plr, what, kind, origin, dir)
 	local frame, hit = Gd.Find(kind, origin, dir, chars())
 	if not frame then return end
 	lastPlace[plr] = os.clock()
+	char:SetAttribute("HeldGadget", nil); char:SetAttribute("PlaceAt", nil)
 	local a = L.CountAttr(kind)
 	if plr:GetAttribute(a) > 0 then plr:SetAttribute(a, plr:GetAttribute(a) - 1) end
 	local model, list = Gd.Build(kind, true)

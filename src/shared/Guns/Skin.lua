@@ -17,7 +17,7 @@ for i = 1, BASE do digit[string.byte(ALPHABET, i)] = i - 1 end
 local MIRROR = {Hands = {"Grip", "Hold", "Support", "Open", "Press"}, SleeveAttack = {}, SleeveDefense = {},
 	Attacker = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}, Defender = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}}
 local SHINY = {Ridgeback = true, Hornet = true, Warden = true, M4 = true, R4C = true, AK12 = true, F2 = true, M590A1 = true, TCSG12 = true}
-local POLISHED = 3 -- how many guns stay polished at once: each keeps its pictures in the limited editable memory
+local POLISHED = 2 -- how many guns stay polished at once (a main gun and a sidearm): each keeps about 10 MB of pictures in the limited editable memory
 local CLOTH = {Hands = 0.85, SleeveAttack = 0.95, SleeveDefense = 0.95} -- how rough: without this they shine like plastic up close
 
 local slice = os.clock()
@@ -144,6 +144,10 @@ local function polish(name, parts, img)
 			local sw, sh, surface = picture(name .. "_Surface_")
 			keep[2] = image(sw, sh, channel(surface, sw, sh, 0)); maps.RoughnessMap = Content.fromObject(keep[2])
 			keep[3] = image(sw, sh, channel(surface, sw, sh, 1)); maps.MetalnessMap = Content.fromObject(keep[3])
+			if Skins:FindFirstChild(name .. "_Normal_1") then -- rounded edges, scratches and stamped marks. Short of memory, the gun does without
+				local fine, relief = pcall(function() return image(picture(name .. "_Normal_")) end)
+				if fine then keep[4] = relief; maps.NormalMap = Content.fromObject(relief) end
+			end
 		end
 		local look = AssetService:CreateSurfaceAppearanceAsync(maps)
 		local set = {}
@@ -154,7 +158,7 @@ local function polish(name, parts, img)
 		shiny[name] = set
 	end)
 	if not ok then
-		for i = SHINY[name] and 1 or 2, 3 do if keep[i] then keep[i]:Destroy() end end
+		for i = SHINY[name] and 1 or 2, 4 do if keep[i] then keep[i]:Destroy() end end
 		warn("Skin: " .. name .. " without polish: " .. tostring(err)); return
 	end
 	kept[name] = keep

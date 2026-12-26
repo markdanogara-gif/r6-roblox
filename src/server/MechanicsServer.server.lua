@@ -7,17 +7,19 @@ local INFINITE_REINFORCEMENTS = true -- test map: Mark asked for unlimited
 local MIN_INTEGRITY = 0.5 -- a soft wall with more than half its cells gone can't be reinforced
 
 -- Reinforcement sound: original soundalike of Mark's reference clip, built from free
--- Creator Store SFX (ProSoundEffects), timed to the same beats as the 5s hold animation.
+-- Creator Store SFX (ProSoundEffects), timed to the stages of the 4.5 s hold (Guns/Plate TIME).
 -- t = seconds into the hold; start skips the silent lead-in of each file.
 local REINFORCE_CUES = {
-	{t = 0.15, id = 9116785204, vol = 0.5, pitch = 1.0, start = 0.08}, -- unclip / pick up
-	{t = 1.30, id = 9116673944, vol = 0.6, pitch = 0.75, start = 0.0}, -- pressed against the wall
-	{t = 1.60, id = 9113451892, vol = 0.8, pitch = 0.6, start = 0.10}, -- extends up and down
-	{t = 2.60, id = 9116673944, vol = 0.9, pitch = 0.9, start = 0.0},  -- seats, clamps bite
-	{t = 2.80, id = 9118047781, vol = 0.6, pitch = 1.3, start = 0.08}, -- hands crank the jack
-	{t = 3.60, id = 9114854551, vol = 0.7, pitch = 1.0, start = 0.15}, -- lever pushed, rod extends
+	{t = 0.10, id = 9116785204, vol = 0.5, pitch = 1.0, start = 0.08},  -- picked up
+	{t = 0.80, id = 9116673944, vol = 0.7, pitch = 0.75, start = 0.0},  -- set against the wall
+	{t = 1.00, id = 9113451892, vol = 0.8, pitch = 0.6, start = 0.10},  -- springs up
+	{t = 1.62, id = 9113451892, vol = 0.8, pitch = 0.7, start = 0.10},  -- and on to the top
+	{t = 2.05, id = 9116673944, vol = 1.0, pitch = 0.9, start = 0.0},   -- hits the top
+	{t = 2.55, id = 9118047781, vol = 0.6, pitch = 1.3, start = 0.08},  -- first stroke of the lever
+	{t = 3.15, id = 9118047781, vol = 0.7, pitch = 1.4, start = 0.08},  -- second stroke
+	{t = 3.70, id = 9116673771, vol = 1.0, pitch = 0.85, start = 0.0},  -- the anchors fire through the wall
 }
-local REINFORCE_LOCK_CUE = {id = 9116673771, vol = 1.0, pitch = 0.85, start = 0.0} -- locked
+local REINFORCE_LOCK_CUE = {id = 9116673944, vol = 0.45, pitch = 1.2, start = 0.0} -- done
 
 local function playCue(parent, c)
 	local s = Instance.new("Sound")
@@ -29,6 +31,7 @@ local function playCue(parent, c)
 	s.Ended:Connect(function() s:Destroy() end)
 end
 local D = require(script.Parent.Destruction)
+local Plate = require(RS:WaitForChild("Guns"):WaitForChild("Plate"))
 local Sfx = require(RS:WaitForChild("Sfx")) -- event-driven sound cues (preloaded on every client)
 local remotes = RS:WaitForChild("MechRemotes")
 local MatchState = RS:WaitForChild("HUD"):WaitForChild("MatchState")
@@ -246,7 +249,7 @@ local function setupMap(map)
 	end
 	for _, p in ipairs(map:GetDescendants()) do
 		if p:IsA("BasePart") and p:GetAttribute("Reinforceable") then
-			local pr = addPrompt(p, "Reinforce", p:GetAttribute("Hatch") and "Hatch" or "Wall", 5) -- 5s, timed from Mark's reference clip
+			local pr = addPrompt(p, "Reinforce", p:GetAttribute("Hatch") and "Hatch" or "Wall", Plate.HOLD)
 			pr.Name = "ReinforcePrompt"
 			-- damaged walls can still be reinforced, unless more than half the panel is gone
 			p:GetAttributeChangedSignal("Integrity"):Connect(function()
@@ -259,22 +262,21 @@ local function setupMap(map)
 				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 				if not root then return end
 				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
-				local m = D.BuildPlate(w, h)
-				-- starts carried in front of the player (about 1.2 studs from them), then walked to the wall
-				m:SetAttribute("Carry", math.clamp((root.Position - cf.Position):Dot(cf.ZVector) - 1.8, 0.5, 3.5))
+				local m = D.BuildPlate(w, h, isHatch and p.Size.Y or p.Size.Z, D.PlateSeed(p))
+				-- starts carried in front of the player, then goes to the wall (on a hatch: down onto the floor)
+				m:SetAttribute("Carry", math.clamp((root.Position - cf.Position):Dot(cf.ZVector) - 1.3, 0.8, 3.5))
+				D.PlateStart(m, cf, w, h, isHatch, plr.UserId)
 				m.Parent = p.Parent
-				D.PlateStart(m, cf, w, h, isHatch)
 				local anchor = Instance.new("Part")
 				anchor.Name = "SoundAnchor"; anchor.Anchored = true; anchor.CanCollide = false; anchor.CanQuery = false
 				anchor.Transparency = 1; anchor.Size = Vector3.new(0.2, 0.2, 0.2); anchor.CFrame = cf
-				-- kept OUTSIDE the plate model: Pose/LockPlate expect every part in it to be a plate piece
+				-- kept outside the plate model, which is only plate pieces
 				anchor.Parent = workspace
 				m.Destroying:Connect(function() anchor:Destroy() end)
-				local t0, dur = os.clock(), pr.HoldDuration
+				local t0 = os.clock()
 				local cue = 1
 				local conn = RunService.Heartbeat:Connect(function()
 					local el = os.clock() - t0
-					D.Pose(m, cf, w, h, isHatch, math.clamp(el / dur, 0, 1))
 					while REINFORCE_CUES[cue] and el >= REINFORCE_CUES[cue].t do
 						playCue(anchor, REINFORCE_CUES[cue]); cue += 1
 					end
@@ -332,8 +334,7 @@ local function spawnDummy(spot)
 	d:PivotTo(spot.CFrame * CFrame.new(0, 3, 0))
 	d.Parent = workspace
 	d.Humanoid.Died:Connect(function()
-		for _, p in ipairs(d:GetChildren()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Color = Color3.fromRGB(120,40,40) end end
-		task.wait(3)
+		task.wait(5) -- as long as his body lies there (OperatorClient)
 		d:Destroy()
 		if spot:IsDescendantOf(workspace) and not inMatch() then spawnDummy(spot) end
 	end)
@@ -456,31 +457,55 @@ vaultBreak.OnServerEvent:Connect(function(plr, glass, dir)
 	D.Damage(glass, glass.Position, "melee", dir)
 end)
 
+-- somebody vaults: marked on the body with when and how long, for whoever draws it (VaultMotion.Body)
+local vaultMove = remotes:FindFirstChild("VaultMove")
+if not vaultMove then vaultMove = Instance.new("RemoteEvent"); vaultMove.Name = "VaultMove"; vaultMove.Parent = remotes end
+vaultMove.OnServerEvent:Connect(function(plr, long)
+	local char = plr.Character
+	if not alive(char) or type(long) ~= "number" or long ~= long then return end
+	char:SetAttribute("VaultTime", math.clamp(long, 0.3, 2)); char:SetAttribute("VaultAt", workspace:GetServerTimeNow())
+end)
+
+-- One call when the swing starts (its kind: others see it, a reload stops) and one when it lands (where from, which way).
+local Melee = require(RS:WaitForChild("Guns"):WaitForChild("Melee"))
+local swings = {} -- player -> when the last swing started
 remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
-	if not alive(char) or typeof(dir) ~= "Vector3" then return end
-	if frozen(plr) then return end
-	local now = os.clock(); if lastMelee[plr] and now - lastMelee[plr] < 0.5 then return end; lastMelee[plr] = now
-	if _G.GunCancelReload then _G.GunCancelReload(plr) end -- swinging the gun stops a reload
+	if not alive(char) or frozen(plr) then return end
+	local now = os.clock()
+	if type(origin) == "string" then
+		if not Melee.Swings[origin] or swings[plr] and now - swings[plr] < Melee.COOLDOWN - 0.15 then return end
+		swings[plr] = now
+		if _G.GunCancelReload then _G.GunCancelReload(plr) end -- swinging the gun stops a reload
+		char:SetAttribute("MeleeKind", origin); char:SetAttribute("MeleeSwing", (char:GetAttribute("MeleeSwing") or 0) + 1) -- (Guns/MeleeBody)
+		return
+	end
+	if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	if lastMelee[plr] and now - lastMelee[plr] < 0.5 then return end; lastMelee[plr] = now
+	if _G.GunCancelReload then _G.GunCancelReload(plr) end
 	origin = validOrigin(char, origin); if not origin then return end
-	local res = workspace:Raycast(origin, dir.Unit * 5, charParams(char))
-	local m = res and res.Instance:FindFirstAncestorOfClass("Model")
-	local h = m and m:FindFirstChildOfClass("Humanoid")
+	local team = plr:GetAttribute("HUDTeam")
+	local h, res = Melee.Find(origin, dir, {char}, function(m) -- someone beside the crosshair counts too, but not a teammate
+		local p = Players:GetPlayerFromCharacter(m)
+		return team ~= nil and (p or m):GetAttribute("HUDTeam") == team
+	end)
 	if not h and _G.Gadgets and _G.Gadgets.melee(origin, dir.Unit, res) then return end -- barbed wire (a person standing in it comes first)
-	if not res then return end
 	if h then
 		-- melee is a one-hit kill (Mark); tagged for the kill feed / +10 Melee Bonus in HUDServer
-		if h.Health > 0 then
-			h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitGun", "Melee"); h:SetAttribute("LastHitHead", false)
-			h:TakeDamage(h.Health + 1)
-		end
+		h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitGun", "Melee"); h:SetAttribute("LastHitHead", false)
+		h:TakeDamage(h.Health + 1)
+		local torso = h.Parent:FindFirstChild("HumanoidRootPart")
+		if Sfx.CUES.KnifeHit and torso then Sfx.Play("KnifeHit", torso.Position) end
 		remotes.Hit:FireClient(plr, false); return
 	end
+	if not res then return end
+	local m = res.Instance:FindFirstAncestorOfClass("Model")
+	if m and m:FindFirstChildOfClass("Humanoid") then return end -- already dead
 	D.Damage(res.Instance, res.Position, "melee", dir.Unit)
 end)
 
 -- ===== breach charge =====
--- Placed by holding Interact for BreachCharge.PLACE_TIME (2 s) with the charge out; the client plays the
+-- Placed by holding Fire for BreachCharge.PLACE_TIME (2 s) with the charge out; the client plays the
 -- fold-out animation in your hands, then this puts the unfolded charge flat on the surface.
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
 remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
@@ -493,13 +518,7 @@ remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 	if not res or res.Instance:FindFirstAncestorOfClass("Model") and res.Instance:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return end
 	if left > 0 then plr:SetAttribute("Has_Breach", left - 1) end
 	local n = res.Normal
-	-- +Z of the charge points out of the surface; on floors/ceilings (hatches) "up" follows your aim
-	local up = Vector3.yAxis
-	if math.abs(n.Y) > 0.9 then
-		up = Vector3.new(dir.X, 0, dir.Z)
-		up = up.Magnitude > 0.01 and up.Unit or Vector3.zAxis
-	end
-	local frame = CFrame.lookAt(res.Position + n * 0.01, res.Position - n, up)
+	local frame = BC.Frame(res.Position, n, dir)
 	local c, list = BC.Build(true)
 	c.Name = "BreachCharge"
 	BC.Pose(list, frame, 1)
@@ -528,7 +547,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(plr)
 	if charges[plr] then charges[plr]:Destroy() end
-	charges[plr], lastFire[plr], lastMelee[plr] = nil, nil, nil
+	charges[plr], lastFire[plr], lastMelee[plr], swings[plr] = nil, nil, nil, nil
 end)
 
 local function refill(p)
@@ -537,6 +556,37 @@ local function refill(p)
 end
 Players.PlayerAdded:Connect(function(p) refill(p); p.CharacterAdded:Connect(function() refill(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(function() refill(p) end) end
+
+-- ===== the dead are in nobody's way =====
+-- The body you see falls on each player's own screen (OperatorClient) and is only drawn. The character it came from is taken out
+-- of the world the moment it dies: fixed where it is, and nothing touches it, stands on it, is stopped by it or sees it: people,
+-- bots, bullets, grenades, gadgets, drones. It gets a collision group of its own because a dying Humanoid turns its limbs' CanCollide
+-- back on. Players', match bots' and targets' characters alike.
+do
+	local PS = game:GetService("PhysicsService")
+	if not PS:IsCollisionGroupRegistered("Corpse") then PS:RegisterCollisionGroup("Corpse") end
+	local function apart()
+		for _, g in ipairs(PS:GetRegisteredCollisionGroups()) do PS:CollisionGroupSetCollidable("Corpse", g.name, false) end
+	end
+	apart()
+	local function layDown(h)
+		local char = h.Parent
+		if not char then return end
+		apart() -- (a group may have been added since)
+		h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff; h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		local block = not Players:GetPlayerFromCharacter(char) -- targets and bots are plain blocks underneath: never seen, even by who's too far off to be shown the fall
+		local function out(d)
+			if not d:IsA("BasePart") then return end
+			d.Anchored = true; d.CanCollide = false; d.CanQuery = false; d.CanTouch = false; d.CollisionGroup = "Corpse"
+			if block then d.Transparency = 1 end
+		end
+		for _, d in ipairs(char:GetDescendants()) do out(d) end
+		char.DescendantAdded:Connect(out)
+	end
+	local function watch(d) if d:IsA("Humanoid") then d.Died:Connect(function() layDown(d) end) end end
+	workspace.DescendantAdded:Connect(watch)
+	for _, d in ipairs(workspace:GetDescendants()) do watch(d) end
+end
 
 -- ===== lean + stance (body pose) =====
 -- Players don't see this body (OperatorClient draws an operator over it), but it's what bullets hit and what bumps into things.

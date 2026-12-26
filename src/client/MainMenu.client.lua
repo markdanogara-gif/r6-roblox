@@ -230,7 +230,7 @@ go.Text = "Play"; go.TextSize = 70; go.FontFace = FB; go.TextColor3 = INK
 go.MouseEnter:Connect(function() go.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end)
 go.MouseLeave:Connect(function() go.BackgroundColor3 = LAMP end)
 
-local picker = box(big, "TextButton", UDim2.fromOffset(28, 26), UDim2.fromOffset(290, 54), NIGHT, 0.12); picker.ZIndex = 3
+local picker = box(big, "TextButton", UDim2.fromOffset(28, 26), UDim2.fromOffset(330, 54), NIGHT, 0.12); picker.ZIndex = 3
 local pickerLine = outline(picker, EDGE, 2)
 picker.MouseEnter:Connect(function() pickerLine.Color = LAMP end); picker.MouseLeave:Connect(function() pickerLine.Color = EDGE end)
 text(picker, "Change gamemode", 26, FS, WHITE, UDim2.fromOffset(18, 12))
@@ -269,16 +269,16 @@ other.MouseButton1Click:Connect(function() if not plr:GetAttribute("Queue") then
 local function gunPicture()
 	local old = locker:FindFirstChild("Gun")
 	if old then old:Destroy() end
-	local v = box(locker, "ViewportFrame", UDim2.new(1, -20, 0, 12), UDim2.fromOffset(240, 176), nil, 1); v.AnchorPoint = Vector2.new(1, 0); v.Name = "Gun"; v.ZIndex = 3
-	v.Ambient = Color3.fromRGB(190, 195, 205); v.LightColor = Color3.fromRGB(255, 246, 232); v.LightDirection = Vector3.new(1, -1.4, -0.8)
+	local v = box(locker, "ViewportFrame", UDim2.new(1, -20, 0, 8), UDim2.fromOffset(290, 184), nil, 1); v.AnchorPoint = Vector2.new(1, 0); v.Name = "Gun"; v.ZIndex = 3
+	v.Ambient = Color3.fromRGB(235, 240, 250); v.LightColor = Color3.fromRGB(255, 246, 232); v.LightDirection = Vector3.new(1, -0.8, -0.4) -- from the side it is seen from
 	local model, parts = require(RS.Guns:WaitForChild("Models")).Build("Hornet", true)
 	for _, e in ipairs(parts) do e[1].CFrame = e[2] end
 	model.Parent = v
 	local cf, size = model:GetBoundingBox()
 	local c = Instance.new("Camera"); c.FieldOfView = 20; c.Parent = v; v.CurrentCamera = c
 	local dir = Vector3.new(-1, 0.12, 0.12).Unit
-	local need = math.max(size.Y, size.Z * 176 / 240) * 1.12
-	c.CFrame = CFrame.lookAt(cf.Position + dir * (need / 2 / math.tan(math.rad(10)) + size.Magnitude / 2), cf.Position)
+	local need = math.max(size.Y, size.Z * 184 / 290) * 1.04
+	c.CFrame = CFrame.lookAt(cf.Position + dir * (need / 2 / math.tan(math.rad(10)) + size.X / 2), cf.Position)
 end
 task.spawn(function() require(RS:WaitForChild("Guns"):WaitForChild("Skin")).OnReady("Hornet", gunPicture) end)
 

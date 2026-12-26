@@ -16,6 +16,19 @@ for big in (False,True):
  col=bpy.data.collections.new(name);bpy.context.scene.collection.children.link(col)
  offset=.28 if big else -.28
  def mesh(label,v,f,shade):
+  # Clear the whole rear aperture from the 2.5x ADS eye, including rail and fasteners.
+  if big:
+   def flare(x,y,z):
+    depth=max(0,.043-z)
+    if label=='Riser': return (x,y-.13*depth if y>.05 else y,z)
+    if label=='Rail shoe': return (x,y,z)
+    if label in ('Lug','Socket'):
+     shift=.126*depth+.006
+     return (x+math.copysign(shift*.707,x),y+math.copysign(shift*.707,y-.212),z)
+    if label in ('Ear','Inset'): return (x,y,z)
+    scale=1+depth*1.62
+    return (x*scale,.212+(y-.212)*scale,z)
+   v=[flare(*pt) for pt in v]
   m=bpy.data.meshes.new(label);m.from_pydata(v,[],f);m.update()
   o=bpy.data.objects.new(label,m);col.objects.link(o);o.location.x=offset
   mat=bpy.data.materials.get(shade) or bpy.data.materials.new(shade)
@@ -63,9 +76,20 @@ for big in (False,True):
      norm.append(q(a*.5+.5)+q(b*.5+.5));uv.append(''.join(map(q,dict(body=(.13,.46) if big else (.43,.04),black=(.85,.28),edge=(.04,.58))[o.active_material.name])))
     tri.append(pack(idx[k]))
  lo=Vector(map(min,zip(*pts)));hi=Vector(map(max,zip(*pts)));size=hi-lo
+ if big:
+  from mathutils.bvhtree import BVHTree
+  ids=[alphabet.index(x)*base+alphabet.index(y) for x,y in tri]
+  tree=BVHTree.FromPolygons(pts,[ids[i:i+3] for i in range(0,len(tri),3)],all_triangles=True)
+  eye=Vector((0,.212,.764))
+  hits=0
+  for j in range(360):
+   a=math.radians(j)
+   for k in range(1,41):
+    r=.085*k/40
+    if tree.ray_cast(eye,Vector((r*cos(a),r*sin(a),-.72)))[0] is not None: hits+=1
+  print('Blocked ADS rays:',hits,'of 14400')
+  assert hits==0
  print(name,len(pts),len(tri)//3)
  out.append('%s={size=%s,c=%s,verts="%s",uvs="%s",normals="%s",tris="%s"},'%(name,vec(size),vec((hi+lo)/2),''.join(q((p[j]-lo[j])/size[j]) for p in pts for j in range(3)),''.join(uv),''.join(norm),''.join(tri)))
 for i,d in enumerate(out[2:],5): (src/f'Skins/Attach_Mesh{i}.lua').write_text('\n'.join(out[:2]+[d,'}']))
-bpy.ops.wm.save_as_mainfile(filepath=str(root/'Umbra Optics.blend'))
-
-
+bpy.ops.wm.save_as_mainfile(filepath=str(root/'Umbra Optics v2.blend'))

@@ -4,6 +4,7 @@
 # rail). Where they go on each gun is in Guns/Attachments.
 import sys, kit
 from siege import *
+from finish import mat
 
 def tube(m, prof, y=0, z=0, n=36): # turned ring: closed profile of (distance along -Z, radius)
     v, f, k = [], [], len(prof)
@@ -57,8 +58,51 @@ def scope(M): # 2.5x prism scope: short and fat, open all the way through so the
     cyl(D, .043, .05, (0, y + .1285, -.095), 'y', 20, .006); cyl(S, .036, .018, (0, y + .1605, -.095), 'y', 20, .004); box(R, (.045, .004, .007), (0, y + .17, -.095), .001, seg=1)
     cyl(D, .043, .05, (.1335, y, -.095), 'x', 20, .006); cyl(S, .036, .018, (.1635, y, -.095), 'x', 20, .004); box(R, (.004, .045, .007), (.173, y, -.095), .001, seg=1)
     prism(R, [(-.24, y + .134), (-.33, y + .134), (-.33, y + .144), (-.24, y + .142)], .03, bev=.003); box(W, (.05, .002, .006), (0, y + .1395, -.30), 0)
-def holosight(M):
-    holo(M['plast'], M['black'], 0, 0)
+def fillet(pts, n=5): # (x, y, corner radius) -> a rounded outline
+    out = []
+    for i, (x, y, r) in enumerate(pts):
+        p, a, b = Vector((x, y)), Vector(pts[i - 1][:2]), Vector(pts[(i + 1) % len(pts)][:2])
+        if not r: out.append((x, y)); continue
+        u, v = (a - p).normalized(), (b - p).normalized(); h = u.angle(v) / 2; c = p + (u + v).normalized() * (r / math.sin(h))
+        s, e = p + u * (r / math.tan(h)) - c, p + v * (r / math.tan(h)) - c; t = s.angle_signed(e)
+        for k in range(n + 1): q = s.copy(); q.rotate(Matrix.Rotation(-t * k / n, 2)); out.append(tuple(c + q))
+    return out
+def slab(m, pts, z0, z1, bev=.006, seg=2): # an outline seen from behind, z0 the end nearer the shooter
+    n = len(pts); v = [(x, y, z) for z in (z0, z1) for x, y in pts]
+    o = fromdata(v, [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)], m, False)
+    bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
+    return bevel(o, bev, seg)
+def window(w0, w1, h, y, r): return fillet([(-w1 / 2, y - h / 2, r), (w1 / 2, y - h / 2, r), (w0 / 2, y + h / 2, r), (-w0 / 2, y + h / 2, r)]) # w0 across the top, w1 across the bottom
+def raised(m, text, w, x, y, z, up): # letters standing out of a face that looks at the shooter
+    cu = bpy.data.curves.new('t', 'FONT'); cu.body = text; cu.font = bpy.data.fonts.load(F_BOLD, check_existing=True); cu.extrude = .5; cu.resolution_u = 3; cu.align_x = 'CENTER'
+    t = bpy.data.objects.new('t', cu); bpy.context.collection.objects.link(t); bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(t.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(t)
+    k = w / (max(v.co.x for v in me.vertices) - min(v.co.x for v in me.vertices)); me.transform(Matrix.Translation((x, y, z)) @ Matrix.Diagonal((k, k, up * 2, 1)))
+    me.materials.clear(); return obj(me, m)
+F_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+def holosight(M): # from Mark's picture: a thick round-shouldered hood over a wide window, and a flat back plate with four screws under it. Black.
+    H = mat('holo', '1b1c1e', .5, .25, .3, '6d7072', grain=.05, bump=.25, bscale=120, scratch=.25, dust=.1)
+    P = mat('holoplate', '232426', .62, .05, .25, '6a6c6e', grain=.06, bump=.5, bscale=125, scratch=.2, dust=.12)
+    K, S = mat('holodark', '0b0b0c', .8, 0, .1, '2a2a2b', bump=.2, scratch=0, dust=.06), mat('holoscrew', '3a3c3e', .4, .6, .5, '9a9c9e', bump=.1)
+    y = .262; clamp(H, S, 0, .30, .045)
+    hood = slab(H, fillet([(-.150, .035, .012), (.134, .035, .012), (.133, .20, .05), (.131, .374, .054), (-.131, .374, .054), (-.133, .205, .03), (-.150, .178, .03)]), .075, -.115, .008, 3)
+    cut(hood, slab(H, window(.222, .214, .150, y, .028), .5, -.5, 0))
+    lip = slab(H, fillet([(-.143, .035, .01), (.127, .035, .01), (.127, .20, .05), (.125, .366, .050), (-.125, .366, .050), (-.127, .207, .03), (-.143, .181, .03)]), .086, .06, .005) # the rounded rim's inner step
+    cut(lip, slab(H, window(.228, .220, .156, y, .030), .5, -.5, 0))
+    for w, h, r, z0, z1 in ((.226, .154, .028, .068, -.10), (.220, .147, .026, .040, -.06)): # dark bezels, stepping in to the glass
+        b = slab(K, window(w, w - .006, h, y, r), z0, z1, .003, 1); cut(b, slab(K, window(w - .012, w - .022, h - .012, y, r * .8), .5, -.5, 0))
+    slab(H, fillet([(-.140, .035, .012), (.126, .035, .012), (.126, .160, .016), (-.140, .160, .016)]), .185, -.10, .008) # the works behind the window
+    slab(K, fillet([(-.128, .045, .008), (.116, .045, .008), (.116, .166, .010), (-.128, .166, .010)]), .190, .15, .003, 1) # the dark gap round the plate
+    slab(P, fillet([(-.108, .050, .010), (.104, .050, .010), (.104, .158, .012), (.080, .163, .02), (-.066, .163, .02), (-.084, .156, .02), (-.108, .156, .008)]), .200, .16, .004) # back plate
+    for x, yy, a in ((-.083, .136, 12), (.082, .138, 40), (-.083, .069, -20), (.082, .069, 5)):
+        cyl(K, .0165, .004, (x, yy, .2005), 'z', 20, 0); h = cyl(S, .0135, .008, (x, yy, .202), 'z', 20, .002)
+        for q in (0, 90): cut(h, xf(box(S, (.017, .0042, .008), (0, 0, 0), 0), (x, yy, .207), (0, 0, a + q)))
+    raised(P, 'Holographic', .158, 0, .091, .200, .0032)
+    slab(K, fillet([(-.140, .150, .004), (-.098, .150, .004), (-.098, .178, .006), (-.140, .178, .006)]), .180, .08, .004, 1); box(H, (.012, .022, .05), (-.119, .166, .158), .003, seg=1) # catch, top left
+    for z in (.155, .108): box(K, (.012, .036, .036), (-.144, .098, z), .006) # brightness buttons
+    for z, yy in ((.02, .08), (-.085, .08)):
+        for s in (-1, 1): cyl(S, .014, .010, (s * .137 - (.010 if s < 0 else 0), yy, z), 'x', 14, .003)
+    cyl(H, .030, .235, (0, .066, -.130), 'x', 20, .008); cyl(S, .024, .014, (.122, .066, -.130), 'x', 16, .003) # battery tube across the front
 def ironrear(M):
     D, S = M['black'], M['grey']; y = .165
     prism(D, [(.07, 0), (-.07, 0), (-.07, .03), (-.03, .045), (.05, .045), (.07, .03)], .13, bev=.007); cyl(S, .013, .15, (0, .015, .03), 'x', 8, .003); cyl(S, .024, .016, (.074, .03, -.03), 'x', 14, .003)

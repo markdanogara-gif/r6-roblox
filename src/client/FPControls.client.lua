@@ -213,7 +213,7 @@ UIS.InputBegan:Connect(function(input, gp)
 	if _G.Rappelling and (Binds.is(input, "Sprint") or Binds.is(input, "Crouch") or Binds.is(input, "Prone")) then return end -- RappelClient's
 	if Binds.is(input, "Sprint") then
 		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
-		if UIS:IsKeyDown(Enum.KeyCode.W) and stance ~= "Prone" and roomFor("Stand") then
+		if UIS:IsKeyDown(Enum.KeyCode.W) and not Binds.down("Fire") and stance ~= "Prone" and roomFor("Stand") then
 			if stance == "Crouch" then stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance) end
 			sprinting = true
 			if lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- sprinting cancels the lean at once
@@ -392,6 +392,7 @@ _G.StandUp = function() -- on your feet, if there's room (RappelClient)
 end
 _G.MechCursorFree = function() return free or _G.MechMenuOpen == true end
 _G.MechSprinting = function() return sprinting end
+_G.MechStopSprint = function() if sprinting then sprinting = false; updateStatus() end end -- pulling the trigger (GunClient)
 
 -- no jumping
 local function noJump(char)

@@ -127,8 +127,8 @@ end)
 
 -- ===== whoever is doing it =====
 local PALM = 0.16        -- how far the wrist is from what the palm is on
-local STAND = 1.75       -- how far from the wall you stand
-local REACH = 2.75       -- the hands never go further than this from the shoulders
+local STAND = 2.05       -- how far from the wall you stand
+local REACH = 2.9        -- the hands never go further than this from the shoulders
 
 local function drop()
 	if not hold then return end
@@ -161,7 +161,7 @@ local function spot(h, o, root)
 	local want
 	if h.hatch then
 		if o.frame.ZVector.Y < 0 then return nil end -- from underneath: stay where you are
-		want = o.frame * V(math.clamp(l.X, -1, 1), -o.h / 2 - 0.9, l.Z)
+		want = o.frame * V(math.clamp(l.X, -1, 1), -o.h / 2 - 0.45, l.Z)
 	else want = o.frame * V(h.x, l.Y, STAND) end
 	want = V(want.X, root.Position.Y, want.Z)
 	local way = want - root.Position
@@ -190,7 +190,7 @@ RunService:BindToRenderStep("ReinforceView", Enum.RenderPriority.Camera.Value - 
 	local f = Plate.Height(t)
 	local y = 3.4 - 1.0 * sm(t / 0.5)
 	y += (math.min(o.h * f, h.eye + 0.9) - y) * sm((t - 0.85) / 0.3)
-	y += (o.h / 2 - 0.15 - y) * sm((t - T.Top - 0.05) / 0.4)
+	y += (o.h / 2 + (h.hatch and 0.1 or 0.36) - y) * sm((t - T.Top - 0.05) / 0.4)
 	local at = o.frame * V(h.x, y - o.h / 2, 0.2)
 	local here = cam.CFrame.Position
 	if (at - here).Magnitude < 0.3 then return end
@@ -234,13 +234,14 @@ RunService:BindToRenderStep("Reinforce", Enum.RenderPriority.Camera.Value + 8, f
 	local rel = {}
 	if o then
 		-- bend down to set it, feel each knock
-		local dip = (h.hatch and 1.9 * sm(t / 0.5) * (1 - sm((t - 4.2) / 0.3))) or 0.75 * sm((t - 0.1) / 0.5) * (1 - sm((t - 1.0) / 0.6))
+		local kneel = h.hatch and h.to and sm((t - 0.1) / 0.6) * (1 - sm((t - 4.1) / 0.38)) or 0
+		local dip = h.hatch and 2.3 * kneel or 0.75 * sm((t - 0.1) / 0.5) * (1 - sm((t - 1.0) / 0.6))
 		local knock = 0
 		for _, k in ipairs({{T.Set, 0.05}, {T.Top, 0.05}, {T.Fire, 0.11}}) do
 			local d = t - k[1]
 			if d > 0 and d < 0.6 then knock += k[2] * math.exp(-d * 11) * math.sin(d * 55) end
 		end
-		cam.CFrame = CF(0, -math.min(dip, math.max(0, h.eye - 1.2)) + knock, 0) * cam.CFrame * CF(0, 0, -knock * 0.6)
+		cam.CFrame = CF(o.frame.YVector * (h.hatch and 1.45 * kneel or 0)) * CF(0, -(h.hatch and dip or math.min(dip, math.max(0, h.eye - 1.2))) + knock, 0) * cam.CFrame * CF(0, 0, -knock * 0.6)
 
 		local f, base = Plate.Height(t), o.frame * Plate.Base(o.h, t, o.carry)
 		local top = risen(o, o.h - 0.28, f) - o.h / 2
@@ -266,14 +267,16 @@ RunService:BindToRenderStep("Reinforce", Enum.RenderPriority.Camera.Value + 8, f
 		local palm = base * CF(h.x + 0.5, jackY - 0.3, 0.45 + PALM + 0.3 * (1 - sm(slap / 0.1)) * (slap < 0.1 and 1 or 0) + 0.02) * A(0, 0, rad(-8))
 		rel[1] = rel[1]:Lerp(palm, off)
 		h.fist = toJack > 0.75 and off < 0.35
+		h.kneel, h.shrug = kneel, toJack * (1 - off)
 	end
 	local out = math.max(1 - sm(t / 0.28), sm((t - 4.22) / 0.26))
 	for _, s in ipairs({-1, 1}) do
 		local home = cam.CFrame * HOME[s]
 		local at = rel[s] and rel[s]:Lerp(home, out) or home
-		local shoulder = Arms.Shoulder(cam.CFrame, s)
+		local shoulder = Arms.Shoulder(cam.CFrame, s):Lerp(cam.CFrame * V(s * 0.9, -1.2, 0.35), math.max(h.kneel or 0, s == 1 and h.shrug or 0))
 		local far = at.Position - shoulder
-		if far.Magnitude > REACH then at = at.Rotation + shoulder + far.Unit * REACH end
+		local reach = REACH + 0.4 * (h.kneel or 0)
+		if far.Magnitude > reach then at = at.Rotation + shoulder + far.Unit * reach end
 		Arms.Pose(h.rig, s, s == 1 and h.fist and "Hold" or "Press", at, shoulder)
 	end
 end)

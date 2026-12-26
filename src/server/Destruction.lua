@@ -65,7 +65,15 @@ end
 local wallRemote = game:GetService("ReplicatedStorage"):FindFirstChild("WallRemote")
 if not wallRemote then wallRemote = Instance.new("RemoteEvent"); wallRemote.Name = "WallRemote"; wallRemote.Parent = game:GetService("ReplicatedStorage") end
 local pieces = {}
-local function show(...) if #pieces < 90 then table.insert(pieces, {...}) end end
+local steelWay -- while a wall with steel behind it is hit: the way back out. Nothing flies on through the steel
+local function show(kind, at, ...)
+	if #pieces >= 90 then return end
+	local e = {kind, at, ...}
+	for i = 3, steelWay and #e or 0 do
+		if typeof(e[i]) == "Vector3" and e[i]:Dot(steelWay) < 0 then e[i] -= steelWay * (2 * e[i]:Dot(steelWay)) end
+	end
+	table.insert(pieces, e)
+end
 local function dust(at, color, n, size, speed)
 	show("dust", at.Position, color, n, size, speed)
 end
@@ -1565,10 +1573,10 @@ local function blastWall(data, pos, radius, normal, square)
 	local front = ct >= 0 and 1 or -1
 	if normal and math.abs(normal:Dot(tW)) > 0.5 then front = normal:Dot(tW) > 0 and 1 or -1 end
 	local push = tW * -front
-	if data.panel:GetAttribute("Reinforced") and not square then push = -push end -- steel behind it: everything comes back out
 	local dt = math.max(0, math.abs(ct) - data.thick / 2)
 	local r = dt < radius and math.sqrt(radius * radius - dt * dt) or 0
 	if r < 0.3 then return end
+	steelWay = not square and D.SteelWay(data.panel) or nil
 	local pts = square and GEOM.square(c.X, c.Y, radius, 0.02)
 		or GEOM.torn(c.X, c.Y, r * 1.02, math.clamp(math.floor(2 * math.pi * r / 0.26), 14, 88), 0.3)
 	local far = GEOM.wider(pts, c, 0.12) -- the side it comes out of breaks a little further
@@ -1591,6 +1599,7 @@ local function blastWall(data, pos, radius, normal, square)
 	if data.removed - before > 0.5 then rubble(data, c, r, push) end
 	setIntegrity(data)
 	dust(sfx(pos), D.WALL.Plaster, 30, 1, 10)
+	steelWay = nil
 end
 
 -- scorched floor under an explosion (solid floors only: wooden planks can be blown away)
@@ -2342,6 +2351,7 @@ function D.SoftFace(p)
 	local e = onWall[p]
 	return e ~= nil and isSoft(p) and not (blastAt and e.frame:PointToObjectSpace(blastAt).Z > -0.05)
 end
+function D.SteelWay(wall) return onWall[wall] and -onWall[wall].frame.ZVector end
 local function hitSteel(e, pos, dir) -- the steel a bullet going that way meets, or nil (a hard breach went through there)
 	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Include; rp.FilterDescendantsInstances = {e.m}
 	return workspace:Raycast(pos - dir * 0.05, dir * 4, rp)
@@ -2401,11 +2411,16 @@ function D.Damage(part, pos, kind, dir, seed)
 	local e = wall and onWall[wall]
 	if not e then return damage(part, pos, kind, dir, seed) end
 	if wall:GetAttribute("Hatch") then
-		if kind == "melee" then strip(wall, -(dir or Vector3.zero)) else D.spark(pos) end
+		local hp = (wall:GetAttribute("HP") or 3) - (kind == "melee" and 3 or D.Shot and D.Shot.gun.Blast.Hatch * D.Shot.k or 0)
+		wall:SetAttribute("HP", hp)
+		if hp <= 0 then strip(wall, -(dir or Vector3.zero)) else D.spark(pos) end
 		return false
 	end
 	local steel = dir and dir.Magnitude > 0 and hitSteel(e, pos, dir.Unit)
-	local soft = damage(part, pos, kind, dir, seed)
+	steelWay = steel and -e.frame.ZVector or nil
+	local ok, soft = pcall(damage, part, pos, kind, dir, seed)
+	steelWay = nil
+	if not ok then warn("Destruction: " .. tostring(soft)) end
 	if not steel then return soft end
 	if kind == "bullet" then
 		table.insert(e.hits, {steel.Instance, steel.Position, steel.Normal, dir.Unit})
@@ -2414,11 +2429,30 @@ function D.Damage(part, pos, kind, dir, seed)
 	showHits(wall, e)
 	return false -- it stops at the steel
 end
+-- a shotgun's hole in a wall with steel behind it: cut wall by wall, so only that one's splinters come back out
+local endShot = D.EndShot
+function D.EndShot()
+	local shot = D.Shot
+	for data, list in pairs(shot and shot.walls or {}) do
+		local e = onWall[data.panel]
+		if e then
+			shot.walls[data] = nil
+			D.Shot = {gun = shot.gun, k = shot.k, walls = {[data] = list}}
+			steelWay = -e.frame.ZVector
+			local ok, err = pcall(endShot)
+			steelWay, D.Shot = nil, nil
+			if not ok then D.Quiet, D.Wear = nil, nil; warn("Destruction: " .. tostring(err)) end
+			showHits(data.panel, e)
+		end
+	end
+	D.Shot = shot
+	endShot()
+end
 local blast = D.Blast
 function D.Blast(pos, radius, opts)
 	blastAt = pos
 	local ok, err = pcall(blast, pos, radius, opts)
-	blastAt = nil
+	blastAt, steelWay = nil, nil
 	if not ok then warn("Destruction: " .. tostring(err)) end
 	for wall, e in pairs(onWall) do
 		local at = e.frame:PointToObjectSpace(pos)
@@ -2442,7 +2476,7 @@ function D.Blast(pos, radius, opts)
 				end
 				local data = panels[wall]
 				if data and data.decor then
-					local sheet = sootSheet(e.frame * CFrame.new(0, 0, -0.045), -1, s.X, s.Y, at.X, at.Y, math.sqrt(r2) * 1.15, D.SOOT.Back, function() return 0.1 end, {}, data.decor)
+					local sheet = sootSheet(e.frame * CFrame.new(0, 0, -0.045), -1, s.X, s.Y, at.X, at.Y, math.sqrt(r2) * 1.3, D.SOOT.Front, function() return 0.1 end, {}, data.decor)
 					if sheet then table.insert(e.soot, sheet.part) end
 					if #e.soot > 3 then table.remove(e.soot, 1):Destroy() end
 				end
@@ -2474,27 +2508,36 @@ local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own fram
 					for i = 1, steps do
 						local y0, hh = y - h / 2 + (i - 0.5) * h / steps, h / steps
 						local a, b = GEOM.squareHalf(r, y0 - hh / 2), GEOM.squareHalf(r, y0 + hh / 2)
-						local fine = math.abs(a - b) > 0.1 and 3 or 1
-						for j = 1, fine do
-							local yy, hf = y0 - hh / 2 + (j - 0.5) * hh / fine, hh / fine
-							local half = GEOM.squareHalf(r, yy)
-							if half > 0 then half += math.random() * 0.06 end
-							for side, e in ipairs(half > 0 and {{x - w / 2, math.min(x + w / 2, -half)}, {math.max(x - w / 2, half), x + w / 2}} or {{x - w / 2, x + w / 2}}) do
-								if e[2] - e[1] > 0.04 then
-									local q = p:Clone()
-									q.Size = Vector3.new(e[2] - e[1], hf, math.abs(Z.Z) * s.Z)
-									q.CFrame = frame * CFrame.new(c.X + (e[1] + e[2]) / 2, c.Y + yy, L.Z)
-									if fine > 1 then q:SetAttribute("Mesh", nil) end
-									q.Parent = m
-									if half > 0 and p.Name == "Sheet" and math.abs(e[side == 1 and 2 or 1]) < half + 0.01 then -- melted, blackened end
-										local k = q:Clone()
-										k.Name = "Slag"; k:SetAttribute("Mesh", nil); k.CanCollide = false; k.CanQuery = false; k.Color = BURNT; k.Material = Enum.Material.Slate
-										local len = 0.05 + math.random() * 0.12
-										k.Size = Vector3.new(len, hf * (0.8 + math.random() * 0.35), 0.17)
-										k.CFrame = frame * CFrame.new(c.X + (side == 1 and -half - len / 2 + 0.03 or half + len / 2 - 0.03), c.Y + yy, L.Z)
-										k.Parent = m
-									end
-								end
+						local fine = math.abs(a - b) > 0.1
+						-- what's left between `from` and `to` studs sideways of the hole's middle, on one side of it
+						local function piece(side, from, to, yy, hf, bare)
+							local lo = math.max(x - w / 2, side < 0 and -to or from)
+							local hi = math.min(x + w / 2, side < 0 and -from or to)
+							if hi - lo < 0.04 then return end
+							local q = p:Clone()
+							q.Size = Vector3.new(hi - lo, hf, math.abs(Z.Z) * s.Z)
+							q.CFrame = frame * CFrame.new(c.X + (lo + hi) / 2, c.Y + yy, L.Z)
+							if bare then q:SetAttribute("Mesh", nil) end
+							q.Parent = m
+							return true
+						end
+						local function slag(side, half, yy, hf) -- the melted, blackened end
+							local k = p:Clone()
+							k.Name = "Slag"; k:SetAttribute("Mesh", nil); k.CanCollide = false; k.CanQuery = false; k.Color = BURNT; k.Material = Enum.Material.Slate
+							local len = 0.05 + math.random() * 0.12
+							k.Size = Vector3.new(len, hf * (0.8 + math.random() * 0.35), 0.17)
+							k.CFrame = frame * CFrame.new(c.X + side * (half + len / 2 - 0.03), c.Y + yy, L.Z)
+							k.Parent = m
+						end
+						local whole = math.max(a, b) + (fine and 0.04 or math.random() * 0.06)
+						if whole < 0.1 then whole = 0 end
+						for _, side in ipairs({-1, 1}) do
+							local there = piece(side, whole, math.huge, y0, hh)
+							for j = 1, fine and 3 or 1 do
+								local yy, hf = fine and y0 - hh / 2 + (j - 0.5) * hh / 3 or y0, fine and hh / 3 or hh
+								local half = fine and GEOM.squareHalf(r, yy) or whole
+								if fine then there = piece(side, half, whole, yy, hf, true) or there end
+								if there and half > 0 and p.Name == "Sheet" then slag(side, half, yy, hf) end
 							end
 						end
 					end

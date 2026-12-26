@@ -21,7 +21,7 @@ P.TIME = {
 }
 local T = P.TIME
 local PACK = 0.24        -- how small it is packed (share of its height)
-local LEVER = 0.82       -- the lever, as a share of the size it was modelled
+local LEVER = 0.7       -- the lever, as a share of the size it was modelled
 P.PACK, P.GRIP = PACK, 1.62 * LEVER -- GRIP: how far from its pivot the lever is held
 local PITCH = 0.25       -- one slat
 local TRAVEL = 0.4       -- how far the jack drives the two shoes out

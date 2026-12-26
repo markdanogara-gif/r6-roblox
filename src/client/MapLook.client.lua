@@ -62,16 +62,67 @@ end
 workspace:GetAttributeChangedSignal("Map"):Connect(function() task.spawn(dress) end)
 task.spawn(dress)
 
--- how even are the frames? Set the attribute FrameReport on workspace to a number of seconds in a playtest and play on: the Output
--- then says how long the frames took. An average of 60 FPS can hide a stutter every second; the worst frames show it.
+-- Does it run evenly? In Studio press F8 while playing (or set the attribute FrameReport on workspace to a number of seconds) and
+-- keep moving: the Output then says how long the frames took, and how evenly the body, the view and other bodies moved. An average
+-- of 60 FPS can hide a stutter every second, and even frames can still show a view that shakes.
+local RunService = game:GetService("RunService")
+local measuring = false
+local function uneven(track, times) -- how far each frame's place is from the middle of its neighbours', in hundredths of a stud
+	local sum, top, n, at = 0, 0, 0, nil
+	for i = 2, #track - 1 do
+		local a, b, c = track[i - 1], track[i], track[i + 1]
+		local off = (b - a:Lerp(c, (times[i] - times[i - 1]) / math.max(times[i + 1] - times[i - 1], 1e-6))) * 100
+		local d = off.Magnitude
+		sum += d; n += 1
+		if d > top then top, at = d, i end
+	end
+	return n > 0 and sum / n or 0, top, at
+end
+local function measure(secs)
+	if measuring then return end
+	measuring = true
+	local ms, times, tracks = {}, {}, {}
+	local function put(name, v) tracks[name] = tracks[name] or {}; table.insert(tracks[name], v) end
+	local t = 0
+	RunService:BindToRenderStep("FrameReport", Enum.RenderPriority.Last.Value + 5, function(dt)
+		t += dt
+		table.insert(ms, dt * 1000); table.insert(times, t)
+		local cam = workspace.CurrentCamera.CFrame
+		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		local at = root and root.Position or Vector3.zero
+		put("body, along the ground", at * Vector3.new(1, 0, 1)); put("body, up and down", at * Vector3.yAxis)
+		put("view, along the ground", cam.Position * Vector3.new(1, 0, 1)); put("view, up and down", cam.Position * Vector3.yAxis)
+		put("view against the body", cam.Position - at)
+		put("where you look", cam.LookVector * 10)
+		for _, m in ipairs(game:GetService("CollectionService"):GetTagged("MatchBot")) do
+			local r = m:IsDescendantOf(workspace) and m:FindFirstChild("HumanoidRootPart")
+			if r then put("bot " .. m.Name, r.Position) end
+		end
+	end)
+	task.wait(secs)
+	RunService:UnbindFromRenderStep("FrameReport")
+	measuring = false
+	local sorted, long = table.clone(ms), 0
+	table.sort(sorted)
+	for _, v in ipairs(ms) do if v > 25 then long += 1 end end
+	print(string.format("[even] %d frames in %.1f s: middle %.1f ms, slowest 1 in 100 %.1f, slowest %.1f, over 25 ms: %d",
+		#ms, t, sorted[#sorted // 2 + 1], sorted[math.max(1, math.ceil(#sorted * 0.99))], sorted[#sorted], long))
+	for name, track in pairs(tracks) do
+		if #track == #times then
+			local mean, top, at = uneven(track, times)
+			local far = (track[#track] - track[1]).Magnitude
+			if top > 0.05 then
+				local steps = {}
+				for i = math.max(2, at - 6), math.min(#track, at + 6) do table.insert(steps, string.format("%.0f", (track[i] - track[i - 1]).Magnitude * 100)) end
+				print(string.format("[even] %s: went %.1f studs, off by %.2f on average and %.1f at worst (hundredths); steps there %s", name, far, mean, top, table.concat(steps, " ")))
+			end
+		end
+	end
+end
 workspace:GetAttributeChangedSignal("FrameReport"):Connect(function()
 	local secs = tonumber(workspace:GetAttribute("FrameReport"))
-	if not secs or secs <= 0 then return end
-	local t, t0 = {}, os.clock()
-	while os.clock() - t0 < secs do table.insert(t, game:GetService("RunService").RenderStepped:Wait() * 1000) end
-	table.sort(t)
-	local long = 0
-	for _, ms in ipairs(t) do if ms > 25 then long += 1 end end
-	print(string.format("[frames] %d in %.0f s, middle %.1f ms, slowest 1 in 100 %.1f ms, slowest %.1f ms, over 25 ms: %d",
-		#t, secs, t[#t // 2 + 1], t[math.max(1, math.ceil(#t * 0.99))], t[#t], long))
+	if secs and secs > 0 then measure(secs) end
 end)
+if RunService:IsStudio() then
+	game:GetService("UserInputService").InputBegan:Connect(function(i) if i.KeyCode == Enum.KeyCode.F8 then measure(8) end end)
+end

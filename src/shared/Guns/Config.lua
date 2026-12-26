@@ -130,7 +130,7 @@ C.Guns = {
 		recoil = {{.9,-.05},{1.15,-.16},{1.35,-.26},{1.45,-.1},{1.45,.25},{1.4,.45},{1.35,.4},{1.3,.05},{1.3,-.4},{1.35,-.5},{1.35,-.15},{1.3,.35}},
 		recoilLoop = 5, RecoilJitter = 0.5, Recover = 0.12,
 		KickBack = 0.17, KickRot = 4.2,
-		Flip = {Climb = 20, Turn = 0.6},
+		Flip = {Climb = 16, Turn = 0.6},
 		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 1.22, FireVol = 0.88, FireStart = 0.32},
 		HipOffset = {0.6, -0.74, -1.05}, EyeDist = 1.1,
 	},

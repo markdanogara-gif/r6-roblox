@@ -1,23 +1,27 @@
--- The game's main menu, the first thing you see when you join: the name, five tabs and one Play button over
--- Umbra Observatory. Kept bare on purpose (Mark: "as clean as possible").
---   Play goes to the gamemode picked in the box above it (MODES):
+-- The game's main menu, the first thing you see when you join: a top bar with the name, five tabs and you, your squad,
+-- and three cards over Umbra Observatory (Mark's design D, "B layout on the A background").
+--   The big card is the gamemode Play starts (MODES). "Change gamemode" lists them all; the card beside it is the next one, a click swaps them:
 --     Bomb            starts a bomb match (TestMenu remote "Play" > TestGround > MatchServer)
 --     Testing ground  hands over to the attacker / defender menu (TestMenu), whose MAIN MENU link comes back here
+--   The squad shows your friends in this server; a + opens Roblox's own invite window
 --   Operators, Locker, Shop  plain pages for now; Settings opens the settings panel
--- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The picture is text in MenuPicture and Guns/MenuTile1 to 6, unpacked here.
+-- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The pictures are text in MenuPicture, Guns/MenuTile1 to 6 and
+-- Guns/MenuCards, unpacked here.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 local AssetService = game:GetService("AssetService")
 local GuiService = game:GetService("GuiService")
+local SocialService = game:GetService("SocialService")
 local RS = game:GetService("ReplicatedStorage")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 
-local NAME, STAGE = "SIEGEBLOX", "Beta"
+local NAME = "SIEGEBLOX"
 local WHITE, SOFT = Color3.fromRGB(246, 243, 238), Color3.fromRGB(211, 214, 223)
 local NIGHT, LAMP, INK = Color3.fromRGB(11, 13, 20), Color3.fromRGB(255, 184, 77), Color3.fromRGB(26, 18, 6)
+local EDGE, RED = Color3.fromRGB(62, 67, 84), Color3.fromRGB(154, 45, 38)
 local FAM = "rbxasset://fonts/families/JosefinSans.json"
 local FB, FS, FR = Font.new(FAM, Enum.FontWeight.Bold), Font.new(FAM, Enum.FontWeight.SemiBold), Font.new(FAM, Enum.FontWeight.Regular)
 
@@ -44,7 +48,7 @@ local function shade(y, h, rot)
 	f.Position = UDim2.fromScale(0, y); f.Size = UDim2.fromScale(1, h); f.Parent = back
 	local g = Instance.new("UIGradient"); g.Rotation = rot; g.Transparency = NumberSequence.new(0.14, 1); g.Parent = f
 end
-shade(0, 0.2, 90); shade(0.7, 0.3, -90)
+shade(0.6, 0.4, -90)
 
 -- ===== layout (1080p design pixels, scaled to the screen) =====
 local root = Instance.new("Frame"); root.BackgroundTransparency = 1; root.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -64,64 +68,164 @@ local function text(parent, str, size, font, color, pos)
 	t.TextColor3 = color; t.TextXAlignment = Enum.TextXAlignment.Left; t.Parent = parent
 	return t
 end
-local function row(parent, pos, anchor, gap)
-	local f = Instance.new("Frame"); f.BackgroundTransparency = 1; f.AutomaticSize = Enum.AutomaticSize.X
-	f.AnchorPoint = anchor; f.Position = pos; f.Size = UDim2.fromOffset(0, 60); f.Parent = parent
-	local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.Padding = UDim.new(0, gap)
-	l.VerticalAlignment = Enum.VerticalAlignment.Center; l.SortOrder = Enum.SortOrder.LayoutOrder; l.Parent = f
+local function box(parent, class, pos, size, color, tr)
+	local f = Instance.new(class); f.BorderSizePixel = 0; f.Position = pos; f.Size = size
+	f.BackgroundColor3 = color or NIGHT; f.BackgroundTransparency = tr or 0
+	if class == "TextButton" then f.Text = ""; f.AutoButtonColor = false end
+	f.Parent = parent
 	return f
 end
-local function link(parent, str, order)
-	local b = Instance.new("TextButton"); b.BackgroundTransparency = 1; b.AutoButtonColor = false; b.AutomaticSize = Enum.AutomaticSize.X
-	b.Size = UDim2.fromOffset(0, 60); b.Text = str; b.TextSize = 32; b.FontFace = FS; b.TextColor3 = WHITE; b.LayoutOrder = order; b.Parent = parent
-	b.MouseEnter:Connect(function() b.TextColor3 = LAMP end)
-	b.MouseLeave:Connect(function() b.TextColor3 = b:GetAttribute("On") and LAMP or WHITE end)
-	return b
+local function outline(f, color, th)
+	local s = Instance.new("UIStroke"); s.Color = color; s.Thickness = th; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = f
+	return s
+end
+local function recruit(parent, pos, size) -- the recruit's face, as on the side menu
+	local f = box(parent, "Frame", pos, UDim2.fromOffset(size, size), nil, 1)
+	local k = size / 40
+	require(RS:WaitForChild("Loadouts")).RecruitEmblem(function(x, y, w, h, col, r)
+		local b = box(f, "Frame", UDim2.fromOffset(x * k, y * k), UDim2.fromOffset(w * k, h * k), col)
+		local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r * k); c.Parent = b
+	end, WHITE, NIGHT)
+	return f
 end
 
-local title = row(root, UDim2.fromOffset(96, 52), Vector2.zero, 22)
-text(title, NAME, 58, FB, WHITE).LayoutOrder = 1
-text(title, STAGE, 28, FR, SOFT).LayoutOrder = 2
+-- ===== top bar: the name, the tabs in the middle, you =====
+local BAR, SIDE = 95, 62
+local bar = box(root, "Frame", UDim2.new(), UDim2.new(1, 0, 0, BAR), NIGHT, 0.06)
+box(bar, "Frame", UDim2.new(0, 0, 1, -2), UDim2.new(1, 0, 0, 2), EDGE)
+local title = text(bar, NAME, 50, FB, WHITE, UDim2.fromOffset(SIDE, 19))
+local you = text(bar, plr.DisplayName, 28, FS, WHITE, UDim2.new(1, -SIDE - 58, 0, 30)); you.AnchorPoint = Vector2.new(1, 0)
+recruit(bar, UDim2.new(1, -SIDE - 44, 0, 24), 46)
+-- Roblox's own buttons sit in the corner and keep their size when the menu shrinks: the name starts beside them
+local function besideButtons() title.Position = UDim2.fromOffset(math.max(SIDE, GuiService.TopbarInset.Min.X / scale.Scale + 14), 19) end
+besideButtons(); GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(besideButtons); scale:GetPropertyChangedSignal("Scale"):Connect(besideButtons)
 
 local home = Instance.new("Frame"); home.BackgroundTransparency = 1; home.Size = UDim2.fromScale(1, 1); home.Parent = root
--- Play, and above it the gamemode with a list that opens upwards
-local MODES = {{"Bomb", "5 v 5"}, {"Testing ground", "Practise on your own"}}
-local mode = 1
-local dock = Instance.new("Frame"); dock.BackgroundTransparency = 1; dock.AnchorPoint = Vector2.new(0, 1)
-dock.Position = UDim2.new(0, 96, 1, -84); dock.Size = UDim2.fromOffset(400, 218); dock.Parent = home
-local function slab(parent, y, h, color, tr)
-	local b = Instance.new("TextButton"); b.AutoButtonColor = false; b.Text = ""; b.BorderSizePixel = 0; b.BackgroundColor3 = color
-	b.BackgroundTransparency = tr; b.Position = UDim2.fromOffset(0, y); b.Size = UDim2.new(1, 0, 0, h); b.Parent = parent
-	return b
+
+-- ===== squad: you, your friends in this server, and a + for each free place =====
+local SQUAD = 5
+local squad = box(home, "Frame", UDim2.new(1, -SIDE, 0, BAR + 41), UDim2.fromOffset(SQUAD * 86 - 10, 76), nil, 1); squad.AnchorPoint = Vector2.new(1, 0)
+local note = box(home, "Frame", UDim2.new(1, -SIDE, 0, BAR + 130), UDim2.fromOffset(0, 36), NIGHT, 0.2); note.AnchorPoint = Vector2.new(1, 0)
+note.AutomaticSize = Enum.AutomaticSize.X
+local noteText = text(note, "Your squad of five", 23, FR, WHITE, UDim2.fromOffset(0, 5))
+do local p = Instance.new("UIPadding"); p.PaddingLeft = UDim.new(0, 13); p.PaddingRight = UDim.new(0, 13); p.Parent = note end
+local function invite()
+	local ok, can = pcall(function() return SocialService:CanSendGameInviteAsync(plr) end)
+	if ok and can and pcall(function() SocialService:PromptGameInvite(plr) end) then return end
+	noteText.Text = "Can't invite from here"
+	task.delay(3, function() noteText.Text = "Your squad of five" end)
 end
-local go = slab(dock, 78, 140, LAMP, 0); go.Text = "Play"; go.TextSize = 76; go.FontFace = FB; go.TextColor3 = INK
+local friends = {} -- [player] = true, once Roblox has said so
+local function drawSquad()
+	squad:ClearAllChildren()
+	local there = {plr}
+	for _, p in ipairs(Players:GetPlayers()) do if friends[p] and #there < SQUAD then table.insert(there, p) end end
+	for i = 1, SQUAD do
+		local p = there[i]
+		local b = box(squad, p and "Frame" or "TextButton", UDim2.fromOffset((i - 1) * 86, 0), UDim2.fromOffset(76, 76), i == 1 and RED or NIGHT, i == 1 and 0 or 0.15)
+		local line = outline(b, i == 1 and LAMP or EDGE, 2)
+		if i == 1 then recruit(b, UDim2.fromOffset(16, 16), 44)
+		elseif p then
+			local face = box(b, "ImageLabel", UDim2.new(), UDim2.fromScale(1, 1), nil, 1)
+			face.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+		else
+			box(b, "Frame", UDim2.fromOffset(30, 37), UDim2.fromOffset(16, 2), LAMP); box(b, "Frame", UDim2.fromOffset(37, 30), UDim2.fromOffset(2, 16), LAMP)
+			b.MouseEnter:Connect(function() line.Color = LAMP end); b.MouseLeave:Connect(function() line.Color = EDGE end)
+			b.MouseButton1Click:Connect(invite)
+		end
+	end
+end
+local function meet(p)
+	if p == plr then return end
+	local ok, yes = pcall(function() return plr:IsFriendsWith(p.UserId) end)
+	if ok and yes and p.Parent then friends[p] = true; drawSquad() end
+end
+drawSquad()
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(meet, p) end
+Players.PlayerAdded:Connect(meet)
+Players.PlayerRemoving:Connect(function(p) if friends[p] then friends[p] = nil; drawSquad() end end)
+
+-- ===== the cards: the gamemode with Play, the next gamemode, the locker =====
+local MODES = {{name = "Bomb", line = "5 v 5 on Umbra Observatory", art = "Bomb"}, {name = "Testing ground", line = "Practise on your own", art = "Testing"}}
+local mode = 1
+local cards = box(home, "Frame", UDim2.new(0, SIDE, 1, -42), UDim2.new(1, -SIDE * 2, 0, 290), nil, 1); cards.AnchorPoint = Vector2.new(0, 1)
+local GAP = 20
+local function card(class, x, w, h, titleSize)
+	local b = box(cards, class, x, UDim2.new(w.X.Scale, w.X.Offset, 0, h), Color3.fromRGB(33, 37, 50)); b.AnchorPoint = Vector2.new(0, 1)
+	local art = box(b, "ImageLabel", UDim2.new(), UDim2.fromScale(1, 1), nil, 1); art.ScaleType = Enum.ScaleType.Crop
+	local dark = box(b, "Frame", UDim2.new(), UDim2.fromScale(1, 1), NIGHT); dark.ZIndex = 2 -- so the words read over any picture
+	local g = Instance.new("UIGradient"); g.Rotation = -90; g.Transparency = NumberSequence.new(0.05, 0.85); g.Parent = dark
+	local t = text(b, "", titleSize, FB, WHITE, UDim2.new(0, 28, 1, -58 - titleSize * 1.2)); t.ZIndex = 3
+	local l = text(b, "", 24, FR, SOFT, UDim2.new(0, 28, 1, -54)); l.ZIndex = 3
+	return b, art, t, l
+end
+local big, bigArt, bigName, bigLine = card("Frame", UDim2.fromScale(0, 1), UDim2.fromScale(0.425, 0), 290, 46)
+outline(big, LAMP, 2)
+local HALF = UDim2.new(0.2875, -GAP, 0, 0)
+local other, otherArt, otherName, otherLine = card("TextButton", UDim2.new(0.425, GAP, 1, 0), HALF, 200, 38)
+local locker, _, lockerName, lockerLine = card("TextButton", UDim2.new(0.7125, GAP, 1, 0), HALF, 200, 38)
+lockerName.Text, lockerLine.Text = "Locker", "Guns and gadgets"
+for _, b in ipairs({other, locker}) do
+	local s = outline(b, EDGE, 2)
+	b.MouseEnter:Connect(function() s.Color = LAMP end); b.MouseLeave:Connect(function() s.Color = EDGE end)
+end
+
+local go = box(big, "TextButton", UDim2.new(1, -28, 1, -28), UDim2.fromOffset(290, 124), LAMP); go.AnchorPoint = Vector2.new(1, 1); go.ZIndex = 3
+go.Text = "Play"; go.TextSize = 70; go.FontFace = FB; go.TextColor3 = INK
 go.MouseEnter:Connect(function() go.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end)
 go.MouseLeave:Connect(function() go.BackgroundColor3 = LAMP end)
-local picker = slab(dock, 0, 68, NIGHT, 0.18)
-local picked = text(picker, MODES[1][1], 32, FS, WHITE, UDim2.fromOffset(26, 15))
-local arrow = Instance.new("Frame"); arrow.BackgroundTransparency = 1; arrow.AnchorPoint = Vector2.new(0.5, 0.5); arrow.Position = UDim2.new(1, -38, 0.5, 0)
-arrow.Size = UDim2.fromOffset(24, 24); arrow.Parent = picker
+
+local picker = box(big, "TextButton", UDim2.fromOffset(28, 26), UDim2.fromOffset(290, 54), NIGHT, 0.12); picker.ZIndex = 3
+local pickerLine = outline(picker, EDGE, 2)
+picker.MouseEnter:Connect(function() pickerLine.Color = LAMP end); picker.MouseLeave:Connect(function() pickerLine.Color = EDGE end)
+text(picker, "Change gamemode", 26, FS, WHITE, UDim2.fromOffset(18, 12))
+local arrow = box(picker, "Frame", UDim2.new(1, -28, 0.5, 0), UDim2.fromOffset(24, 24), nil, 1); arrow.AnchorPoint = Vector2.new(0.5, 0.5)
 for _, s in ipairs({-1, 1}) do
-	local l = Instance.new("Frame"); l.BorderSizePixel = 0; l.BackgroundColor3 = WHITE; l.AnchorPoint = Vector2.new(0.5, 0.5)
-	l.Position = UDim2.new(0.5, 4.5 * s, 0.5, 0); l.Size = UDim2.fromOffset(15, 3); l.Rotation = 45 * s; l.Parent = arrow
+	local l = box(arrow, "Frame", UDim2.new(0.5, 4.5 * s, 0.5, 0), UDim2.fromOffset(15, 3), WHITE); l.AnchorPoint = Vector2.new(0.5, 0.5); l.Rotation = 45 * s
 end
-local list = Instance.new("Frame"); list.BackgroundTransparency = 1; list.AnchorPoint = Vector2.new(0, 1); list.Position = UDim2.fromOffset(0, -10)
-list.Size = UDim2.new(1, 0, 0, #MODES * 86 - 2); list.Visible = false; list.Parent = dock
+local list = box(big, "Frame", UDim2.fromOffset(0, -12), UDim2.fromOffset(400, #MODES * 86 - 2), nil, 1); list.AnchorPoint = Vector2.new(0, 1)
+list.Visible = false; list.ZIndex = 4
 local choices = {}
 local function unfold(on) list.Visible = on; arrow.Rotation = on and 180 or 0 end
+local function hang() -- the pictures, once they're unpacked
+	local m, nxt = MODES[mode], MODES[mode % #MODES + 1]
+	if m.picture then bigArt.ImageContent = m.picture end
+	if nxt.picture then otherArt.ImageContent = nxt.picture end
+end
 local function pickMode(n)
-	mode = n; picked.Text = MODES[n][1]
+	mode = n
+	local m, nxt = MODES[n], MODES[n % #MODES + 1]
+	bigName.Text, bigLine.Text, otherName.Text, otherLine.Text = m.name, m.line, nxt.name, nxt.line
+	hang()
 	for i, c in ipairs(choices) do c.TextColor3 = i == n and LAMP or WHITE end
 	unfold(false)
 end
 for i, m in ipairs(MODES) do
-	local b = slab(list, (i - 1) * 86, 84, NIGHT, 0.08)
-	choices[i] = text(b, m[1], 32, FS, WHITE, UDim2.fromOffset(26, 10)); text(b, m[2], 23, FR, SOFT, UDim2.fromOffset(26, 47))
+	local b = box(list, "TextButton", UDim2.fromOffset(0, (i - 1) * 86), UDim2.new(1, 0, 0, 84), NIGHT, 0.04)
+	choices[i] = text(b, m.name, 32, FS, WHITE, UDim2.fromOffset(22, 10)); text(b, m.line, 23, FR, SOFT, UDim2.fromOffset(22, 47))
 	b.MouseEnter:Connect(function() b.BackgroundColor3 = Color3.fromRGB(35, 40, 56) end); b.MouseLeave:Connect(function() b.BackgroundColor3 = NIGHT end)
-	b.MouseButton1Click:Connect(function() pickMode(i) end)
+	b.MouseButton1Click:Connect(function() if go.Text == "Play" then pickMode(i) end end)
 end
 pickMode(1)
 picker.MouseButton1Click:Connect(function() unfold(not list.Visible) end)
+other.MouseButton1Click:Connect(function() if go.Text == "Play" then pickMode(mode % #MODES + 1) end end)
+
+-- the SMG 11 on the locker card, side on
+local function gunPicture()
+	local old = locker:FindFirstChild("Gun")
+	if old then old:Destroy() end
+	local v = box(locker, "ViewportFrame", UDim2.new(1, -20, 0, 12), UDim2.fromOffset(240, 176), nil, 1); v.AnchorPoint = Vector2.new(1, 0); v.Name = "Gun"; v.ZIndex = 3
+	v.Ambient = Color3.fromRGB(190, 195, 205); v.LightColor = Color3.fromRGB(255, 246, 232); v.LightDirection = Vector3.new(1, -1.4, -0.8)
+	local model, parts = require(RS.Guns:WaitForChild("Models")).Build("Hornet", true)
+	for _, e in ipairs(parts) do e[1].CFrame = e[2] end
+	model.Parent = v
+	local cf, size = model:GetBoundingBox()
+	local c = Instance.new("Camera"); c.FieldOfView = 20; c.Parent = v; v.CurrentCamera = c
+	local dir = Vector3.new(-1, 0.12, 0.12).Unit
+	local need = math.max(size.Y, size.Z * 176 / 240) * 1.12
+	c.CFrame = CFrame.lookAt(cf.Position + dir * (need / 2 / math.tan(math.rad(10)) + size.Magnitude / 2), cf.Position)
+end
+task.spawn(function() require(RS:WaitForChild("Guns"):WaitForChild("Skin")).OnReady("Hornet", gunPicture) end)
 
 -- the plain pages: a heading, a line and the Recruit
 local page = Instance.new("Frame"); page.BackgroundTransparency = 1; page.Size = UDim2.fromScale(1, 1); page.Visible = false; page.Parent = root
@@ -130,7 +234,7 @@ local line = text(page, "", 32, FR, SOFT, UDim2.new(0, 98, 0.5, 40))
 local figure
 local PAGES = {Operators = {"Recruit", "Plays both attack and defence."}, Locker = {"Locker", "Nothing in here yet."}, Shop = {"Shop", "Nothing for sale yet."}}
 
-local tabs, buttons = row(root, UDim2.new(0.5, 0, 0, 56), Vector2.new(0.5, 0), 40), {}
+local buttons = {}
 local now
 local function dim(tr) TweenService:Create(cover, TweenInfo.new(0.35), {BackgroundTransparency = tr}):Play() end
 local pictured = false
@@ -151,20 +255,20 @@ local function show(name)
 	end
 	if pictured then dim(p and 0.35 or 1) end
 end
+local tabs = box(bar, "Frame", UDim2.fromScale(0.5, 0), UDim2.new(0, 0, 1, 0), nil, 1); tabs.AnchorPoint = Vector2.new(0.5, 0); tabs.AutomaticSize = Enum.AutomaticSize.X
+do local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder; l.Parent = tabs end
 for i, name in ipairs({"Play", "Operators", "Locker", "Shop", "Settings"}) do
-	local b = link(tabs, name, i)
-	local l = Instance.new("Frame"); l.Name = "Line"; l.BorderSizePixel = 0; l.BackgroundColor3 = LAMP; l.AnchorPoint = Vector2.new(0, 1)
-	l.Position = UDim2.fromScale(0, 1); l.Size = UDim2.new(1, 0, 0, 4); l.Visible = false; l.Parent = b
+	local b = box(tabs, "TextButton", UDim2.new(), UDim2.fromScale(0, 1), nil, 1); b.AutomaticSize = Enum.AutomaticSize.X; b.LayoutOrder = i
+	b.Text = name; b.TextSize = 30; b.FontFace = FS; b.TextColor3 = WHITE
+	b.MouseEnter:Connect(function() b.TextColor3 = LAMP end)
+	b.MouseLeave:Connect(function() b.TextColor3 = b:GetAttribute("On") and LAMP or WHITE end)
+	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 30); pad.PaddingRight = UDim.new(0, 30); pad.Parent = b
+	local l = box(b, "Frame", UDim2.new(0, -30, 1, 0), UDim2.new(1, 60, 0, 6), LAMP); l.Name = "Line"; l.AnchorPoint = Vector2.new(0, 1); l.Visible = false
 	if name == "Settings" then b.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
 	else buttons[name] = b; b.MouseButton1Click:Connect(function() show(name) end) end
 end
+locker.MouseButton1Click:Connect(function() show("Locker") end)
 show("Play")
--- the top row starts below Roblox's own buttons, which keep their size when the menu shrinks
-local function topRow()
-	local y = math.max(52, GuiService:GetGuiInset().Y / scale.Scale + 4)
-	title.Position = UDim2.fromOffset(96, y); tabs.Position = UDim2.new(0.5, 0, 0, y + 4)
-end
-topRow(); scale:GetPropertyChangedSignal("Scale"):Connect(topRow)
 
 -- ===== Roblox's own chat and player list keep out of the way =====
 local function coreGui(on)
@@ -195,7 +299,7 @@ local remote = RS:WaitForChild("MechRemotes"):WaitForChild("TestMenu")
 local visited = false -- been let into the testing ground's own menu
 local function play()
 	if go.Text ~= "Play" then return end
-	if MODES[mode][1] == "Testing ground" then visited = true; setOpen(false); return end
+	if MODES[mode].name == "Testing ground" then visited = true; setOpen(false); return end
 	starting += 1
 	local mine = starting
 	go.Text = "Starting"
@@ -221,7 +325,7 @@ if matchOn() then open = true; setOpen(false) else setOpen(true) end
 task.spawn(function()
 	local t = os.clock()
 	local function rest() if os.clock() - t > 0.01 then task.wait(); t = os.clock() end end
-	local function tile(jpeg, x, y, w, h, z)
+	local function picture(jpeg)
 		local pw, ph, px = require(RS:WaitForChild("Jpeg")).Decode(jpeg, rest)
 		local img = AssetService:CreateEditableImage({Size = Vector2.new(pw, ph)})
 		if not img then error("no image memory left") end
@@ -229,10 +333,14 @@ task.spawn(function()
 		local content = Content.fromObject(img)
 		-- a finished copy leaves the editable memory to the guns
 		local ok, result, packed = pcall(function() return AssetService:CreateDataModelContentAsync(content) end)
-		local small = ok and result == Enum.CreateContentResult.Success
+		if ok and result == Enum.CreateContentResult.Success then return packed, img end
+		return content
+	end
+	local function tile(jpeg, x, y, w, h, z)
+		local content, spare = picture(jpeg)
 		local l = Instance.new("ImageLabel"); l.BackgroundTransparency = 1; l.BorderSizePixel = 0; l.ZIndex = z
-		l.Position = UDim2.fromScale(x, y); l.Size = UDim2.fromScale(w, h); l.ImageContent = small and packed or content; l.Parent = view
-		if small then img:Destroy() end
+		l.Position = UDim2.fromScale(x, y); l.Size = UDim2.fromScale(w, h); l.ImageContent = content; l.Parent = view
+		if spare then spare:Destroy() end
 	end
 	local ok, err = pcall(function()
 		tile(require(RS:WaitForChild("MenuPicture")), 0, 0, 1, 1, 1)
@@ -240,6 +348,17 @@ task.spawn(function()
 		dim(PAGES[now] and 0.35 or 1)
 	end)
 	if not ok then warn("MainMenu: no picture, plain night sky instead: " .. tostring(err)); return end
+	ok, err = pcall(function()
+		local file = RS:WaitForChild("Guns"):WaitForChild("MenuCards", 10)
+		if not file then error("MenuCards is missing") end
+		for _, m in ipairs(MODES) do
+			local content, spare = picture(require(file)[m.art])
+			m.picture = content
+			hang()
+			if spare then spare:Destroy() end
+		end
+	end)
+	if not ok then warn("MainMenu: no pictures on the cards: " .. tostring(err)) end
 	ok, err = pcall(function()
 		local guns = RS:WaitForChild("Guns")
 		for i = 1, 6 do

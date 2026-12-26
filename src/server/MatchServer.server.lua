@@ -223,13 +223,17 @@ local function defuserPlanted(bomb, at, by)
 		if hold and hold.plr == plr then working(hold.char, nil); plr:SetAttribute("MatchBusy", nil); hold = nil end
 	end
 	pr.PromptButtonHoldBegan:Connect(function(plr)
+		stop(plr) -- (pressed again right after letting go)
 		if hold or round ~= r or r.over or not r.living[plr] or not isUp(plr.Character) or plr:GetAttribute("MatchRole") ~= "Defense" then return end
 		hold = {plr = plr, t0 = os.clock(), char = plr.Character}
 		working(hold.char, "Disable", facing(m, plr.Character))
 		plr:SetAttribute("MatchBusy", true)
 		event:FireAllClients("Disabling")
 	end)
-	pr.PromptButtonHoldEnded:Connect(function(plr) task.delay(0.15, stop, plr) end) -- Triggered can arrive just after
+	pr.PromptButtonHoldEnded:Connect(function(plr) -- Triggered can arrive just after
+		local h = hold
+		task.delay(0.15, function() if hold == h then stop(plr) end end)
+	end)
 	pr.Triggered:Connect(function(plr)
 		if not hold or hold.plr ~= plr or round ~= r or r.over or not r.living[plr] then return end
 		if os.clock() - hold.t0 < CFG.Disable * 0.9 then return end
@@ -263,6 +267,7 @@ local function buildBombs(site)
 		local bomb = {label = b.label, pos = b.pos, model = m, core = core, plantPrompt = pr}
 		pr.PromptButtonHoldBegan:Connect(function(plr)
 			local root = rootOf(plr.Character)
+			if round == r then r.stopPlant(plr) end -- (pressed again right after letting go)
 			if round ~= r or r.over or r.planting or r.planted or MS:GetAttribute("Phase") ~= "Action" then return end
 			if r.carrier ~= plr or not r.living[plr] or not isUp(plr.Character) or not root or not Maps.inZone(b, root.Position) then return end
 			r.planting = {plr = plr, t0 = os.clock(), char = plr.Character, at = caseSpot(plr.Character, b)}
@@ -270,7 +275,8 @@ local function buildBombs(site)
 			plr:SetAttribute("MatchBusy", true)
 		end)
 		pr.PromptButtonHoldEnded:Connect(function(plr)
-			task.delay(0.15, function() if round == r then r.stopPlant(plr) end end)
+			local pl = r.planting
+			task.delay(0.15, function() if round == r and r.planting == pl then r.stopPlant(plr) end end)
 		end)
 		pr.Triggered:Connect(function(plr)
 			local pl, root = r.planting, rootOf(plr.Character)
@@ -343,11 +349,18 @@ function Downed.onDown(char)
 	local pr = prompt(rootOf(char), "RevivePrompt", "Revive", Downed.REVIVE)
 	pr.PromptButtonHoldBegan:Connect(function(who)
 		local c = who.Character
+		if c and Downed.medicOf(char) == c then Downed.stop(c) end -- (pressed again right after letting go)
 		if round ~= r or r.over or not r.living[who] or c == char or not isUp(c) or who:GetAttribute("MatchBusy") then return end
 		if who:GetAttribute("MatchRole") ~= roleOfChar(char) or not Downed.close(char, c) or not Reach(c, char) then return end
 		if Downed.begin(char, c) then who:SetAttribute("MatchBusy", true) end
 	end)
-	pr.PromptButtonHoldEnded:Connect(function(who) task.delay(0.15, function() if who.Character then Downed.stop(who.Character) end end) end)
+	pr.PromptButtonHoldEnded:Connect(function(who)
+		local medic, t0 = Downed.medicOf(char)
+		task.delay(0.15, function()
+			local m, t = Downed.medicOf(char)
+			if m and m == medic and t == t0 and m == who.Character then Downed.stop(m) end
+		end)
+	end)
 	pr.Triggered:Connect(function(who)
 		local medic, t0 = Downed.medicOf(char)
 		if not medic or medic ~= who.Character or r.over or os.clock() - t0 < Downed.REVIVE * 0.9 then return end

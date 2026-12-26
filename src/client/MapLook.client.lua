@@ -67,11 +67,11 @@ task.spawn(dress)
 -- of 60 FPS can hide a stutter every second, and even frames can still show a view that shakes.
 local RunService = game:GetService("RunService")
 local measuring = false
-local function uneven(track, times) -- how far each frame's place is from the middle of its neighbours', in hundredths of a stud
+local function uneven(track) -- how far each frame's place is from the middle of its neighbours', in hundredths of a stud
 	local sum, top, n, at = 0, 0, 0, nil
 	for i = 2, #track - 1 do
 		local a, b, c = track[i - 1], track[i], track[i + 1]
-		local off = (b - a:Lerp(c, (times[i] - times[i - 1]) / math.max(times[i + 1] - times[i - 1], 1e-6))) * 100
+		local off = (b - a:Lerp(c, 0.5)) * 100
 		local d = off.Magnitude
 		sum += d; n += 1
 		if d > top then top, at = d, i end
@@ -109,7 +109,7 @@ local function measure(secs)
 		#ms, t, sorted[#sorted // 2 + 1], sorted[math.max(1, math.ceil(#sorted * 0.99))], sorted[#sorted], long))
 	for name, track in pairs(tracks) do
 		if #track == #times then
-			local mean, top, at = uneven(track, times)
+			local mean, top, at = uneven(track)
 			local far = (track[#track] - track[1]).Magnitude
 			if top > 0.05 then
 				local steps = {}

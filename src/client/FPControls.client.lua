@@ -285,6 +285,21 @@ local function bodyHeight(hum, dt)
 	if body.hip.x ~= body.hipTo then hip.till = os.clock() + 2 elseif stance == "Stand" and os.clock() > hip.till then hip = nil end
 	return was
 end
+-- The body moves in physics steps, 240 a second, so in one frame it covers three of them and in the next five: the ground went by
+-- a quarter faster and slower from frame to frame, and walking looked jittery at a steady 60 FPS (measured: 0.15 to 0.35 studs a frame).
+-- The view moves at the body's speed instead and is drawn gently to where the body really is, a few hundredths of a stud away.
+local calm = {dt = 1 / 60} -- {at (without height), root, dt = how long a frame usually takes}
+local CALM, CALM_MAX = 8, 0.3
+local function steady(root, v, dt, off) -- how far the view is from the body, along the ground
+	local at = Vector3.new(root.Position.X, 0, root.Position.Z)
+	if dt < calm.dt * 1.6 then calm.dt += (dt - calm.dt) * 0.08; dt = calm.dt end -- (frames are shown evenly, whatever each one took)
+	if off or calm.root ~= root or (calm.at - at).Magnitude > 2 then calm.at = at; calm.root = root; return Vector3.zero end
+	calm.at += v * dt
+	calm.at += (at - calm.at) * (1 - math.exp(-CALM * dt))
+	local gap = calm.at - at
+	if gap.Magnitude > CALM_MAX then gap = gap.Unit * CALM_MAX; calm.at = at + gap end
+	return gap
+end
 local aimK = {x = 0, v = 0}
 function eyes(char, hum, root, dt)
 	local ride = bodyHeight(hum, dt)
@@ -315,6 +330,7 @@ function eyes(char, hum, root, dt)
 	-- (GadgetKneel: GadgetClient, bending down to set up a shield; RopeDip: RappelClient, landing and running on a rope;
 	-- ReviveKneel: DownedClient, beside a teammate)
 	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0) - (_G.RopeDip or 0) - (_G.ReviveKneel or 0), -push) + body.gait.cam
+		+ root.CFrame:VectorToObjectSpace(steady(root, Vector3.new(v.X, 0, v.Z), dt, busy or root.Anchored))
 end
 RunService:BindToRenderStep("MechEyes", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	dt = math.min(dt, 0.1)

@@ -22,6 +22,14 @@ def pose(name): # -> field, fingers [(points, radius, radius at the tip)], thumb
         def back(p): # away from the grip in front, straight out behind
             o = np.stack([p[..., 0] - .0, 0 * p[..., 0], p[..., 2] * .8], -1); w = np.clip((p[..., 2:3] - .04) / .08, 0, 1); q = o * (1 - w) + A(.82, 0, .57) * .2 * w; return q
         return f, F, thumb, back, A(.115, -.16, .36), A(.12, -.25, 1), (.115, -.16, .40)
+    if name == 'Fist': # closed tight round the knife's handle, which leans back towards the wrist (knife.py)
+        f = field((-.30, -.40, -.34), (.34, .24, .66), CELL); n = A(-.82, 0, -.57); side = A(.57, 0, -.82); LEAN = math.tan(math.radians(26)); F = []
+        f.join(f.box((.118, -.110, .17), side, (0, 1, 0), n, (.115, .142, .053), .05), 0); f.join(f.capsule((.07, -.01, .25), (.03, -.02, .24), .062, .056), .05); f.join(f.capsule((.075, -.19, .25), (.10, -.05, .29), .062, .057), .05)
+        for i, y in enumerate((.018, -.062, -.140, -.212)):
+            z = .08 + (y + .1) * LEAN; r = .042 - .003 * i; k = .008 * max(i - 1, 0); F.append(([(.163 - k, y, z), (.120 - k, y, z - .108), (-.012, y - .004, z - .122), (-.088, y - .006, z - .045), (-.080, y - .006, z + .05)], r, r * .82))
+        thumb = ([(.05, -.01, .26), (-.07, .02, .235), (-.128, .012, .13), (-.128, -.028, .02)], .054, .037)
+        def back(p): o = np.stack([p[..., 0], 0 * p[..., 0], p[..., 2] * .8 - .04], -1); w = np.clip((p[..., 2:3] - .06) / .08, 0, 1); return o * (1 - w) + A(.82, 0, .57) * .2 * w
+        return f, F, thumb, back, A(.115, -.16, .36), A(.12, -.25, 1), (.115, -.16, .40)
     if name == 'Support':
         f = field((-.30, -.40, -.24), (.40, .28, .56), CELL)
         f.join(f.box((.02, -.055, .02), X, Y, Z, (.135, .049, .145), .048), 0); f.join(f.capsule((.11, -.075, .13), (-.02, -.08, .15), .060, .056), .05); F = []
@@ -98,13 +106,17 @@ def hand(name, M):
     shape(M['strap'], surface(s), 200); s = new(q, smax(np.abs(q.d - .016) - .009, rect(angle * .1 - (.05 if name != 'Support' else -.24), ax - .022, .060, .021, .008), .004)); shape(M['pad'], surface(s), 70)
     flood(None)
     for o in list(HI) + list(LO):
-        if o.get('at') is None and o['g'] == name: o.data.transform(Matrix.Translation((OFF[name], 0, 0))); o['at'] = 1
+        if o.get('at') is None and o['g'] == name: o.data.transform(Matrix.Translation((OFF.get(name, 0), 0, 0))); o['at'] = 1
     return wrist
 from operators import shell, rect, new
 
-def gloves(only=None):
-    fresh(); M = dict(glove=paint('glove', '6e6451', .88, weave=.24, wscale=230, tone=.30, wear=.15, dirt=.5), palm=paint('palm', '38312a', .62, wear=.45, edge='7d6a50', weave=.10, wscale=90, tone=.45, dirt=.55),
+def guard(m, at, out, along, size): # a small hard plate lying on the hand: size = across, thick, along
+    y = Vector(out).normalized(); z = Vector(along); z = (z - y * z.dot(y)).normalized(); x = y.cross(z)
+    o = box(m, size, (0, 0, 0), .009, seg=2); o.data.transform(Matrix.Translation(at) @ Matrix((x, y, z)).transposed().to_4x4()); return o
+def cloths(): return dict(glove=paint('glove', '6e6451', .88, weave=.24, wscale=230, tone=.30, wear=.15, dirt=.5), palm=paint('palm', '38312a', .62, wear=.45, edge='7d6a50', weave=.10, wscale=90, tone=.45, dirt=.55),
         pad=paint('pad', '34332f', .7, wear=.5, edge='7a7c80', weave=.08, tone=.2), hard=paint('hard', '232427', .42, wear=.7, edge='7f8388', weave=.05, tone=.2), strap=paint('strap', '35352f', .92, weave=.25, wscale=200, wear=.2, tone=.2))
+def gloves(only=None):
+    fresh(); M = cloths()
     return {p: hand(p, M) for p in OFF if not only or p in only}
 def sleeve(who):
     a = who == 'Attack'; fresh(); group('Sleeve')

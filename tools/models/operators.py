@@ -121,11 +121,11 @@ def limbs(M, who):
     # ----- forearm (its back is what hangs under)
     p = At('Forearm'); f = field((-.33, -1.0, -.33), (.33, .32, .35), .021); x, y, z = xyz(f)
     f.join(f.capsule((0, 0, 0), (0, -.24, .01), .160, .164), 0); f.join(f.capsule((0, -.22, .01), (0, -FORE + .04, 0), .164, .108), .08)
-    p.cloth(M['jacket'], f, 950, 4400, long=lambda q: 1.09 + .14 * B(q[:, 1], .0, .2) + .10 * B(q[:, 1], -FORE + .12, .16), wide=1.05, out=lambda q: .05 - .038 * B(q[:, 1], -FORE + .06, .07) - (0 if a else .034) * (B(q[:, 1], -.20, .05) + B(q[:, 1], .10, .05)), pin=lambda q: (q[:, 1] > .12) | (q[:, 1] < -FORE + .03), seed=5)
+    p.cloth(M['jacket'], f, 950, 4400, long=lambda q: 1.09 + .14 * B(q[:, 1], .0, .2) + .10 * B(q[:, 1], -FORE + .12, .16), wide=1.05, out=lambda q: .05 - .038 * B(q[:, 1], -FORE + .06, .07) - (0 if a else .034) * B(q[:, 1], -.24, .05) - .034 * B(q[:, 1], -.05, .16) * (q[:, 2] > .02), pin=lambda q: (q[:, 1] > .12) | (q[:, 1] < -FORE + .03), seed=5)
     g = new(f, shell(f, .008, .024, np.abs(y + FORE - .075) - .045, .008)); groove(g, y + FORE - .10, .006, .008); p.sdf(M['pouch'], g, 150) # cuff and its tab
     p.box(M['web'], (.10, .048, .022), (.045, -FORE + .075, -.150), .008, (0, 20, 0))
-    r = np.sqrt((x / .125) ** 2 + ((y + .0) / .19) ** 2) - 1; g = new(f, shell(f, .035, .045 if a else .06, r * .125 + np.clip(-z, 0, 1) * 9, .025)); groove(g, r * .125 + .035, .008, .012); p.sdf(M['pouch' if a else 'shell'], g, 260) # elbow
-    if not a: p.sdf(M['web'], new(f, shell(f, .018, .030, np.minimum(np.abs(y + .20), np.abs(y - .10)) - .02, .005)), 240)
+    r = np.sqrt((x / .115) ** 2 + ((y + .055) / .165) ** 2) - 1; g = new(f, shell(f, .004, .044 if a else .058, r * .125 + np.clip(-z, 0, 1) * 9, .025)); groove(g, r * .125 + .035, .008, .012); p.sdf(M['pouch' if a else 'shell'], g, 260) # elbow
+    if not a: p.sdf(M['web'], new(f, shell(f, .018, .030, np.abs(y + .24) - .022, .005)), 240)
     # ----- thigh
     p = At('Thigh'); f = field((-.42, -1.55, -.42), (.46, .32, .42), .025); x, y, z = xyz(f)
     f.join(f.capsule((0, .02, .01), (0, -.5, 0), .275, .245), 0); f.join(f.capsule((0, -.45, 0), (0, -THIGH, 0), .240, .182), .1); f.join(ell(f, (.01, -.45, -.05), (.23, .42, .22)), .06)

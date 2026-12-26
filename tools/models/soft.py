@@ -162,7 +162,7 @@ def shape(m, hi, tris, dark=None, more=None, lo=None):
     HI.append(o); v2, t2 = lo or fewer(v, t, tris); l = fromdata(v2, t2, m); LO.append(l); return o, l
 def merge(objs, name):
     dg = bpy.context.evaluated_depsgraph_get(); mats, bm = [], bmesh.new(); lay = bm.faces.layers.int.new('grp'); bm.verts.layers.float.new('dark')
-    groups = sorted({o['g'] for o in objs})
+    objs = [o for o in objs if not o.get('cutter')]; groups = sorted({o['g'] for o in objs})
     for o in objs:
         me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); me.transform(o.matrix_world); ix = []
         for m in o.data.materials:

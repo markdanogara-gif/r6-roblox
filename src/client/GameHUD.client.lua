@@ -172,6 +172,7 @@ function Icons.TCSG12(c, col)     -- rifle-shaped shotgun: fat handguard, deep s
 	rect(c, 14, 3, 19, 2, col); rect(c, 19, 0, 9, 4, col, nil, 1)
 	rect(c, 25, 12, 7, 10, col, 4, 1); rect(c, 14, 12, 4, 8, col, -18, 1)
 end
+Icons.MP7, Icons.MP5, Icons.VSN = Icons.smg, Icons.smg, Icons.smg
 Icons.Ridgeback, Icons.Hornet, Icons.Warden = Icons.rifle, Icons.smg, Icons.pistol
 function Icons.camera(c)          -- 30 x 20, drone camera
 	rect(c, 0, 2, 20, 16, WHITE, nil, 3)

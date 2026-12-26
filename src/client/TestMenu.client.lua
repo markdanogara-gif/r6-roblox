@@ -252,7 +252,7 @@ function pages.OPERATORS()
 		text(b,string.format("%02d",i),24,22,16,60,34,WHITE,FB)
 		text(b,choice.Name,34,86,12,240,44,WHITE,FN)
 		text(b,choice.Ability,19,325,12,232,44,WHITE,FB)
-		text(b,C.Guns[choice.Primary].Name,19,575,12,118,44,WHITE,FB)
+		text(b,C.Guns[choice.Primary].Name .. (#choice.Primaries>1 and " +1" or ""),19,575,12,118,44,WHITE,FB)
 		text(b,choice.Description,19,86,63,608,36,WHITE,FM)
 		local border = stroke(b,WHITE,2,1)
 		b.MouseEnter:Connect(function() border.Transparency = 0 end)
@@ -270,7 +270,7 @@ function pages.OPERATORS()
 	end
 	text(content, "WEAPONS", 30, px, 250, 400, 36, WHITE, FN)
 	local all = {}
-	for _, id in ipairs({op.Primary}) do table.insert(all, id) end
+	for _, id in ipairs(op.Primaries) do table.insert(all, id) end
 	for _, id in ipairs(L.Arsenal[pick.Side].Secondary) do table.insert(all, id) end
 	for i, id in ipairs(all) do
 		local x, y = px + ((i - 1) % 4) * 200, 290 + ((i - 1) // 4) * 108
@@ -435,7 +435,7 @@ function pages.LOADOUT()
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
 	go.MouseButton1Click:Connect(deploy)
 
-	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, {pick.Primary}, nil, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
+	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.ById[pick.Operator].Primaries, function(by) pick.Primary = cycle(L.ById[pick.Operator].Primaries,pick.Primary,by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
 	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Arsenal[pick.Side].Secondary, function(by) pick.Secondary = cycle(L.Arsenal[pick.Side].Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
 	local all = L.Gadgets[pick.Side]
 	local op = L.ById[pick.Operator]

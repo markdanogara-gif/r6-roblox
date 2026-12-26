@@ -39,7 +39,7 @@ A.Items = {
 		Lens = V(0, .262, -.03), Glass = V(.198, .134, .004), Mark = "Holo", Eye = 0.88},
 	Scope15 = {Slot = "Sight", Name = "RING 1.5X", Text = "1.5x", Class = "Magnified", Zoom = 1.5, Mesh = "Bore15",
 		Lens = V(0,.212,.044), Glass = V(.17,.17,.004), Round = true, Mark = "Circle", Eye = .84},
-	Scope = {Slot = "Sight", Name = "RANGE 2.5X", Text = "2.5x", Class = "Magnified", Zoom = 2.5, Mesh = "Bore25",
+	Scope = {Slot = "Sight", Name = "ACOG 2.5X", Text = "2.5x", Class = "Magnified", Zoom = 2.5, Mesh = "Bore25",
 		Lens = V(0, .212, .044), Glass = V(.17, .17, .004), Round = true, Mark = "Cross", Eye = 0.72},
 
 	FlashHider = {Slot = "Barrel", Name = "FLASH HIDER", Text = "-10% vertical recoil", Up = 0.9, Flash = 0.35, Mesh = "FlashHider", Long = .30},
@@ -84,7 +84,10 @@ A.Guns = {
 	TCSG12 = {Magnified = "Both", Barrel = {"Suppressor", "None"}, Grip = GRIPS, Default = {"Iron", "None", "HGrip", "None"},
 		Sight = V(0, .608, -.36), Muzzle = V(0, .432, -1.852), Fat = 1.25, GripAt = V(0, .127, -1.2), UnderAt = side(.179, .325, -1.48),
 		Rails = {{"RailLong", CF(0, .548, -.36), "Optic"}}},
-	Hornet = {Barrel = ALL, Grip = GRIPS, Strap = true, Default = {"Holo", "None", "HGrip", "None"}, -- Strap: the horizontal grip is the hand strap it has
+	MP7 = {Barrel=ALL, Default={"RedDot","None","None","None"}, Sight=V(0,.502,-.29), Irons={.12,-.92}, Muzzle=V(0,.283,-1.27), UnderAt=side(.12,.2,-.78)},
+	MP5 = {Barrel=ALL, Default={"Holo","None","None","None"}, Sight=V(0,.502,-.29), Irons={.12,-1.53}, Muzzle=V(0,.283,-1.85), UnderAt=side(.12,.2,-1.24)},
+	VSN = {Barrel=ALL, Default={"Reflex","None","None","None"}, Sight=V(0,.502,-.29), Irons={.12,-1.69}, Muzzle=V(0,.283,-2.03), UnderAt=side(.12,.2,-1.4)},
+	Hornet = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Strap = true, Default = {"Holo", "None", "HGrip", "None"}, -- Strap: the horizontal grip is the hand strap it has
 		Sight = V(0, .465, -.24), Irons = {.10, -.53}, Muzzle = V(0, .30, -1.13), Fat = 1.05, GripAt = V(0, .035, -.70), UnderAt = side(.112, .27, -.66)},
 	Warden = {Sights = {"Iron"}, Barrel = {"Suppressor", "MuzzleBrake", "None"}, Default = {"Iron", "None", "None", "None"},
 		Muzzle = V(0, .31, -.755), Fat = .85, UnderAt = below(.118, -.56), Small = .85},
@@ -205,13 +208,10 @@ A.Marks = {
 	Cross = function(put)
 		local INK = Color3.fromRGB(12, 12, 14)
 		for _, side in ipairs({-1,1}) do
-			put(side*52,0,66,.85,INK)
-			put(side*28,0,1,7,INK)
 			for i=0,6 do put(side*i*.55,i*.85,1.6,1.6,RED,true) end
 		end
 		put(0,15,.95,16,RED)
 		put(0,54,.95,62,INK)
-		for i=1,6 do put(0,i*10, i%2==0 and 7 or 11,1,i<3 and RED or INK) end
 	end,
 }
 local PX = 4 -- pixels to a thousandth of a stud

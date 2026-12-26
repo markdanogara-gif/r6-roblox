@@ -192,6 +192,26 @@ M.Specs = {
 	},
 }
 
+for id, tip in pairs({MP7=-1.27,MP5=-1.85,VSN=-2.03}) do
+	local short=id=="MP7"
+	local mag=short and .06 or -.61
+	M.Specs[id]={
+		parts={
+			{"Receiver",V(.22,.33,.52-tip),V(0,.25,(tip+.24+.28)/2),0,"metal",MET},
+			{"Grip",V(.16,.57,.21),V(0,-.198,.05),short and -7 or -18,"poly",PLA},
+			{"Mag",V(.13,.69,.19),V(0,short and -.53 or -.44,mag),11,"steel",MET},
+			{"Stock",V(.15,.1,.84),V(0,.23,.69),0,"metal",MET},
+			{"Butt",V(.2,.54,.12),V(0,.02,1.1),0,"poly",PLA},
+		},
+		Sight=V(0,.667,.12),Muzzle=V(0,.283,tip),Port=V(.13,.27,-.25),
+		LeftPose=short and "Grip" or "Support", LeftHand=short and CFrame.new(0,-.06,-.82) or CFrame.new(0,.095,-1.14),
+		Mag="Mag",Moves={Charge={d=V(0,0,.21)}},
+		Finish={how="Pull",part="Charge",pose="Hold",hand=CFrame.new(-.14,.36,id=="MP5" and -.73 or -.39)},
+		Present=CFrame.new(-.05,.13,-.06)*CFrame.Angles(.26,.08,-.3),
+		Mounts={Rail={.502,.22,-.86},Thread=V(0,.283,tip)}
+	}
+end
+
 -- Where things bolt on, measured off the meshes: Rail = {height of the top of its teeth, back end, front end} of the top rail,
 -- Thread = the barrel's own end under the muzzle device (nil: none is fitted). tools/models keeps these when a gun is remodelled.
 for id, at in pairs({

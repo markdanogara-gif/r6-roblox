@@ -39,22 +39,24 @@ L.Operators = {
 }
 L.Arsenal = {
 	Attack = {Primary={"M4","R4C","AK12","F2"}, Secondary={"Hornet"}},
-	Defense = {Primary={"Ridgeback","M590A1","TCSG12"}, Secondary={"Warden"}},
+	Defense = {Primary={"MP7","MP5","VSN","M590A1","TCSG12","Ridgeback"}, Secondary={"Warden"}},
 }
 L.Secondary = {"Hornet","Warden"} -- HUD classification only
 local primary = {Forge="M4", Relay="F2", Vega="R4C", Hush="AK12", Trace="M4",
-	Null="M590A1", Vapor="M590A1", Patch="Ridgeback", Bastion="TCSG12", Rookery="Ridgeback"}
+	Null="VSN", Vapor="M590A1", Patch="MP5", Bastion="TCSG12", Rookery="MP7"}
 L.ById = {}
 for side, roster in pairs(L.Operators) do
 	for _, o in ipairs(roster) do
 		o.Side, o.HP = side, ({100,110,125})[o.Health]
 		o.Move = ({0.92,1,1.08})[o.Speed]
 		o.Primary = assert(primary[o.Id])
+		o.Primaries = o.Id == "Patch" and {"MP5","Ridgeback"} or {o.Primary}
 		L.ById[o.Id] = o
 	end
 end
 L.Tool = {Warden = "OldWardenP9"}
 L.GunInfo = {
+	MP7 = {Destruction="Low",Control=3}, MP5 = {Destruction="Low",Control=2}, VSN = {Destruction="Low",Control=2},
 	Ridgeback = {Destruction = "Medium", Control = 2},
 	M4 = {Destruction = "Medium", Control = 2},
 	R4C = {Destruction = "Medium", Control = 3},
@@ -121,7 +123,7 @@ function L.Check(c)
 	local out = {Side = c.Side, Primary = pick(guns.Primary, c.Primary), Secondary = pick(guns.Secondary, c.Secondary), Gadgets = {}}
 	out.Operator = L.Operators[c.Side][1].Id
 	for _, o in ipairs(L.Operators[c.Side]) do if o.Id == c.Operator then out.Operator = o.Id end end
-	out.Primary = L.ById[out.Operator].Primary
+	out.Primary = pick(L.ById[out.Operator].Primaries,c.Primary)
 	local all = L.Gadgets[c.Side]
 	local wanted = type(c.Gadgets) == "table" and c.Gadgets or {}
 	for i = 1, L.GadgetSlots do

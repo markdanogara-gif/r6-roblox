@@ -176,7 +176,24 @@ C.Guns = {
 	},
 }
 
-C.Order = {"Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
+-- Defender SMGs. Gameplay tuning values.
+for id, d in pairs({
+	MP7={"MP7",32,900,1.05,1.13},
+	MP5={"MP5",27,800,.74,.93},
+	VSN={"9x19VSN",34,750,.84,.84},
+}) do
+	local g = table.clone(C.Guns.Hornet)
+	g.Name,g.Class,g.Damage,g.Rate=d[1],"Submachine gun",d[2],60/d[3]
+	g.Mag,g.Reserve,g.AdsTime=30,150,.22
+	g.Sounds=table.clone(g.Sounds)
+	g.Sounds.FirePitch=d[5]
+	g.recoil={}
+	for i,p in ipairs(C.Guns.Hornet.recoil) do
+		g.recoil[i]={p[1]*d[4],p[2]*(id=="VSN" and -.48 or .56)}
+	end
+	C.Guns[id]=g
+end
+C.Order = {"MP7","MP5","VSN","Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
 
 -- Borrowed sounds. How each gun is built out of its Sounds.Fire (and our own samples, once imported) is in Guns/GunSound.
 C.Sounds = {

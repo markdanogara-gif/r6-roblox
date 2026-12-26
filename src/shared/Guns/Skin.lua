@@ -193,19 +193,25 @@ local function load(name)
 	local parts, made = {}, {}
 	for _, file in ipairs(pieces(name .. "_Mesh")) do
 		for whole, all in pairs(file) do for key, d in pairs(Cuts.Split(name, whole, all, rest)) do
-			made[key] = {part = buildMesh(d), c = d.c, w = d.w}
+			made[key] = {tint=d.tint, part = buildMesh(d), c = d.c, w = d.w}
 			if table.find(MIRROR[name] or {}, key) then
 				local flip = Vector3.new(-1, 1, 1)
 				made["L" .. key] = {part = buildMesh(d, true), c = d.c * flip, w = d.w and d.w * flip}
 			end
 		end end
 	end
-	local w, h, pixels = picture(name .. "_Colour_")
-	local img = image(w, h, pixels)
-	local content, small = settle(img)
+	local content, small, img
+	if not (select(2,next(made))).tint then
+		local w,h,pixels=picture(name .. "_Colour_")
+		img=image(w,h,pixels)
+		content,small=settle(img)
+	end
 	for key, e in pairs(made) do
 		local p = e.part
-		p.Name = key; p.TextureContent = content; p.Color = Color3.new(1, 1, 1); p.Material = Enum.Material.SmoothPlastic
+		p.Name = key
+		if content then p.TextureContent=content end
+		p.Color=e.tint or Color3.new(1,1,1)
+		p.Material=e.tint and Enum.Material.Metal or Enum.Material.SmoothPlastic
 		p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.Massless = true; p.Anchored = true
 		parts[key] = e
 	end

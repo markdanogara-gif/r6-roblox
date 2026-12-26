@@ -37,6 +37,9 @@ local HOLD = { -- where the grip is from the chest, and how far along the gun th
 	F2 = {at = V(0.32, 0.84, -1.30), left = CF(-0.02, 0.13, -0.72), pose = "Support"},
 	M590A1 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.08, -1.18), pose = "Support", right = CF(0, 0.02, 0.18) * ANG(math.rad(-8), 0, 0)},
 	TCSG12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.12, -1.18), pose = "Support"},
+	MP7 = {at=V(.32,.84,-1.05),left=CF(0,-.06,-.82),pose="Hold"},
+	MP5 = {at=V(.32,.84,-1.12),left=CF(0,.095,-1.14),pose="Support"},
+	VSN = {at=V(.32,.84,-1.12),left=CF(0,.095,-1.14),pose="Support"},
 	Hornet = {at = V(0.32, 0.88, -1.0), left = CF(-0.02, 0.05, -0.62), pose = "Support"},
 	Warden = {at = V(0.12, 0.98, -1.42), pose = "Hold"},
 }

@@ -12,6 +12,8 @@ Written 24 December 2026, about 16:10 UK. This is one handoff for every thread i
 
 ## 0. Latest: read this first (26 December, evening)
 
+Latest branch update — Null uses 9x19VSN, Rookery MP7 and Patch MP5 or Ridgeback. SMG 11 has both magnifications. ACOG horizontal lines removed.
+
 Branch update — Relay carries the F2. Recoil opens the support hand and fires on the final beat. Operator primaries are locked. Gadget 1 is the ability, Gadget 2 is the sole selectable gadget.
 
 Codex branch codex/umbra-operators builds on merged PR 57. F2 reversal tracks uncompensated pitch while firing, release cancels. All 188 scripts verified against the beta Edit session. No publication.
@@ -49,6 +51,8 @@ Make the best Siege-style game on Roblox: first person, breach and defend, with 
 
 ## 2. Where everything stands
 
+Defender models use tools/blender/defender_smgs.py and tinted mesh groups. Studio Edit checks passed for meshes, kits and scopes.
+
 Blender optics are in Attach_Mesh5/6. Regenerate with tools/blender/umbra_optics.py passing the repo root as the final argument. Edit checks passed for both mesh parts and zooms and ten kits.
 
 Branch update — five operators per side replace Recruit, G activates the ability. Side arsenals include bots. Health 100/110/125, movement factors 1.08/1/0.92 are tuning choices. Checked all ten spawns and invalid weapon picks, F2 control and release, both roster screens and a bot match.
@@ -74,6 +78,8 @@ Branch update — five operators per side replace Recruit, G activates the abili
 Every older thread is finished or gone. Their leftovers are in section 3.
 
 ## 3. Everything still open
+
+Live check defender SMG reloads, ADS and tuning on the next fresh Play session.
 
 Verify sight picture and gadget cards after restarting the active playtest.
 

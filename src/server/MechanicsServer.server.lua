@@ -435,6 +435,11 @@ local function useMap(name) -- then call resetRange to have it built
 		for _, m in ipairs(scenery[name]) do
 			pcall(function() m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent end) -- the whole of it, for every player
 			m:SetAttribute("Pieces", #m:GetDescendants()) -- so a client can tell when all of it has arrived (MapLook)
+			-- the lamps' lights and the haze sit in invisible blocks (Umbra has hundreds, most of them 6 studs up in the middle of a room):
+			-- they stopped bullets, and the lean and placing rays, in thin air
+			for _, p in ipairs(m:GetDescendants()) do
+				if p:IsA("BasePart") and p.Transparency >= 0.9 and not p.CanCollide then p.CanQuery = false; p.CanTouch = false end
+			end
 		end
 	end
 	for _, m in ipairs(scenery[now] or {}) do m.Parent = away end

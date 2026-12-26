@@ -311,4 +311,5 @@ _G.OperatorHit = function(origin, dir, max, skip)
 	for _, b in ipairs(bodies) do if b.o.fall then try(b.o, b.o.fall.p.hip1) end end
 	return best
 end
+_G.OperatorAt = function(char) local a = actors[char]; return a and a.at end -- where he's drawn (MapLook's report)
 _G.OperatorChars = function() local l = {folder}; for char in pairs(actors) do table.insert(l, char) end return l end

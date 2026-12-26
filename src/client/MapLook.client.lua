@@ -96,7 +96,9 @@ local function measure(secs)
 		put("where you look", cam.LookVector * 10)
 		for _, m in ipairs(game:GetService("CollectionService"):GetTagged("MatchBot")) do
 			local r = m:IsDescendantOf(workspace) and m:FindFirstChild("HumanoidRootPart")
+			local drawn = r and _G.OperatorAt and _G.OperatorAt(m)
 			if r then put("bot " .. m.Name, r.Position) end
+			if drawn then put("bot " .. m.Name .. " as drawn", drawn) end
 		end
 	end)
 	task.wait(secs)

@@ -131,6 +131,20 @@ local function stepAt(ph)
 	return -1 + 2 * ss(k), math.sin(math.pi * k)
 end
 
+-- Somebody else's body arrives a few times a second, not every frame (measured: still for four frames, then most of a stud at once).
+-- In between it goes on at its own speed, and is drawn gently to where it really is.
+local function steady(a, cf, off, dt)
+	local to = cf.Position
+	if off or not a.at or (a.at - to).Magnitude > 4 then a.at = to; a.turn = cf.Rotation; return cf end
+	local p = a.at + V(a.vel.X, 0, a.vel.Z) * dt
+	local gap = p - to
+	gap = V(gap.X, 0, gap.Z) * math.exp(-9 * dt) + V(0, gap.Y * math.exp(-16 * dt), 0)
+	if gap.Magnitude > 1.2 then gap = gap.Unit * 1.2 end
+	a.at = to + gap
+	a.turn = a.turn:Lerp(cf.Rotation, 1 - math.exp(-20 * dt))
+	return CF(a.at) * a.turn
+end
+
 -- how somebody is standing and moving, a moment on: a = {phase, ...} keeps it. The same on the server (what bullets hit) and on
 -- everyone's screen; on a screen the step he's in follows the server's (attribute Gait).
 local VaultMotion
@@ -144,7 +158,9 @@ function O.Advance(a, char, root, hum, dt)
 	-- the floor under the feet; HipHeight is lower when crouched
 	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or 0 -- an old six-part body (the targets) stands on its legs, not on HipHeight
 	a.hip = (a.hip or hum.HipHeight) + (hum.HipHeight - (a.hip or hum.HipHeight)) * (1 - math.exp(-14 * dt)) -- (the body takes a moment to follow it)
-	a.ground = root.CFrame * CF(0, -root.Size.Y / 2 - a.hip - legs, 0)
+	local at = root.CFrame
+	if a.follow then at = steady(a, at, root.Anchored or char:GetAttribute("Rope") ~= nil, dt) end
+	a.ground = at * CF(0, -root.Size.Y / 2 - a.hip - legs, 0)
 	local move = root.CFrame:VectorToObjectSpace(V(a.vel.X, 0, a.vel.Z))
 	a.move = (a.move or Vector3.zero):Lerp(move, 1 - math.exp(-12 * dt))
 	a.phase += dt * math.min(a.move.Magnitude, 20) * O.Pace(a.crouch, a.prone)

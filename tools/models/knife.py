@@ -2,8 +2,8 @@
 # Handle and Blade are separate so the game can give the steel its shine. +Y = pommel, -Y = point, -Z = the cutting edge; the origin
 # is the middle of the fist. Fist is the left glove closed tight on it, in the frame of Guns/Arms' "Hold" hand (whose fingers go round
 # a thick rifle grip and would leave a gap). Run: python3 tools/models/knife.py [-q]
-from kit import *
-from hands import guard, arms
+from soft import *
+from hands import hand, cloths
 
 def blade(flat, edge):
     # sections from the guard to the point: y, back of the blade, where the grind starts, cutting edge, half thickness
@@ -46,37 +46,10 @@ def knife():
     for s in (-1, 1): bolt(steel, (s * .041, .29, -.030), .011, 'x', .008)
     box(dark, (.11, .034, .215), (0, -.217, -.012), .012, taper=(.86, .95)); box(steel, (.07, .012, .15), (0, -.238, -.004), .004, seg=1) # guard
     group('Blade'); blade(flat, edge)
-LEAN = math.tan(math.radians(26)) # the handle leans back towards the wrist (Melee.GRIP)
-def fist(): # shaped as a right hand like the others, then turned over
-    glove = mat('glove', '6b5a42', .85, 0, .3, 'a08c6a', grain=.22, gscale=170, dirt=.6, fold=.16); hard = mat('hard', '2a2b2e', .5, 0, .6, '74787e', grain=.15)
-    palm = mat('palm', '3c342a', .8, 0, .3, '7a6a52', grain=.25, gscale=150, dirt=.6); strap = mat('strap', '34332f', .85, 0, .3, grain=.3, gscale=150)
-    group('Fist'); n0 = set(bpy.context.collection.objects)
-    f = arms.Field((-.27, -.42, -.36), (.32, .24, .62))
-    n, side = arms.A(-.82, 0, -.57), arms.A(.57, 0, -.82)
-    f.join(f.box((.118, -.115, .17), side, (0, 1, 0), n, (.12, .15, .055), .05), 0)
-    f.join(f.capsule((.07, -.01, .25), (.03, -.02, .24), .066, .06), .05); f.join(f.capsule((.07, -.2, .25), (.10, -.05, .29), .065, .06), .05)
-    rows = []
-    for i, y in enumerate((.018, -.062, -.140, -.212)):
-        z = .08 + (y + .1) * LEAN; r = .043 - .003 * i; k = .008 * max(i - 1, 0); rows.append((y, z, k))
-        rows[-1] += (arms.chain(f, [(.163 - k, y, z + .0), (.120 - k, y, z - .108), (-.012, y - .004, z - .122), (-.088, y - .006, z - .045), (-.080, y - .006, z + .05)], r, r * .82),)
-    f.join(arms.np.minimum.reduce([r[3] for r in rows]), .02)
-    f.join(arms.chain(f, [(.05, -.01, .26), (-.07, .02, .235), (-.128, .012, .13), (-.128, -.028, .02)], .056, .038), .018) # thumb over the fingertips
-    arms.cuff(f, (.115, -.16, .36), (.12, -.25, 1))
-    small, arms.fast_simplification.simplify = arms.fast_simplification.simplify, lambda v, t, target_count, agg: (v, t)
-    v, t = arms.mesh(f, 0); arms.fast_simplification.simplify = small
-    v, t = small(v.astype('float32'), t.astype('int32'), target_count=3600, agg=3)
-    o = fromdata(v, t, glove); o.data.materials.append(palm)
-    for q in o.data.polygons:
-        if q.normal.dot(Vector((-.82, 0, -.57))) > .55 and q.center.z > .1: q.material_index = 1
-    for y, z, k, _ in rows: # knuckles and the backs of the fingers
-        guard(hard, (.198 - k, y, z + .005), (1, 0, .1), (-.1, 0, 1), (.062, .022, .07)); guard(hard, (.150 - k, y, z - .105), (.7, 0, -.7), (-.7, 0, -.7), (.05, .016, .066))
-        guard(hard, (.045 - k, y - .002, z - .160), (.08, 0, -1), (-1, 0, -.08), (.048, .014, .062))
-    guard(hard, (.180, -.10, .19), (.82, 0, .57), (-.57, 0, .82), (.17, .02, .08)) # back of the hand
-    c, b = Vector((.115, -.16, .36)), Vector((.12, -.25, 1)).normalized(); q = (-b).to_track_quat('-Z', 'Y').to_matrix().to_4x4()
-    o2 = lathe(strap, [(.012, .098), (.0, .102), (-.045, .102), (-.057, .098)], n=18); o2.data.transform(Matrix.Translation(c) @ q @ Matrix.Rotation(math.pi, 4, 'Y'))
-    guard(hard, c + b * .022 + Vector((-.103, 0, .01)), (-1, 0, .12), b, (.06, .016, .038)) # its buckle, on the side you see
-    for o in set(bpy.context.collection.objects) - n0: o.data.transform(Matrix.Scale(-1, 4, (1, 0, 0))); o.data.flip_normals()
+def fist(): # the glove of tools/models/hands.py closed on the handle (its 'Fist' pose), made as a right hand like the others, then turned over
+    flood(None); old = set(HI) | set(LO); hand('Fist', cloths())
+    for o in (set(HI) | set(LO)) - old: o.data.transform(Matrix.Scale(-1, 4, (1, 0, 0))); o.data.flip_normals()
 if __name__ == '__main__':
-    reset(); knife(); fist(); o, groups = join(); smooth(o, 35); unwrap(o, .004); im = bake(o, 'Knife', 1024, 16, surface=True)
+    fresh(); knife(); fist(); o, groups, im = finish('Knife', 1024, 16, dict(Fist=1.1), angle=45, surface=512, cage=.010)
     module('Knife', corners(o, groups)); picture('Knife_Colour', im['COLOUR'], 88)
-    if '-q' not in sys.argv: preview(o, 'Knife', [((1.5, .1, -.5), (0, -.2, 0), 42), ((.8, .9, -.9), (0, -.1, 0), 42)], (520, 620), 12)
+    if '-q' not in sys.argv: preview(o, 'Knife', [((1.5, .1, -.5), (0, -.2, 0), 42), ((-1.3, .5, -.7), (0, -.1, .1), 42), ((.8, .9, .9), (0, -.1, 0), 42)], (520, 620), 12)

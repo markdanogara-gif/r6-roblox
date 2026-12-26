@@ -142,6 +142,13 @@ local function polish(name, parts, img)
 			local even = buffer.create(8 * 8 * 4)
 			for i = 0, 252, 4 do buffer.writeu32(even, i, math.round(CLOTH[name] * 255) * 0x010101 + 0xFF000000) end
 			keep[2] = image(8, 8, even); maps.RoughnessMap = Content.fromObject(keep[2])
+			if Skins:FindFirstChild(name .. "_Normal_1") then -- the gloves' seams and weave, and how rough each part is (1.3 MB). Short of memory, they do without
+				pcall(function() keep[3] = image(picture(name .. "_Normal_")); maps.NormalMap = Content.fromObject(keep[3]) end)
+				pcall(function()
+					local sw, sh, surface = picture(name .. "_Surface_")
+					keep[4] = image(sw, sh, channel(surface, sw, sh, 0)); maps.RoughnessMap = Content.fromObject(keep[4])
+				end)
+			end
 		else
 			local sw, sh, surface = picture(name .. "_Surface_")
 			keep[2] = image(sw, sh, channel(surface, sw, sh, 0)); maps.RoughnessMap = Content.fromObject(keep[2])

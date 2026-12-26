@@ -12,6 +12,8 @@ Written 24 December 2026, about 16:10 UK. This is one handoff for every thread i
 
 ## 0. Latest: read this first (26 December, evening)
 
+Branch update — Relay carries the F2. Recoil opens the support hand and fires on the final beat. Operator primaries are locked. Gadget 1 is the ability, Gadget 2 is the sole selectable gadget.
+
 Codex branch codex/umbra-operators builds on merged PR 57. F2 reversal tracks uncompensated pitch while firing, release cancels. All 188 scripts verified against the beta Edit session. No publication.
 
 **This evening's game changes are not on `main` unless [pull request 57](https://github.com/markdanogara-gif/r6-roblox/pull/57) has been merged.** They're on its branch, `claude/project-thread-630510`. Mark stopped that work at 20:44, partly because it was slow and used up their usage. Check pull request 57 first: build on it or merge it with Mark's yes, and don't redo it.
@@ -47,6 +49,8 @@ Make the best Siege-style game on Roblox: first person, breach and defend, with 
 
 ## 2. Where everything stands
 
+Blender optics are in Attach_Mesh5/6. Regenerate with tools/blender/umbra_optics.py passing the repo root as the final argument. Edit checks passed for both mesh parts and zooms and ten kits.
+
 Branch update — five operators per side replace Recruit, G activates the ability. Side arsenals include bots. Health 100/110/125, movement factors 1.08/1/0.92 are tuning choices. Checked all ten spawns and invalid weapon picks, F2 control and release, both roster screens and a bot match.
 
 | Part | State |
@@ -70,6 +74,8 @@ Branch update — five operators per side replace Recruit, G activates the abili
 Every older thread is finished or gone. Their leftovers are in section 3.
 
 ## 3. Everything still open
+
+Verify sight picture and gadget cards after restarting the active playtest.
 
 **Waiting for Mark: the beta**
 1. **Turn on "Allow Mesh / Image APIs", then press Save.** It's in Studio under Experience Settings > Security, near the bottom, and that page was left open on the desktop. Without it, friends won't see the guns and Umbra's models properly. Turning it on means agreeing to Roblox's terms, so Mark has to do it. If it refuses, the account needs ID verification.

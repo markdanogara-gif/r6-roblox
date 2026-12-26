@@ -252,12 +252,12 @@ function pages.OPERATORS()
 		text(b,string.format("%02d",i),24,22,16,60,34,WHITE,FB)
 		text(b,choice.Name,34,86,12,240,44,WHITE,FN)
 		text(b,choice.Ability,19,325,12,232,44,WHITE,FB)
-		text(b,choice.HP.." HP",19,575,12,118,44,WHITE,FB)
+		text(b,C.Guns[choice.Primary].Name,19,575,12,118,44,WHITE,FB)
 		text(b,choice.Description,19,86,63,608,36,WHITE,FM)
 		local border = stroke(b,WHITE,2,1)
 		b.MouseEnter:Connect(function() border.Transparency = 0 end)
 		b.MouseLeave:Connect(function() border.Transparency = 1 end)
-		b.MouseButton1Click:Connect(function() pick.Operator = choice.Id; show("LOADOUT") end)
+		b.MouseButton1Click:Connect(function() pick.Operator, pick.Primary = choice.Id, choice.Primary; show("LOADOUT") end)
 	end
 	local op = ops[1]; for _, o in ipairs(ops) do if o.Id == pick.Operator then op = o end end
 	local px = 830
@@ -270,7 +270,7 @@ function pages.OPERATORS()
 	end
 	text(content, "WEAPONS", 30, px, 250, 400, 36, WHITE, FN)
 	local all = {}
-	for _, id in ipairs(L.Arsenal[pick.Side].Primary) do table.insert(all, id) end
+	for _, id in ipairs({op.Primary}) do table.insert(all, id) end
 	for _, id in ipairs(L.Arsenal[pick.Side].Secondary) do table.insert(all, id) end
 	for i, id in ipairs(all) do
 		local x, y = px + ((i - 1) % 4) * 200, 290 + ((i - 1) // 4) * 108
@@ -435,12 +435,14 @@ function pages.LOADOUT()
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
 	go.MouseButton1Click:Connect(deploy)
 
-	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Arsenal[pick.Side].Primary, function(by) pick.Primary = cycle(L.Arsenal[pick.Side].Primary, pick.Primary, by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
+	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, {pick.Primary}, nil, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
 	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Arsenal[pick.Side].Secondary, function(by) pick.Secondary = cycle(L.Arsenal[pick.Side].Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
 	local all = L.Gadgets[pick.Side]
+	local op = L.ById[pick.Operator]
+	card(3,424,120,"GADGET 1   /   ABILITY",nil,op.Ability.."   ["..Binds.label("Ability").."]",{},nil)
 	for slot = 1, L.GadgetSlots do
 		local g = pick.Gadgets[slot]
-		card(2 + slot, 424 + (slot - 1) * 160, 120, "GADGET " .. slot, g, g and L.GadgetInfo[g][1] or "EMPTY", all, g and function(by) setGadget(slot, by) end)
+		card(4, 584, 120, "GADGET 2", g, g and L.GadgetInfo[g][1] or "EMPTY", all, g and function(by) setGadget(slot, by) end)
 	end
 
 	-- who, and how the guns behave
@@ -471,10 +473,13 @@ function pages.LOADOUT()
 		if i == 1 then box(stats, 22, 148, 776, 1, WHITE, 0.85) end
 	end
 	local info = panel(664, 446, 820, 206)
+	text(info,op.Ability,28,22,12,600,36,WHITE,FN)
+	text(info,"KEY  "..Binds.label("Ability"),18,600,16,198,28,WHITE,FB,RIGHT)
+	text(info,op.Description,18,22,48,780,44,DIM,FM)
 	for slot, g in ipairs(pick.Gadgets) do
-		text(info, L.GadgetInfo[g][1], 28, 22, 12 + (slot - 1) * 94, 600, 36, WHITE, FN)
-		text(info, "KEY  " .. Binds.label(L.Keys(pick.Gadgets)[g]), 18, 600, 16 + (slot - 1) * 94, 198, 28, WHITE, FB, RIGHT)
-		local about = text(info, L.GadgetInfo[g][2], 18, 22, 48 + (slot - 1) * 94, 780, 44, DIM, FM)
+		text(info, L.GadgetInfo[g][1], 28, 22, 12 + slot * 94, 600, 36, WHITE, FN)
+		text(info, "KEY  " .. Binds.label(L.Keys(pick.Gadgets)[g]), 18, 600, 16 + slot * 94, 198, 28, WHITE, FB, RIGHT)
+		local about = text(info, L.GadgetInfo[g][2], 18, 22, 48 + slot * 94, 780, 44, DIM, FM)
 		about.TextWrapped = true; about.TextYAlignment = Enum.TextYAlignment.Top -- long ones take two lines
 	end
 end

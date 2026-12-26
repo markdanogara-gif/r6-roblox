@@ -42,11 +42,14 @@ L.Arsenal = {
 	Defense = {Primary={"Ridgeback","M590A1","TCSG12"}, Secondary={"Warden"}},
 }
 L.Secondary = {"Hornet","Warden"} -- HUD classification only
+local primary = {Forge="M4", Relay="F2", Vega="R4C", Hush="AK12", Trace="M4",
+	Null="M590A1", Vapor="M590A1", Patch="Ridgeback", Bastion="TCSG12", Rookery="Ridgeback"}
 L.ById = {}
 for side, roster in pairs(L.Operators) do
 	for _, o in ipairs(roster) do
 		o.Side, o.HP = side, ({100,110,125})[o.Health]
 		o.Move = ({0.92,1,1.08})[o.Speed]
+		o.Primary = assert(primary[o.Id])
 		L.ById[o.Id] = o
 	end
 end
@@ -67,7 +70,7 @@ L.Gadgets = {
 	Attack = {"Breach", "Frag", "Flash", "Smoke", "HardBreach", "Claymore", "EMP"},
 	Defense = {"Shield", "C4", "Impact", "Wire", "Alarm", "BPCam"},
 }
-L.GadgetSlots = 2
+L.GadgetSlots = 1
 L.GadgetInfo = {
 	Breach = {"BREACH CHARGE", "Sticks to walls and hatches and blows them open when you set it off."},
 	Frag = {"FRAG GRENADE", "Hold it to cook it, let go to throw. Explodes on a timer."},
@@ -88,7 +91,7 @@ L.GadgetInfo = {
 -- Grenades are on Grenade (X), a flashbang on Flash (middle mouse), things you place on Breach (3). If both of
 -- your gadgets want the same key, the second one takes Flash.
 local PLACED = {Breach = true, HardBreach = true, Claymore = true, Shield = true, C4 = true, Wire = true, Alarm = true, BPCam = true}
-L.FULL = {"Frag", "Flash", "Breach"} -- until something has been picked
+L.FULL = {} -- until something has been picked
 function L.Keys(kit)
 	local keys, taken = {}, {}
 	for _, g in ipairs(kit) do
@@ -118,6 +121,7 @@ function L.Check(c)
 	local out = {Side = c.Side, Primary = pick(guns.Primary, c.Primary), Secondary = pick(guns.Secondary, c.Secondary), Gadgets = {}}
 	out.Operator = L.Operators[c.Side][1].Id
 	for _, o in ipairs(L.Operators[c.Side]) do if o.Id == c.Operator then out.Operator = o.Id end end
+	out.Primary = L.ById[out.Operator].Primary
 	local all = L.Gadgets[c.Side]
 	local wanted = type(c.Gadgets) == "table" and c.Gadgets or {}
 	for i = 1, L.GadgetSlots do

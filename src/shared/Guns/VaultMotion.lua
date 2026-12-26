@@ -20,7 +20,8 @@ local T = {
 }
 local RUN = 16 -- studs/s that count as flat out
 -- where the gun goes: in against the right side, muzzle up and across
-local GUN = CF(0.2, -0.2, 0.3) * ANG(rad(24), rad(26), rad(-16))
+local GRIP = CF(0.42, -0.5, -0.85) -- (turned about the hand that holds it, not about your eyes)
+local GUN = CF(0.1, -0.12, 0.25) * GRIP * ANG(rad(28), rad(30), rad(-14)) * GRIP:Inverse()
 local FROM = V(0.02, -0.5, -1.2) -- the left hand on its way to and from the gun, from your eyes
 
 function M.new() return setmetatable({t = 0, y = 0, nod = 0, roll = 0, b = 0, bv = 0}, M) end

@@ -118,7 +118,7 @@ end
 
 -- which painted surface covers which part: on its sides, its top and its underside, with how many studs one picture spans
 local SIZE = { boards = 6.5, plaster = 9, softwall = 8, panel = 5, stone = 9, concrete = 12, tiles = 8 }
-local CEILING = Color3.new(0.66, 0.63, 0.6)
+local CEILING = Color3.new(0.44, 0.45, 0.5)
 local WHITE = Color3.new(1, 1, 1)
 local WALLS = { Wall = true, StubWall = true, DoorHeader = true, WindowHeader = true, WindowSill = true }
 -- cut stone that takes the colour of the part under it
@@ -127,8 +127,8 @@ local FLOORS = { Floor = true, SoftFloor = true, FloorBase = true, StairRamp = t
 local function cover(part)
 	local name, material = part.Name, part.Material
 	if WALLS[name] then
-		if material == Enum.Material.Plaster then return "plaster", nil, nil end
-		if material == Enum.Material.Cobblestone then return "stone", nil, nil end
+		if material == Enum.Material.Plaster then return "plaster", nil, nil, true end
+		if material == Enum.Material.Cobblestone then return "stone", nil, nil, true end
 	elseif STONE[name] then
 		return "stone", "stone", "stone", true
 	elseif name == "DeckFloor" then

@@ -117,7 +117,7 @@ Verify sight picture and gadget cards after restarting the active playtest.
 The holo sight that used to sit in this list is done, from Mark's picture, but Mark hasn't confirmed it. Team Deathmatch may come later, but isn't part of the launch.
 
 **Also open, outside that order**
-- **Umbra:** redo the other rooms to match the outside and the deck, once Mark likes those. The finished map is on GitHub as `maps/Umbra.rbxm`, and the scripts that build it are in `tools/umbra`.
+- **Umbra:** every room now has the telescope deck's look (Mark asked for it on 26 December). It was checked in rendered previews, not yet in Studio. The finished map is on GitHub as `maps/Umbra.rbxm`, and the scripts that build it are in `tools/umbra`.
 - **Menu:** put in the chosen name (`NAME` in `MainMenu.client.lua`), and fill the Shop and the Locker.
 - **Public release:** it needs an age check and Roblox's content questions, and starts limited to players aged 16 and over and trusted friends.
 - **Half reinforcements** aren't built.
@@ -381,6 +381,7 @@ A new script needs an entry in `default.project.json`, or Rojo won't sync it. If
    - Overall lighting: `LOOK` in `build_place.py`
    - Trim, furniture, lamps and scenery: `art.py`
    - The outside and the telescope deck: `aura.py`
+   - Every other room's stone, plaster, lanterns and light: `inside.py`
    - Things on tables, pictures and rugs: `litter.py` (an old name, there's no litter in it now)
    - Textures: `surfaces.lua`
    - Blender models: `models/make_props.py` for centrepieces, `models/make_dressing.py` for furniture, `models/make_aura.py` for the outside and deck pieces, and `models/make_rocks.py` for rocks. After changing one, run it again and give it the file to write: `props.json`, `dressing.json`, `aura.json` or `rocks.json` in `models/`.

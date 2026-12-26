@@ -42,7 +42,7 @@ def softfloor(g,f,soft,z):
     def tile(a,b,c,d):
         nx,ny=max(1,math.ceil((c-a)/12)),max(1,math.ceil((d-b)/12))
         for i in range(nx):
-            for j in range(ny):bx(RANGE+'/Floors','SoftFloor',a+(c-a)*i/nx,b+(d-b)*j/ny,a+(c-a)*(i+1)/nx,b+(d-b)*(j+1)/ny,z-1,z,col,'WoodPlanks',attrs={'SoftFloor':True,'Boards':'X'})
+            for j in range(ny):bx(RANGE+'/Floors','SoftFloor',a+(c-a)*i/nx,b+(d-b)*j/ny,a+(c-a)*(i+1)/nx,b+(d-b)*(j+1)/ny,z-1,z,col,'WoodPlanks',attrs={'SoftFloor':True,'Boards':'X','BoardColor':(72,56,46),'CeilingColor':(50,50,55)})
     for poly in(soft.geoms if hasattr(soft,'geoms') else [soft]):
         if poly.area<.5:continue
         a,b,c,d=poly.bounds;left=poly
@@ -70,7 +70,7 @@ def fit(g):
             parts.remove(p);w,h,t=p['size'];k=max(1,round(w/8.25));R=np.array(p['R']);n['soft']+=k
             for i in range(k):
                 c=np.array(p['pos'])+R@np.array([w*((i+.5)/k-.5),0,0])
-                add(RANGE+'/Walls','SoftPanel',tuple(c),(w/k,h,t),(150,144,132) if f!='B1' else (128,126,120),'Plaster',R=p['R'],attrs={'SoftPanel':True,'Reinforceable':True,'PlasterColor':(150,144,132) if f!='B1' else (128,126,120)})
+                add(RANGE+'/Walls','SoftPanel',tuple(c),(w/k,h,t),(96,97,82) if f!='B1' else (84,86,78),'Plaster',R=p['R'],attrs={'SoftPanel':True,'Reinforceable':True,'PlasterColor':(96,97,82) if f!='B1' else (84,86,78)})
         elif nm=='Hatch':p['folder']=RANGE+'/Floors';p['k']['attrs']={'Hatch':True,'Reinforceable':True}
         elif nm=='Glass':p['folder']=RANGE+'/Windows';p['k']['attrs']={'Glass':True,'WallFace':.72};n['win']+=1
         elif nm=='WindowSill':p['folder']=RANGE+'/Windows';p['k']['attrs']={'UnderWindow':p['pos'][1]+p['size'][1]/2}
@@ -109,16 +109,24 @@ def fit(g):
     for sid,(f,title,ra,rb) in enumerate(SITES,1):
         z=FY[f];polys=[room[f,ra],room[f,rb]];bombs=[]
         for lab,poly,nm in zip('AB',polys,(ra,rb)):
-            a,b,c,d=poly.bounds;cand=[]
-            for i in range(60):
-                for j in range(60):
-                    q=Point(a+(c-a)*(i+.5)/60,b+(d-b)*(j+.5)/60)
-                    if not poly.buffer(-3).contains(q) or not free(f,q,2.9):continue
-                    doors=[math.dist((q.x,q.y),dd[:2]) for dd in g['D'][f]];cand.append((min(min(doors),9)-.12*q.distance(poly.centroid)-.05*q.distance(polys[lab=='A'].centroid),q))
-            q=max(cand,key=lambda t:t[0])[1];bombs.append(q);r=rect(f,poly,q);x0,y0,x1,y1=r.bounds
+            # Mark, Dec 26: a bomb stands with its back to a solid wall or a piece of one, never out in the open
+            cand=[];HALF=1.52;gone=[LineString([s[:2],s[2:]]) for s in g['SOFT'][f]]+[LineString([(x,y-w/2),(x,y+w/2)] if ax=='v' else [(x-w/2,y),(x+w/2,y)]) for x,y,ax,w in g['D'][f]+g['W'][f]]
+            hat=[box(x-HATCH_,y-HATCH_,x+HATCH_,y+HATCH_) for fa,fb,x,y in g['HATCH'] if f in(fa,fb)]
+            sides=list(zip(poly.exterior.coords,poly.exterior.coords[1:]))+[(s[:2],s[2:]) for s in g['STUB'][f]]
+            for p_,q_ in sides:
+                L=math.dist(p_,q_)
+                if L<2*HALF+.4:continue
+                u=((q_[0]-p_[0])/L,(q_[1]-p_[1])/L)
+                for nn in((-u[1],u[0]),(u[1],-u[0])):
+                    at=lambda s,d:(p_[0]+u[0]*s+nn[0]*d,p_[1]+u[1]*s+nn[1]*d);s=HALF+.2
+                    while s<=L-HALF-.2:
+                        q=Point(at(s,.5+.3+HALF));body=Polygon([at(s-HALF,.8),at(s+HALF,.8),at(s+HALF,.8+2*HALF),at(s-HALF,.8+2*HALF)]);front=Polygon([at(s-HALF,3.9),at(s+HALF,3.9),at(s+HALF,8.4),at(s-HALF,8.4)]);back=LineString([at(s-HALF,0),at(s+HALF,0)]);s+=.5
+                        if not poly.buffer(-.4).contains(body) or not poly.contains(front) or B[f].intersects(body) or B[f].intersects(front):continue
+                        if any(back.distance(l)<.4 for l in gone) or any(body.intersects(h) for h in hat):continue
+                        doors=min(math.dist((q.x,q.y),dd[:2]) for dd in g['D'][f]);cand.append((min(doors,9)-.05*q.distance(poly.centroid)-.05*q.distance(polys[lab=='A'].centroid),q.x,q.y,nn))
+            _,qx,qy,nn=max(cand,key=lambda t:t[0]);q=Point(qx,qy);bombs.append(q);r=rect(f,poly,q);x0,y0,x1,y1=r.bounds
             out('Sites','BombZone',(x0+x1)/2,(y0+y1)/2,z+4.5,(x1-x0,9,y1-y0),(1,0,0),{'Site':sid,'Label':lab,'SiteName':title,'Room':nm.upper()},['BombSite'])
-            c_=poly.centroid;dx,dy=c_.x-q.x,c_.y-q.y
-            if math.hypot(dx,dy)<.5:dx,dy=0,1
+            dx,dy=nn
             out('Sites','BombSpot',q.x,q.y,z+.5,(3,1,3),facing(dx,dy),{'Site':sid,'Label':lab},['BombSpot'])
             print(title,lab,nm,'bomb',round(q.x,1),round(q.y,1),'zone',[round(v) for v in r.bounds])
         # five places to start, spread over both rooms, looking at the nearest way in

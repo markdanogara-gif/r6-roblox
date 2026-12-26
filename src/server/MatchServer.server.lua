@@ -255,10 +255,7 @@ local function buildBombs(site)
 	local r = round
 	r.bombs = {}
 	for _, b in ipairs(site.bombs) do
-		-- the control box faces the middle of the room
-		local mid = Vector3.new(b.zone.Position.X, b.pos.Y, b.zone.Position.Z)
-		local cf = (mid - b.pos).Magnitude > 0.5 and CFrame.lookAt(b.pos, mid) or CFrame.new(b.pos)
-		local m, core = Props.bomb(cf, b.label)
+		local m, core = Props.bomb(b.at, b.label) -- its back to the wall, the control box to the room
 		core:SetAttribute("Label", b.label)
 		core:SetAttribute("VisibleTo", "Defense") -- attackers find out where the bombs are when prep ends
 		core:SetAttribute("ZonePos", b.zone.Position)
@@ -488,11 +485,9 @@ local function nearestBot(list, pos)
 end
 local function eyeLevel(pos) return pos + Vector3.new(0, 3, 0) end
 
--- where a bot stands to plant: beside the bomb, on the side that faces the middle of its room
+-- where a bot stands to plant: in front of the bomb, on the side away from its wall
 local function plantSpot(bomb)
-	local mid = bomb.core:GetAttribute("ZonePos")
-	local dir = Vector3.new(mid.X - bomb.pos.X, 0, mid.Z - bomb.pos.Z)
-	return bomb.pos + (dir.Magnitude > 0.5 and dir.Unit or Vector3.xAxis) * 3.2
+	return bomb.pos + bomb.model:GetAttribute("Base").LookVector * 3.2
 end
 
 -- a teammate on the floor near enough: one bot goes over and helps. Returns the bots that are doing that

@@ -21,7 +21,7 @@ local T = {
 local RUN = 16 -- studs/s that count as flat out
 -- where the gun goes: in against the right side, muzzle up and across
 local GRIP = CF(0.42, -0.5, -0.85) -- (turned about the hand that holds it, not about your eyes)
-local GUN = CF(0.1, -0.12, 0.25) * GRIP * ANG(rad(28), rad(30), rad(-14)) * GRIP:Inverse()
+local GUN = CF(0.18, -0.2, 0.22) * GRIP * ANG(rad(28), rad(30), rad(-14)) * GRIP:Inverse()
 local FROM = V(0.02, -0.5, -1.2) -- the left hand on its way to and from the gun, from your eyes
 
 function M.new() return setmetatable({t = 0, y = 0, nod = 0, roll = 0, b = 0, bv = 0}, M) end
@@ -64,11 +64,12 @@ function M:Start(root, pts, fwd, o)
 	self.out = o.keep or 4 -- the speed you walk away with
 	local times = {0, t1, t2, t3}
 	self.px = curve(times, {0, near, far, stop}, math.max(0, o.speed or 0), self.out)
-	self.py = curve(times, {A.Y, B.Y, C.Y, D.Y}, 0, D.Y < C.Y and -math.min(1.9 * fall / (t3 - t2), 11) or 0)
+	self.py = curve({0, t1 * 0.45, t1, t2, t3}, {A.Y, A.Y + up * 0.14, B.Y, C.Y, D.Y}, 0, -- (you sink onto the hand first, then push)
+		 D.Y < C.Y and -math.min(1.9 * fall / (t3 - t2), 11) or 0)
 	self.side = (B - A):Dot(right)
 	self.A, self.fwd, self.right, self.rot = A, fwd, right, CFrame.lookAt(Vector3.zero, fwd)
 	self.armed = o.armed
-	self.wrist = CFrame.lookAt(Vector3.zero, fwd) * ANG(0, rad(-14), 0) + (pts.ledge - right * 0.42 + fwd * 0.02 + V(0, 0.12, 0))
+	self.wrist = CFrame.lookAt(Vector3.zero, fwd) * ANG(0, rad(-14), 0) + (pts.ledge - right * 0.42 + fwd * 0.12 + V(0, 0.12, 0))
 	self.at, self.vel = root, Vector3.zero
 	self.hard = math.clamp(fall, 1, 6)
 end
@@ -91,12 +92,13 @@ function M:Step(dt)
 	for _ = 1, 2 do self.bv += (-190 * self.b - 23 * self.bv) * dt / 2; self.b += self.bv * dt / 2 end
 	if t1 and t < t3 + 0.5 then
 		local up, over, down = ss(t / t1), ss((t - t1 * 0.45) / (t2 - t1 * 0.45)), ss((t - t2) / (t3 - t2))
-		local crouch = math.sin(math.pi * math.clamp(t / t1, 0, 1)) ^ 2 -- down a little to push off
-		self.y = -0.24 * crouch - 0.16 * over * (1 - down) + self.b
-		self.nod = -rad(7) * up * (1 - 0.35 * over) * (1 - down) + self.b * 0.2
+		local crouch = ss(t / (t1 * 0.5)) * (1 - ss((t - t1 * 0.5) / (t1 * 0.75))) -- down over the hand to push off
+		self.y = -0.85 * crouch - 0.35 * over * (1 - down) + self.b
+		self.nod = -rad(11) * crouch - rad(5) * up * (1 - down) + self.b * 0.2
 		self.roll = rad(7) * over * (1 - down) + rad(1.5) * crouch
 		local k = ss(t / (t1 * 0.6)) * (1 - ss((t - t2 - 0.3 * (t3 - t2)) / (0.7 * (t3 - t2) + 0.12)))
-		self.gun = k > 1e-3 and CFrame.identity:Lerp(GUN, k) * CF(0, self.b * 0.35, 0) or math.abs(self.b) > 1e-3 and CF(0, self.b * 0.35, 0) or nil
+		local swing = ss((t - t1 * 0.6) / (t2 - t1 * 0.6)) * (1 - down) -- it hangs and rolls out as the body goes over
+		self.gun = k > 1e-3 and CFrame.identity:Lerp(GUN, k) * GRIP * CF(0.05 * swing, -0.13 * swing, 0.06 * swing) * ANG(rad(-9) * swing, 0, rad(-13) * swing) * GRIP:Inverse() * CF(0, self.b * 0.35, 0) or math.abs(self.b) > 1e-3 and CF(0, self.b * 0.35, 0) or nil
 	else
 		self.y, self.nod, self.roll, self.gun = self.b, self.b * 0.2, 0, nil
 		if math.abs(self.b) + math.abs(self.bv) < 1e-3 then self.b, self.bv, self.y, self.nod = 0, 0, 0, 0 end
@@ -108,7 +110,7 @@ function M:Hand(view)
 	local t, t1, t2, t3 = self.t, self.t1, self.t2, self.t3
 	if not t1 or t > t3 + 0.12 then return nil end
 	local rest = view * CF(self.armed and FROM or V(-0.6, -1.7, -0.5)) * ANG(rad(20), rad(-20), 0)
-	local go, back = ss(t / (t1 * 0.55)), ss((t - t1 - 0.62 * (t2 - t1)) / (t3 + 0.1 - t1 - 0.62 * (t2 - t1)))
+	local go, back = ss(t / (t1 * 0.42)), ss((t - t1 - 0.62 * (t2 - t1)) / (t3 + 0.1 - t1 - 0.62 * (t2 - t1)))
 	local k = go * (1 - back)
 	local cf = rest:Lerp(self.wrist, k)
 	return "Open", cf + V(0, 0.35 * math.sin(math.pi * go) * (1 - back), 0) - view.UpVector * 0.55 * math.sin(math.pi * back)

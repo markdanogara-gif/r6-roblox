@@ -1,7 +1,7 @@
 -- Draws an operator (Guns/Operator) over every other player, match bot and target, and hides the blocks or avatar underneath.
 -- Only looks: what bullets hit is still the character on the server. Attackers and defenders look different.
--- Whoever dies goes limp (Operator.Fall) and lies there a while after the character itself is gone. When it's you, the camera
--- steps back to show it.
+-- Whoever dies goes limp (Operator.Fall) and is gone 5 seconds later. Bodies are only drawn: nothing in the game can touch one,
+-- and the character underneath is out of the way from the moment it dies. When it's you, the camera steps back to show it.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
@@ -9,10 +9,18 @@ local CS = game:GetService("CollectionService")
 local Guns = RS:WaitForChild("Guns")
 local Operator = require(Guns:WaitForChild("Operator"))
 local Skin = require(Guns:WaitForChild("Skin"))
+local GunCfg = require(Guns:WaitForChild("Config"))
+local extra = {} -- movements that live in modules of their own, picked up once they're there
+local function motion(name)
+	local m = not extra[name] and Guns:FindFirstChild(name)
+	if m then extra[name] = require(m) end
+	return extra[name]
+end
 local plr = Players.LocalPlayer
 local folder = Instance.new("Folder"); folder.Name = "Operators"; folder.Parent = workspace
 local FAR = 260 -- studs: further away they aren't moved
-local LIE, MOST = 14, 10 -- how long (s) the fallen stay, and how many at once
+local LIE, MOST = 5, 10 -- how long (s) the fallen stay, and how many at once
+local FADE = 0.4 -- the last of that, on the way out
 local bodies = {} -- {o, gone = when to clear it away, at = where he died}, oldest first
 local actors = {} -- character -> {o, root, hum, phase, ...}
 local LOOK = {Attack = "Attacker", Defense = "Defender"}
@@ -50,6 +58,11 @@ local function hide(a, on)
 		if hidden(a.char, d) then d.LocalTransparencyModifier = on and 1 or 0 end
 	end
 end
+-- the dead character itself: no weight in the way of anyone's feet, bullets or view. The server does the same (MechanicsServer);
+-- here it doesn't wait for that, and it reaches what only this client has (the leg and head guards)
+local function clearOut(d)
+	if d:IsA("BasePart") then d.CanCollide = false; d.CanQuery = false; d.CanTouch = false; d.CollisionGroup = "Corpse" end
+end
 local function drop(char)
 	local a = actors[char]
 	if not a then return end
@@ -86,8 +99,22 @@ end
 workspace.ChildAdded:Connect(dummy)
 for _, m in ipairs(workspace:GetChildren()) do dummy(m) end
 
--- which way he's knocked, from whoever hit him last (GunServer leaves their name on the Humanoid)
+-- blasts, as they arrive from the server: who dies next to one is thrown away from it
+local blast = {t = -9}
+workspace.ChildAdded:Connect(function(e) if e:IsA("Explosion") then blast.t, blast.at = os.clock(), e.Position end end)
+-- which way he's knocked, from whoever hit him last (GunServer leaves their name on the Humanoid) -> push, in the head?, blown up?
+local SHOT, BLOWN, REACH = 4.5, 11, 20
 local function pushFrom(char, hum, root)
+	local gun = hum:GetAttribute("LastHitGun")
+	if gun ~= "Melee" and not GunCfg.Guns[gun or ""] and os.clock() - blast.t < 0.4 then
+		local d = root.Position - blast.at
+		if d.Magnitude < REACH then
+			local out = d * Vector3.new(1, 0, 1)
+			out = out.Magnitude > 0.3 and out.Unit or -root.CFrame.LookVector
+			local k = 1 - 0.7 * d.Magnitude / REACH
+			return out * BLOWN * k + Vector3.new(0, 5.5 * k, 0), false, true
+		end
+	end
 	local by = Players:GetPlayerByUserId(hum:GetAttribute("LastHitBy") or 0)
 	local from = by and by ~= Players:GetPlayerFromCharacter(char) and by.Character
 	if not from and hum:GetAttribute("LastHitName") then
@@ -95,8 +122,8 @@ local function pushFrom(char, hum, root)
 	end
 	local r = from and from:FindFirstChild("HumanoidRootPart")
 	local d = r and (root.Position - r.Position) * Vector3.new(1, 0, 1)
-	if not d or d.Magnitude < 0.5 then return root.CFrame.LookVector * -4, false end
-	return d.Unit * (10 + math.random() * 4) + Vector3.new(0, 1.5, 0), hum:GetAttribute("LastHitHead") == true
+	if not d or d.Magnitude < 0.5 then return root.CFrame.LookVector * -2, false end
+	return d.Unit * SHOT, hum:GetAttribute("LastHitHead") == true
 end
 local fallParams = RaycastParams.new(); fallParams.FilterType = Enum.RaycastFilterType.Exclude; fallParams.RespectCanCollide = true
 local function fallStep(dt)
@@ -106,7 +133,11 @@ local function fallStep(dt)
 	fallParams.FilterDescendantsInstances = skip
 	local now = os.clock()
 	while #bodies > MOST or bodies[1] and now > bodies[1].gone do Operator.Remove(table.remove(bodies, 1).o) end
-	for _, b in ipairs(bodies) do Operator.FallStep(b.o, dt, fallParams) end
+	for _, b in ipairs(bodies) do
+		Operator.FallStep(b.o, dt, fallParams)
+		local out = 1 - (b.gone - now) / FADE
+		if out > 0 then Operator.Fade(b.o, math.min(out, 1)) end
+	end
 end
 
 local mine -- your own body after you die: {o, t, look}
@@ -122,6 +153,11 @@ local function step(a, dt, eye)
 		return
 	end
 	if hum.Health <= 0 then
+		if not a.out then
+			a.out = true
+			for _, d in ipairs(char:GetDescendants()) do clearOut(d) end
+			table.insert(a.conns, char.DescendantAdded:Connect(clearOut))
+		end
 		if not a.o then
 			if a.shown == nil and not me then return end -- never drawn: too far away
 			a.o = Operator.New(lookOf(char), folder, gunOf(char) or me and a.gun, kitOf(char))
@@ -130,8 +166,8 @@ local function step(a, dt, eye)
 			Operator.Pose(a.o, a.ground or root.CFrame * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight, 0), {move = Vector3.zero, phase = a.phase, crouch = a.crouch or 0, prone = a.prone or 0, lean = 0})
 		end
 		a.dead = os.clock()
-		local push, head = pushFrom(char, hum, root)
-		Operator.Fall(a.o, a.vel or Vector3.zero, push, head)
+		local push, head, blown = pushFrom(char, hum, root)
+		Operator.Fall(a.o, a.vel or Vector3.zero, push, head, blown)
 		table.insert(bodies, {o = a.o, gone = a.dead + LIE, at = root.Position})
 		if me then mine = {o = a.o, t = a.dead, look = workspace.CurrentCamera.CFrame.LookVector, char = char} end
 		return
@@ -171,13 +207,17 @@ local function step(a, dt, eye)
 	local move = root.CFrame:VectorToObjectSpace(Vector3.new(a.vel.X, 0, a.vel.Z))
 	local k = 1 - math.exp(-12 * dt)
 	a.move = (a.move or Vector3.zero):Lerp(move, k)
-	a.phase += dt * math.min(a.move.Magnitude, 20) * 0.95
+	a.phase += dt * math.min(a.move.Magnitude, 20) * Operator.Pace(a.crouch, a.prone)
 	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
 	local w = 21
 	local d = lean.x - (char:GetAttribute("Lean") or 0)
 	local t, e = (lean.v + w * d) * dt, math.exp(-w * dt)
 	lean.v = (lean.v - w * t) * e; lean.x += (d + t) * e - d
-	Operator.Pose(a.o, ground, {move = a.move, phase = a.phase, crouch = a.crouch, prone = a.prone, lean = lean.x})
+	local at, low = ground, a.crouch
+	local VaultMotion, MeleeBody = motion("VaultMotion"), motion("MeleeBody")
+	if VaultMotion then at, low = VaultMotion.Body(char, ground, a.crouch) end
+	Operator.Pose(a.o, at, {move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = lean.x, held = _G.HeldItems and _G.HeldItems[char]})
+	if MeleeBody then MeleeBody.Pose(a.o, char, at) end
 end
 -- after you die: a step back from your own body, until you watch a teammate or come back
 local function deathView(dt)

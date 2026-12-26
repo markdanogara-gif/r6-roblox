@@ -58,10 +58,7 @@ local function nextFloor()
 		d.Humanoid.Died:Connect(function()
 			if run ~= mine then return end
 			CS:RemoveTag(d, "HouseTarget")
-			for _, p in ipairs(d:GetChildren()) do
-				if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Color = Color3.fromRGB(120, 40, 40); p.CanCollide = false end
-			end
-			task.delay(1.5, function() d:Destroy() end)
+			task.delay(5, function() d:Destroy() end) -- out of the way until then (MechanicsServer)
 			left -= 1
 			MS:SetAttribute("HouseLeft", left)
 			if left == 0 then nextFloor() end
@@ -124,6 +121,9 @@ local function applyKit(plr, char)
 		end
 	end
 	for gun in pairs(allowed) do if not has[gun] then gunTool(gun).Parent = pack end end
+	for _, where in ipairs({pack, char}) do
+		for _, t in ipairs(where:GetChildren()) do if t:IsA("Tool") and allowed[t:GetAttribute("GunId")] then Attach.Mark(t, plr) end end
+	end
 	for g in pairs(L.GadgetInfo) do
 		local n = training() and -1 or L.MatchCount[g] or Gd.INFO[g].count
 		plr:SetAttribute(L.CountAttr(g), table.find(kit.Gadgets, g) and n or 0)

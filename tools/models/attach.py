@@ -1,8 +1,8 @@
 # Weapon attachments: sights, muzzle devices, grips and the laser, original designs, all in one skin called Attach.
-# Run: python3 tools/models/attach.py [-d quick draft, not written to the game]. Each piece is modelled about its own mount point: sights and the laser stand
+# Run: python3 tools/models/attach.py [-d rough bake] [-p pictures]. Each piece is modelled about its own mount point: sights and the laser stand
 # on y = 0 (the top of a rail), muzzle devices start at z = 0 where the barrel ends, grips hang from y = 0 (the underside of a
 # rail). Where they go on each gun is in Guns/Attachments.
-import sys
+import sys, kit
 from siege import *
 
 def tube(m, prof, y=0, z=0, n=36): # turned ring: closed profile of (distance along -Z, radius)
@@ -153,17 +153,18 @@ def raillong(M): rail(M['black'], -.42, .42, 0, .13, .083)
 
 PIECES = {'RedDot': reddot2, 'Reflex': reflex, 'Scope': scope, 'Holo': holosight, 'IronRear': ironrear, 'IronFront': ironfront, 'Tip': tip, 'FlashHider': flash, 'Compensator': comp,
     'MuzzleBrake': brake, 'Suppressor': suppressor, 'Extended': extended, 'VGrip': vgrip, 'AGrip': agrip, 'HGrip': hgrip, 'Laser': laser, 'RailShort': railshort, 'RailLong': raillong}
-if __name__ == '__main__':
-    draft = '-d' in sys.argv
-    reset(); M = mats(); at = {}
-    for i, (name, fn) in enumerate(PIECES.items()): # stood apart, so they don't shade each other
-        old = set(bpy.context.collection.objects); group(name); fn(M); at[name] = (i % 6 * .75, -(i // 6) * .85, 0)
+AT = {name: (i % 6 * .75, -(i // 6) * .85, 0) for i, name in enumerate(PIECES)} # stood apart, so they don't shade each other
+def build():
+    M = mats()
+    for name, fn in PIECES.items():
+        old = set(bpy.context.collection.objects); group(name); fn(M)
         for o in bpy.context.collection.objects:
-            if o not in old: o.data.transform(Matrix.Translation(at[name]))
-    o, groups = join(); smooth(o); print(sum(len(p.vertices) - 2 for p in o.data.polygons), 'triangles')
-    unwrap(o, .002)
-    im = bake(o, 'Attach', 512 if draft else 768, 4 if draft else 24)
-    if not draft:
-        parts = {g: (P - np.array(at[g]), uv, no, tri) for g, (P, uv, no, tri) in corners(o, groups).items()}
-        module('Attach', parts); picture('Attach_Colour', im['COLOUR']); picture('Attach_Surface', im['SURFACE'], 80)
-    preview(o, 'Attach', [((3.2, 1.6, 6.2), (1.85, -.75, -.1), 36), ((.2, 1.4, -6.2), (1.85, -.75, -.1), 36)], (1500, 900), 12)
+            if o not in old: o.data.transform(Matrix.Translation(AT[name]))
+if __name__ == '__main__':
+    import finish as F
+    corners, bake = kit.corners, F.bake
+    kit.corners = lambda o, groups: {g: (P - np.array(AT[g]), uv, no, tri) for g, (P, uv, no, tri) in corners(o, groups).items()} # each about its own mount
+    F.bake = lambda o, name, size=768, samples=12: bake(o, name, min(size, 768), samples)
+    eyes = [((x - .15, y + .35, 1.05), 1) for x, y, _ in AT.values()] # seen from behind and a little above
+    o = F.finish('Attach', build, eyes, '-d' in sys.argv) # -d = a quick rough bake
+    if '-p' in sys.argv: preview(o, 'Attach', [((3.2, 1.6, 6.2), (1.85, -.75, -.1), 36), ((.2, 1.4, -6.2), (1.85, -.75, -.1), 36)], (1300, 780), 8)

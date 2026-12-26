@@ -23,7 +23,7 @@ A.SlotName = {Sight = "SIGHT", Barrel = "BARREL", Grip = "GRIP", Under = "UNDER 
 -- sideways recoil, extended barrel 15 to 20% less damage lost with distance, suppressed shots heard from about 30 m.
 -- Ubisoft gives no figure for the flash hider: 10% less climb is an estimate.
 -- Ads = faster aiming, Up / Side = recoil kept, First = first shot's kick kept, Settle = how fast the view comes back,
--- Reload = faster reloads, Move = faster walking, Falloff = share of the damage lost with distance that's still lost.
+-- Flash = size of the muzzle flash (0.35 is an estimate), Reload = faster reloads, Move = faster walking, Falloff = share of the damage lost with distance that's still lost.
 -- Sights: Lens = middle of the glass from the mount, Glass = its size, Round, Mark = the reticle (A.Marks), Eye = how far the glass is
 -- from your eye when aiming, Zoom. Mesh = the piece's name in the Attach skin. Long = how far a barrel piece reaches forward.
 A.Items = {
@@ -37,7 +37,7 @@ A.Items = {
 	Scope = {Slot = "Sight", Name = "MAGNIFIED", Text = "2.5x", Class = "Magnified", Zoom = 2.5, Mesh = "Scope",
 		Lens = V(0, .212, .03), Glass = V(.17, .17, .004), Round = true, Mark = "Cross", Eye = 0.72},
 
-	FlashHider = {Slot = "Barrel", Name = "FLASH HIDER", Text = "-10% vertical recoil", Up = 0.9, Mesh = "FlashHider", Long = .30},
+	FlashHider = {Slot = "Barrel", Name = "FLASH HIDER", Text = "-10% vertical recoil", Up = 0.9, Flash = 0.35, Mesh = "FlashHider", Long = .30},
 	Compensator = {Slot = "Barrel", Name = "COMPENSATOR", Text = "-35% horizontal recoil", Side = 0.65, Mesh = "Compensator", Long = .302},
 	MuzzleBrake = {Slot = "Barrel", Name = "MUZZLE BRAKE", Text = "-45% first shot recoil, settles 45% sooner", First = 0.55, Settle = 1 / 0.55, Mesh = "MuzzleBrake", Long = .332},
 	Suppressor = {Slot = "Barrel", Name = "SUPPRESSOR", Text = "Quiet. No flash or bullet trails", Quiet = true, Mesh = "Suppressor", Long = .796},
@@ -309,6 +309,7 @@ function A.Dress(model, list, gun, kit, polished)
 	end
 	local b = A.Items[kit.Barrel]
 	local fat = barrelScale(e)
+	if b.Flash then model:SetAttribute("FlashScale", b.Flash) end
 	if b.Mesh and e.Muzzle then add(b.Mesh, CF(e.Muzzle), V(fat, fat, fat)) elseif e.Bare then add("Tip", CF(e.Muzzle)) end
 	local p = A.Items[kit.Grip]
 	if p.Mesh and e.GripAt and not (e.Strap and kit.Grip == "HGrip") then add(p.Mesh, CF(e.GripAt)) end
@@ -319,10 +320,10 @@ function A.Dress(model, list, gun, kit, polished)
 	end
 end
 
--- a suppressed shot: the crack taken off the gun's own sound
-function A.Muffle(s)
-	s.Volume *= 0.42; s.RollOffMaxDistance = math.min(s.RollOffMaxDistance, 30 * 3.25)
-	local q = Instance.new("EqualizerSoundEffect"); q.HighGain = -26; q.MidGain = -9; q.LowGain = 1; q.Parent = s
+-- what a gun's tool has to say about its attachments, for the sound of its shots (GunSound) and their flash (GunClient); set by the server
+function A.Mark(tool, plr)
+	local b = A.Items[A.Kit(plr, tool:GetAttribute("GunId")).Barrel]
+	tool:SetAttribute("Suppressed", b.Quiet or nil); tool:SetAttribute("FlashScale", b.Flash)
 end
 
 function A.Init(all) Specs = all end

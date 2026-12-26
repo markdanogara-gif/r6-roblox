@@ -1,5 +1,5 @@
 import subprocess, numpy as np, os, json
-SRC="/mnt/project-files/audio/originals/"; OUT="/home/user/r6-roblox/audio/cues/"
+SRC="/mnt/project-files/audio/originals/"; OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","audio","cues","")
 os.makedirs(OUT,exist_ok=True); SR=44100
 CUES={
  "Grenade.wav":[("frag-equip",.44,1.10),("frag-throw",1.10,1.55),("frag-impact",1.62,1.86),("frag-bounce-1",1.86,2.03),("frag-bounce-2",2.03,2.22),("frag-bounce-3",2.22,2.50),("frag-roll",2.50,3.12),("frag-explode",3.15,9.45)],

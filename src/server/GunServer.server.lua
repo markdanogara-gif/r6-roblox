@@ -63,8 +63,8 @@ local function flip(plr, char, id, g, s, aim, now)
 	Sfx.Play("GunSlam", char:FindFirstChild("Head"))
 	-- The firing hand keeps squeezing during the arc. Release cancels this burst.
 	task.spawn(function()
-		for i = 1, math.ceil(g.Flip.Turn/g.Rate) do
-			local elapsed = math.min(g.Flip.Turn, i*g.Rate)
+		for i = 1, g.Flip.Beats do
+			local elapsed = i*g.Rate
 			task.wait(math.max(0, now + elapsed - os.clock()))
 			if s.flip ~= now then return end
 			local head = char:FindFirstChild("Head")
@@ -72,11 +72,11 @@ local function flip(plr, char, id, g, s, aim, now)
 				or plr:GetAttribute("MatchFrozen") or s.mag <= 0 then release(s,char); return end
 			s.mag -= 1
 			publish(plr,id)
-			local angle = math.rad(75 + 105*math.min(1, elapsed/0.24))
+			local angle = math.rad(38 + 142*C.FlipPhase(g,elapsed))
 			local to = head.Position + (CFrame.lookAt(Vector3.zero,aim) * CFrame.Angles(angle,0,0)).LookVector * 4
-			if elapsed >= g.Flip.Turn then to = head.Position end
+			if i == g.Flip.Beats then to = head.Position end
 			for _, p in Players:GetPlayers() do R.Shot:FireClient(p,char,id,to) end
-			if elapsed >= g.Flip.Turn then
+			if i == g.Flip.Beats then
 				local h = char:FindFirstChildOfClass("Humanoid")
 				h:SetAttribute("LastHitBy", plr.UserId)
 				h:SetAttribute("LastHitName", nil)

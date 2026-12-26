@@ -209,14 +209,16 @@ local function vmRoot()
 	-- the F2 getting away from you: it tips back about the hand on the grip, then goes right over until you're looking down the barrel
 	if climb.show > 0.01 or flipT then
 		local grip = CFrame.new(spec.RightHand.Position)
-		local k = flipT and ease((os.clock()-flipT)/0.24) or 0
+		local k = flipT and C.FlipPhase(g,workspace:GetServerTimeNow()-flipT) or 0
 		local rise = flipT and 1 or climb.show
-		local turn = math.rad(75*rise^2 + 105*k)
+		local turn = math.rad(38*rise^2 + 142*k)
 		local hand = off * grip
 		local reverse = CFrame.Angles(math.pi,0,0)
 		local target = Vector3.new(0,0,-0.68) - reverse * (spec.Muzzle - spec.RightHand.Position)
-		local anchor = hand.Position:Lerp(target,k) + Vector3.new(0,-0.18*math.sin(k*math.pi),0)
-		off = CFrame.new(anchor) * hand.Rotation:Lerp(CFrame.identity,k) * CFrame.Angles(turn,0,0) * grip:Inverse()
+		-- The wrist kicks up and sideways as the support hand loses its grip.
+		local snap = math.sin(k*math.pi)
+		local anchor = hand.Position:Lerp(target,k) + Vector3.new(0.16,0.24,-0.08)*snap
+		off = CFrame.new(anchor) * hand.Rotation:Lerp(CFrame.identity,k) * CFrame.Angles(0,0,-0.31*snap) * CFrame.Angles(turn,0,0) * grip:Inverse()
 	end
 	local body = (_G.MechBodySway or CFrame.identity):Lerp(CFrame.identity, adsK * 0.8) -- crouching and going prone (FPControls)
 	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * (_G.RopePose or CFrame.identity) * off
@@ -247,9 +249,9 @@ local function poseViewmodel(root)
 	if Melee.Knife() or _G.VaultHand then Arms.Hide(arms, -1) -- that arm is stabbing (MeleeClient) or on a ledge (FPControls)
 	else
 		local left = root * lHand
-		if flipT or climb.show > 0.4 then
-			local k = flipT and 1 or ease((climb.show-0.4)/0.45)
-			left = left:Lerp(view * CFrame.new(-0.62, -0.5 - 0.12 * k, -1.25) * CFrame.Angles(math.rad(35), math.rad(-25), math.rad(-30)), k)
+		if flipT or climb.show > 0.32 then
+			local k = flipT and 1 or ease((climb.show-0.32)/0.38)
+			left = left:Lerp(view * CFrame.new(-0.82,-0.74,-1.14) * CFrame.Angles(math.rad(-15),math.rad(-46),math.rad(-58)), k)
 			if k > 0.3 then pose = "Hold" end
 		end
 		Arms.Pose(arms, -1, pose, left, Arms.Shoulder(view, -1))
@@ -497,7 +499,7 @@ local function flipChar(char)
 	flipT = nil; _G.GunFlipping = nil
 	char:GetAttributeChangedSignal("GunFlip"):Connect(function()
 		local on = char:GetAttribute("GunFlip") ~= nil and cur ~= nil and g.Flip ~= nil
-		flipT = on and os.clock() or nil
+		flipT = on and char:GetAttribute("GunFlip") or nil
 		_G.GunFlipping = on or nil
 		if not on then return end
 		tapped, aiming, inspectT = false, false, nil

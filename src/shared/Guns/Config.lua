@@ -126,7 +126,7 @@ C.Guns = {
 		recoil = {{1.45,0},{1.6,-.08},{1.75,-.16},{1.85,.12},{1.95,.18},{2,-.1}},
 		recoilLoop = 4, RecoilJitter = 0, Recover = 0.12,
 		KickBack = 0.17, KickRot = 4.2,
-		Flip = {Climb = 11, Turn = 0.32},
+		Flip = {Climb = 3.25, Beats = 3},
 		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 1.22, FireVol = 0.88, FireStart = 0.32},
 		HipOffset = {0.6, -0.74, -1.05}, EyeDist = 1.1,
 	},
@@ -232,6 +232,12 @@ end
 
 -- Use the sight line before pellet spread. Limit the contribution of a mouse flick
 -- to the kick of one round. Correcting aim brings the muzzle back down.
+function C.FlipPhase(g, elapsed)
+	-- Accelerate through the final frame. The last shot lands on the last beat.
+	local t = math.clamp(elapsed / (g.Flip.Beats * g.Rate), 0, 1)
+	return t * (0.55 + 0.45 * t)
+end
+
 function C.Loss(b, g, aim, now)
 	local pitch = math.deg(math.asin(math.clamp(aim.Y,-1,1)))
 	if not b.t or now-b.t > 0.22 then b.rise, b.pitch = 0, pitch end

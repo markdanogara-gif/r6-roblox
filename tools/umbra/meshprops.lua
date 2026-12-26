@@ -337,10 +337,11 @@ return function()
 	local folder = Instance.new("Folder")
 	folder.Name = "BlenderProps"
 	folder.Parent = map
+	local player = game:GetService("Players").LocalPlayer
 	local started, problem, slice = os.clock(), nil, os.clock()
 	local function rest()
-		-- never hold a frame for long while building
-		if os.clock() - slice > 0.02 then
+		-- never hold a frame for long while building: shorter still for somebody who is already playing
+		if os.clock() - slice > (if player and player:GetAttribute("MatchRole") and player.Character then 0.004 else 0.02) then
 			task.wait()
 			slice = os.clock()
 		end

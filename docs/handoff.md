@@ -8,6 +8,35 @@ Written 24 December 2026, about 16:10 UK. This is one handoff for every thread i
 
 **Updated 26 December 2026, about 18:30 UK:** it now covers the private beta, Mark's 26 December mechanics list and pull requests 50 to 55. Sections 2 and 3 are rewritten and checked against GitHub, the code and both open threads. Where an older part of section 6 disagrees with sections 2 to 5, go by sections 2 to 5.
 
+**Updated 26 December 2026, about 20:50 UK:** section 0 is new and covers this evening's work in pull request 57. Where it disagrees with anything below, section 0 wins.
+
+## 0. Latest: read this first (26 December, evening)
+
+**This evening's game changes are not on `main` unless [pull request 57](https://github.com/markdanogara-gif/r6-roblox/pull/57) has been merged.** They're on its branch, `claude/project-thread-630510`. Mark stopped that work at 20:44, partly because it was slow and used up their usage. Check pull request 57 first: build on it or merge it with Mark's yes, and don't redo it.
+
+**What pull request 57 holds** (its description has the details)
+- Umbra: smoother walking view, other bodies glide, a lighter minimap, invisible lamp and haze blocks no longer stop bullets, and 20 more breakable inside walls. The walls need the new `maps/Umbra.rbxm` imported into the place.
+- Downed and revive in bomb matches.
+- Mark's evening list: double-tap Z danger ping, taller and bulkier bodies, level crouch-walk, no field of view change when a drone sprints, planting anywhere in the site's room, a straight rope, the roll onto the roof, F2 grips and the F2 turning round to shoot you, and no wood sound through floor gaps.
+- The last commits mute every smoke grenade sound, remove the zip and backpack sounds, and take the backpack off attackers. They were still being loaded into Studio when Mark stopped it, so nobody has confirmed them there.
+
+**State of Studio:** the changes were loaded into the beta place on the desktop and saved, but not published. GitHub Desktop may be on that branch and not on `main`: check before pulling.
+
+**Mark's newest rules**
+- Only defenders barricade and reinforce. Only attackers rappel and use drones. Nobody barricades from a rope.
+- Never replace sounds Mark provided unless they ask.
+- Smoke grenades stay silent for now, with no zip and no backpack sounds, and the attackers wear no backpack.
+- Playtest a change before calling it done, and be quick about it.
+
+**Parked: Mark's 16 gadget recordings.** They're uploaded to Mark's Roblox account but not used in the game. `docs/paused/recordings-wiring.patch` has the ids and the code. It was made before the smoke was muted, so it may not apply cleanly. Mark said to forget the sounds for now, so don't apply it until they ask.
+
+**Still open**
+1. Mark said the mechanics in Umbra felt bad before pull request 57. They haven't confirmed that it fixes that.
+2. Never tried in Studio: crawling while downed, holding the wound, and anything with real players.
+3. Mark still has to judge: how crouch-walking feels, sprinting with a drone, and shooting through floor gaps.
+4. Body height (1.8 m), the downed and revive timings, and the F2 and roof roll timings are estimates. Eye and head heights sit in several files (FPControls, MechanicsServer, Operator, DownedClient, BodyMotion), so change them together.
+5. The beta steps in section 3 still stand: no change to them has been confirmed.
+
 **Where it comes from:** the four 25 December threads were read in full, and checked against GitHub and the project files. Most older threads have been deleted, so their parts come from earlier versions of this file, the project chat and the saved notes. Your own notes doc is private to you, so nothing from it is in here.
 
 ## 1. The goal
@@ -25,13 +54,13 @@ Make the best Siege-style game on Roblox: first person, breach and defend, with 
 | **Testing map 1** (the test house) | Same place file as Umbra. The game swaps between the two |
 | **Main menu** | Card layout over Umbra. It says SIEGEBLOX because the name isn't settled. Shop and Locker are empty pages |
 | **Summit Station** (ski lodge map) | Parked. Mark said it isn't "exactly playable" and asked for a new map |
-| **Scripts on GitHub** | [r6-roblox](https://github.com/markdanogara-gif/r6-roblox). Pull requests 1 to 55 are all merged and none are open |
+| **Scripts on GitHub** | [r6-roblox](https://github.com/markdanogara-gif/r6-roblox). Pull requests 1 to 55 are merged. 57 holds the evening's game changes (see section 0) |
 
 **Threads right now**
 
 | Thread | State |
 |---|---|
-| Continue building game mechanics | Open. The list is finished. Waiting for Mark's test findings, which go into one new pull request |
+| Finish the final game parts | Stopped by Mark at 20:44 on 26 December. Its work is in pull request 57 |
 | Publish the beta with Custom Games | Open. The beta is published. Waiting for Mark's two steps, then a first try with a friend |
 
 Every older thread is finished or gone. Their leftovers are in section 3.
@@ -65,14 +94,14 @@ Every older thread is finished or gone. Their leftovers are in section 3.
 
 **Next for Claude, in Mark's order**
 1. Fix whatever Mark and the friends find, all together in one pull request.
-2. Downed state (DBNO) and reviving.
+2. Downed state (DBNO) and reviving: built in pull request 57, not yet tried with real players.
 3. Keep polishing the mechanics on Umbra.
 4. Propose five original attackers and five defenders, each with an ability and speed and armour from 1 to 3. For now there's one Recruit on each side.
 
 The holo sight that used to sit in this list is done, from Mark's picture, but Mark hasn't confirmed it. Team Deathmatch may come later, but isn't part of the launch.
 
 **Also open, outside that order**
-- **Umbra:** redo the other rooms to match the outside and the deck, once Mark likes those. The finished map is on GitHub as `maps/Umbra.rbxm`, but the scripts that build it are only in the project files folder.
+- **Umbra:** redo the other rooms to match the outside and the deck, once Mark likes those. The finished map is on GitHub as `maps/Umbra.rbxm`, and the scripts that build it are in `tools/umbra`.
 - **Menu:** put in the chosen name (`NAME` in `MainMenu.client.lua`), and fill the Shop and the Locker.
 - **Public release:** it needs an age check and Roblox's content questions, and starts limited to players aged 16 and over and trusted friends.
 - **Half reinforcements** aren't built.

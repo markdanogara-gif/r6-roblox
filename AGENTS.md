@@ -2,7 +2,7 @@
 
 A Siege-style first-person breach-and-defend game for Roblox, made by Mark. The scripts here sync into Roblox Studio with Rojo. The beta, "Siegeblox Beta", is private.
 
-**Before your first change, read sections 1 to 5 of `docs/handoff.md`.** They hold the current state, the open work, the full game rules and the setup. Section 6 is history: look things up in it when needed. Where the two disagree, sections 2 to 5 win. It was written on 26 December 2026 for Claude, so check anything that may have changed.
+**Before your first change, read sections 0 to 5 of `docs/handoff.md`.** They hold the current state, the open work, the full game rules and the setup. Section 6 is history: look things up in it when needed. Section 0 is the newest and wins over everything else, then sections 2 to 5. It was written on 26 December 2026 for Claude, so check anything that may have changed.
 
 ## Where things are
 
@@ -24,6 +24,8 @@ The handoff names `/mnt/project-files/...` paths. That folder belongs to the Cla
 - Rainbow Six Siege is the default reference for every gameplay change unless Mark says otherwise. Look up the real behaviour, timings and sizes first, and say which numbers are estimates. 1 metre is 3.25 studs.
 - All models, sounds, textures and names must be original. Never copy Ubisoft's files or another Roblox game's.
 - Players never jump. Space vaults.
+- Only defenders barricade and reinforce. Only attackers rappel and use drones.
+- Never replace sounds Mark provided unless they ask.
 - Keep existing mechanics working, and make only the change that was asked for.
 - Edit scripts in this repo, never in Studio: Rojo overwrites Studio's copy.
 - Maps, parts and models live only in the place file, so changes to those are made in Studio and saved there.
@@ -39,4 +41,4 @@ The handoff names `/mnt/project-files/...` paths. That folder belongs to the Cla
 
 ## Two assistants, one project
 
-Claude works on this repo too. Only one assistant should change scripts or use Studio at a time. Pull `main` before starting, and check for open pull requests. When you finish a piece of work, update sections 2 and 3 of `docs/handoff.md` in the same pull request, so the other one can pick it up.
+Claude works on this repo too. Only one assistant should change scripts or use Studio at a time. Pull `main` before starting, and check for open pull requests. When you finish a piece of work, update sections 0, 2 and 3 of `docs/handoff.md` in the same pull request, so the other one can pick it up.

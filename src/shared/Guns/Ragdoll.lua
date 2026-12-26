@@ -15,12 +15,12 @@ local RUB = 0.75        -- friction: clothes on a floor
 local SKIN = 0.01
 local WHIP = 13         -- studs/s: how much faster than the whole of him a limb may go
 local SIDES = {1, -1}
-local TOE = V(0, -0.12, -0.42) -- from the ankle, in the boot
+local TOE = V(0, -0.14, -0.48) -- from the ankle, in the boot
 R.TOE = TOE
 local POINTS = { -- radius against the map, weight
-	hip1 = {0.38, 4}, ["hip-1"] = {0.38, 4}, sh1 = {0.3, 3}, ["sh-1"] = {0.3, 3}, neck = {0.25, 3}, head = {0.38, 2},
-	el1 = {0.2, 0.9}, ["el-1"] = {0.2, 0.9}, wr1 = {0.16, 0.6}, ["wr-1"] = {0.16, 0.6},
-	kn1 = {0.26, 1.8}, ["kn-1"] = {0.26, 1.8}, an1 = {0.24, 1}, ["an-1"] = {0.24, 1}, to1 = {0.15, 0.4}, ["to-1"] = {0.15, 0.4},
+	hip1 = {0.44, 4}, ["hip-1"] = {0.44, 4}, sh1 = {0.34, 3}, ["sh-1"] = {0.34, 3}, neck = {0.29, 3}, head = {0.44, 2},
+	el1 = {0.23, 0.9}, ["el-1"] = {0.23, 0.9}, wr1 = {0.18, 0.6}, ["wr-1"] = {0.18, 0.6},
+	kn1 = {0.30, 1.8}, ["kn-1"] = {0.30, 1.8}, an1 = {0.28, 1}, ["an-1"] = {0.28, 1}, to1 = {0.17, 0.4}, ["to-1"] = {0.17, 0.4},
 }
 local UPPER = {sh1 = true, ["sh-1"] = true, neck = true, head = true}
 local OVER = {hip1 = true, ["hip-1"] = true, sh1 = true, ["sh-1"] = true, neck = true, head = true}
@@ -30,25 +30,25 @@ table.sort(NAMES)
 
 -- {point, point, shortest, longest, rigid}; S = the skeleton's measurements (Guns/Operator)
 local function bonesOf(S)
-	local list = {}
+	local list, T = {}, S.TALL
 	local function link(a, b, lo, hi) table.insert(list, {a = a, b = b, lo = lo, hi = hi or lo, wa = 1 / POINTS[a][2], wb = 1 / POINTS[b][2]}) end
 	local shY, neckY = S.WAIST.Y + S.SHOULDER.Y - S.LEG.Y, S.WAIST.Y + S.NECK.Y - S.LEG.Y
 	local rise, headY = S.NECK.Y - S.SHOULDER.Y, S.NECK.Y - S.SHOULDER.Y + S.HEADMID
 	link("hip1", "hip-1", S.LEG.X * 2); link("sh1", "sh-1", S.SHOULDER.X * 2); link("neck", "head", S.HEADMID)
-	link("kn1", "kn-1", 0.45, 2.3); link("an1", "an-1", 0.4, 9); link("to1", "an-1", 0.32, 9); link("to-1", "an1", 0.32, 9)
-	link("wr1", "wr-1", 0.3, 9)
+	link("kn1", "kn-1", 0.45 * T, 2.3 * T); link("an1", "an-1", 0.4 * T, 9); link("to1", "an-1", 0.32 * T, 9); link("to-1", "an1", 0.32 * T, 9)
+	link("wr1", "wr-1", 0.3 * T, 9)
 	for _, s in ipairs(SIDES) do
 		local near, far = math.sqrt((S.SHOULDER.X - S.LEG.X) ^ 2 + shY ^ 2), math.sqrt((S.SHOULDER.X + S.LEG.X) ^ 2 + shY ^ 2)
 		local spine, sh = math.sqrt(S.LEG.X ^ 2 + neckY ^ 2), math.sqrt(S.SHOULDER.X ^ 2 + headY ^ 2)
 		link("hip" .. s, "sh" .. s, near * 0.87, near); link("hip" .. s, "sh" .. -s, far * 0.89, far); link("hip" .. s, "neck", spine * 0.88, spine)
 		link("neck", "sh" .. s, math.sqrt(S.SHOULDER.X ^ 2 + rise ^ 2))
 		link("head", "sh" .. s, sh * 0.8, sh * 1.08); link("head", "hip" .. s, (neckY + S.HEADMID) * 0.84, (neckY + S.HEADMID) * 1.04)
-		link("sh" .. s, "el" .. s, S.UP); link("el" .. s, "wr" .. s, S.FORE); link("sh" .. s, "wr" .. s, 0.55, 9)
-		link("el" .. s, "neck", 0.66, 9); link("el" .. s, "hip" .. s, 0.5, 9); link("el" .. s, "sh" .. -s, 0.85, 9)
-		link("wr" .. s, "hip" .. s, 0.45, 9); link("wr" .. s, "neck", 0.45, 9); link("wr" .. s, "head", 0.5, 9)
-		link("hip" .. s, "kn" .. s, S.THIGH); link("kn" .. s, "an" .. s, S.SHIN); link("hip" .. s, "an" .. s, 0.85, 9)
-		link("kn" .. s, "hip" .. -s, 0.95, 1.6); link("kn" .. s, "neck", 1.05, 9)
-		link("an" .. s, "to" .. s, TOE.Magnitude); link("to" .. s, "kn" .. s, 1.14, 1.47)
+		link("sh" .. s, "el" .. s, S.UP); link("el" .. s, "wr" .. s, S.FORE); link("sh" .. s, "wr" .. s, 0.55 * T, 9)
+		link("el" .. s, "neck", 0.66 * T, 9); link("el" .. s, "hip" .. s, 0.5 * T, 9); link("el" .. s, "sh" .. -s, 0.85 * T, 9)
+		link("wr" .. s, "hip" .. s, 0.45 * T, 9); link("wr" .. s, "neck", 0.45 * T, 9); link("wr" .. s, "head", 0.5 * T, 9)
+		link("hip" .. s, "kn" .. s, S.THIGH); link("kn" .. s, "an" .. s, S.SHIN); link("hip" .. s, "an" .. s, 0.85 * T, 9)
+		link("kn" .. s, "hip" .. -s, 0.95 * T, 1.6 * T); link("kn" .. s, "neck", 1.05 * T, 9)
+		link("an" .. s, "to" .. s, TOE.Magnitude); link("to" .. s, "kn" .. s, 1.14 * T, 1.47 * T)
 	end
 	return list
 end
@@ -97,15 +97,15 @@ local function bulk(S, p)
 	local _, chest = R.Torso(S, p)
 	local face = frame(p.neck, chest.RightVector, p.head - p.neck)
 	local t = {
-		{face * V(0, 0.68, -0.18), 0.33, "head"},
-		{chest * V(0, 0.72, 0.36), 0.31, "sh1", "sh-1", "neck"}, {chest * V(0, 0.6, -0.2), 0.32, "sh1", "sh-1", "neck"},
-		{(p.hip1 + p["hip-1"] + p.sh1 + p["sh-1"]) / 4, 0.38, "hip1", "hip-1", "sh1", "sh-1"},
+		{face * V(0, 0.75, -0.2), 0.37, "head"},
+		{chest * V(0, 0.8, 0.45), 0.36, "sh1", "sh-1", "neck"}, {chest * V(0, 0.66, -0.25), 0.38, "sh1", "sh-1", "neck"},
+		{(p.hip1 + p["hip-1"] + p.sh1 + p["sh-1"]) / 4, 0.45, "hip1", "hip-1", "sh1", "sh-1"},
 	}
 	for _, s in ipairs(SIDES) do
 		local fore = p["wr" .. s] - p["el" .. s]
-		table.insert(t, {(p["hip" .. s] + p["kn" .. s]) / 2, 0.27, "hip" .. s, "kn" .. s})
-		table.insert(t, {(p["kn" .. s] + p["an" .. s]) / 2, 0.21, "kn" .. s, "an" .. s})
-		table.insert(t, {p["wr" .. s] + (fore.Magnitude > 1e-3 and fore.Unit * 0.27 or Vector3.zero), 0.12, "wr" .. s})
+		table.insert(t, {(p["hip" .. s] + p["kn" .. s]) / 2, 0.33, "hip" .. s, "kn" .. s})
+		table.insert(t, {(p["kn" .. s] + p["an" .. s]) / 2, 0.25, "kn" .. s, "an" .. s})
+		table.insert(t, {p["wr" .. s] + (fore.Magnitude > 1e-3 and fore.Unit * 0.29 or Vector3.zero), 0.13, "wr" .. s})
 	end
 	return t
 end

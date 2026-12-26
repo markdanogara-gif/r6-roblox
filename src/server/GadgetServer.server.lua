@@ -337,8 +337,6 @@ local clouds = {} -- plr -> their clouds, oldest first
 local function smoke(pos, plr)
 	local I, over = INFO.Smoke, false
 	Sfx.Play("SmokeDeploy", pos)
-	local hiss
-	task.delay(3.5, function() if not over then hiss = Sfx.Play("SmokeHiss", pos) end end) -- quieter as the can empties
 	local can = Grenade.Build(true, "Smoke"); can.Name = "SmokeCan"
 	can:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.random() * 6, math.pi / 2)); can.Parent = folder
 	local cloud = anchor(pos, I.Time + 6); cloud.Name = "SmokeCloud"
@@ -389,7 +387,6 @@ local function smoke(pos, plr)
 		if over then return end
 		over = true; cloud:SetAttribute("Over", true)
 		for _, s in ipairs(list) do s[1].Enabled = false end
-		if hiss then Sfx.Stop(hiss) end
 		can:Destroy(); Debris:AddItem(cloud, 6)
 		local i = table.find(mine, stop); if i then table.remove(mine, i) end
 		if #mine == 0 and clouds[plr] == mine then clouds[plr] = nil end

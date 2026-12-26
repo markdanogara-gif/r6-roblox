@@ -261,9 +261,10 @@ local function buildBombs(site)
 		local m, core = Props.bomb(cf, b.label)
 		core:SetAttribute("Label", b.label)
 		core:SetAttribute("VisibleTo", "Defense") -- attackers find out where the bombs are when prep ends
-		core:SetAttribute("ZonePos", b.zone.Position); core:SetAttribute("ZoneSize", b.size)
+		core:SetAttribute("ZonePos", b.zone.Position)
 		CS:AddTag(core, "HUDObjective")
 		local pr = prompt(core, "DefuserPlant", "Plant defuser", CFG.Plant)
+		pr.MaxActivationDistance = 80 -- anywhere in the room: the carrier's own screen puts it in front of them (MatchClient)
 		local bomb = {label = b.label, pos = b.pos, model = m, core = core, plantPrompt = pr}
 		pr.PromptButtonHoldBegan:Connect(function(plr)
 			local root = rootOf(plr.Character)
@@ -288,6 +289,20 @@ local function buildBombs(site)
 		m.Parent = r.folder
 		table.insert(r.bombs, bomb)
 	end
+	task.spawn(function() -- the carrier is told which bomb's room they're in
+		local told
+		while round == r and not r.over and not r.planted do
+			local plr = typeof(r.carrier) == "Instance" and r.carrier:IsA("Player") and r.carrier or nil
+			local root = plr and r.living[plr] and rootOf(plr.Character)
+			local at
+			for _, b in ipairs(root and site.bombs or {}) do if not at and Maps.inZone(b, root.Position) then at = b.label end end
+			if told and told ~= plr then told:SetAttribute("PlantAt", nil) end
+			told = plr
+			if plr and plr:GetAttribute("PlantAt") ~= at then plr:SetAttribute("PlantAt", at) end
+			task.wait(0.1)
+		end
+		if told then told:SetAttribute("PlantAt", nil) end
+	end)
 	function r.stopPlant(plr)
 		if r.planting and r.planting.plr == plr then
 			working(r.planting.char, nil); r.planting = nil; plr:SetAttribute("MatchBusy", nil)
@@ -768,7 +783,7 @@ end
 
 -- ===== a match =====
 local placeholders = {} -- the map's own HUDObjective markers, hidden while real bombs are out
-local PLAYER = {"HUDTeam", "MatchRole", "HasDefuser", "MatchFrozen", "MatchBusy", "Downed", "PickSite", "PickSpawn", "Ready"}
+local PLAYER = {"HUDTeam", "MatchRole", "HasDefuser", "PlantAt", "MatchFrozen", "MatchBusy", "Downed", "PickSite", "PickSpawn", "Ready"}
 local function playing() return #teamPlayers("Blue") + #teamPlayers("Orange") end
 local function watchTeams(m) -- everybody gone: over. Ranked: a team that stays away loses
 	local gone = {Blue = 0, Orange = 0}

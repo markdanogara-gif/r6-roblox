@@ -128,7 +128,7 @@ local function pushFrom(char, hum, root)
 	end
 	local r = from and from:FindFirstChild("HumanoidRootPart")
 	local d = r and (root.Position - r.Position) * Vector3.new(1, 0, 1)
-	if not d or d.Magnitude < 0.5 then return root.CFrame.LookVector * -2, false end
+	if not d or d.Magnitude < 0.5 then return root.CFrame.LookVector * -2, char:GetAttribute("GunFlip") ~= nil end -- (an F2 that turned round on him)
 	return d.Unit * SHOT, hum:GetAttribute("LastHitHead") == true
 end
 local fallParams = RaycastParams.new(); fallParams.FilterType = Enum.RaycastFilterType.Exclude; fallParams.RespectCanCollide = true
@@ -162,19 +162,27 @@ local function rope(a, root)
 			if b and b.Attachment1 == waist then a.hook = h; beam = h end
 		end
 	end
-	local hook = beam and beam.Position + n * 0.6 or root.Position + Vector3.new(0, 20, 0)
-	if beam and a.o.legsOnly then -- your own rope runs up past your left shoulder instead of down the middle of the sights
-		local side = n:Cross(Vector3.yAxis) * (root.CFrame.UpVector.Y < 0 and -1 or 1)
-		local at = Vector3.new(root.Position.X, beam.Position.Y, root.Position.Z)
-		at += n * ((a.wallD or at:Dot(n)) - at:Dot(n) - 0.35) + side * math.clamp((beam.Position.Y - root.Position.Y) * 0.7, 1.5, 7)
-		beam.CFrame = CFrame.lookAt(at, at + n)
-		local b = beam:FindFirstChildOfClass("Beam"); b.Width0 = 0.045; b.Width1 = 0.045
+	-- The rope hangs straight down onto the belt: the arm it hangs from ends right above it. Your own is clipped to your left hip, not the
+	-- middle, so it goes up past your shoulder instead of down the sights
+	local hips = a.o.joints.pelvis * (a.o.legsOnly and CFrame.new(-0.42, 0, 0.12) or CFrame.identity)
+	local out = RopeKit.Place(a.gear, hips, hips.Position + Vector3.new(0, 50, 0))
+	waist.WorldPosition = out
+	if beam then
+		local d = out:Dot(n) - (a.wallD or out:Dot(n))
+		local reach = math.clamp(d, 0.3, 2.8) -- (kicked off the wall he swings out past it)
+		local tip = Vector3.new(out.X, beam.Position.Y, out.Z) + n * (reach - d)
+		local long = reach + 1
+		beam.Size = Vector3.new(0.22, 0.16, long); beam.CFrame = CFrame.lookAt(tip - n * (long / 2), tip)
+		local b = beam:FindFirstChildOfClass("Beam")
+		if b then
+			b.Attachment0.Position = Vector3.new(0, 0, -long / 2)
+			if a.o.legsOnly then b.Width0 = 0.045; b.Width1 = 0.045 end
+		end
 	end
-	waist.WorldPosition = RopeKit.Place(a.gear, a.o.joints.pelvis, a.o.legsOnly and root.Position + Vector3.new(0, 20, 0) or hook)
 end
 
 -- the attackers' defuser, in a pack on the back of whoever carries it
-local PACK = CFrame.new(0, 0.56, 0.36) * CFrame.Angles(0, math.pi, 0)
+local PACK = CFrame.new(0, 0.62, 0.45) * CFrame.Angles(0, math.pi, 0)
 local function pack(a, char)
 	local p = Players:GetPlayerFromCharacter(char)
 	if not (p or char):GetAttribute("HasDefuser") or not (a.o and a.o.joints) then

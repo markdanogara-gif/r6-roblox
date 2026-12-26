@@ -8,9 +8,9 @@ local remote = Instance.new("RemoteEvent"); remote.Name = "Rappel"; remote.Paren
 
 local ropes = {} -- player -> {anchor, waist, point, n, top, root}
 -- how he's drawn and what bullets hit (Guns/Operator): feet on this wall, or swinging in through a window
-local function pose(char, how, n, d)
+local function pose(char, how, n, d, top)
 	if not char then return end
-	if n then char:SetAttribute("RopeN", n); char:SetAttribute("RopeD", d) end
+	if n then char:SetAttribute("RopeN", n); char:SetAttribute("RopeD", d); char:SetAttribute("RopeTop", top) end
 	char:SetAttribute("Rope", how)
 end
 local function stop(plr)
@@ -36,16 +36,16 @@ remote.OnServerEvent:Connect(function(plr, what, a, b, c)
 		if ropes[plr] and os.clock() - ropes[plr].at < 0.25 then return end
 		stop(plr)
 		local hook = Instance.new("Part"); hook.Name = "RopeHook"; hook.Anchored = true; hook.CanCollide = false; hook.CanQuery = false; hook.CanTouch = false
-		hook.Size = Vector3.new(0.35, 0.16, 1.2); hook.Color = Color3.fromRGB(60, 63, 66); hook.Material = Enum.Material.Metal
-		local at = Instance.new("Attachment"); at.Position = Vector3.new(0, 0, -0.6); at.Parent = hook
+		hook.Size = Vector3.new(0.22, 0.16, 3.2); hook.Color = Color3.fromRGB(60, 63, 66); hook.Material = Enum.Material.Metal
+		local at = Instance.new("Attachment"); at.Position = Vector3.new(0, 0, -1.6); at.Parent = hook
 		local waist = Instance.new("Attachment"); waist.Name = "RopeWaist"; waist.Position = Vector3.new(0, 0, -0.5) -- (each screen moves it onto the belt it draws: OperatorClient)
 		waist.Parent = root
 		local rope = Instance.new("Beam"); rope.Attachment0 = at; rope.Attachment1 = waist; rope.Width0 = 0.07; rope.Width1 = 0.07; rope.FaceCamera = true; rope.Segments = 1
 		rope.Color = ColorSequence.new(Color3.fromRGB(38, 40, 44)); rope.Transparency = NumberSequence.new(0); rope.LightInfluence = 1; rope.Parent = hook
 		hook.Parent = workspace
 		ropes[plr] = {anchor = hook, waist = waist, point = a, n = b, top = c, root = root, at = os.clock()}
-		pose(plr.Character, "Wall", b, a:Dot(b))
-	elseif what == "Kick" and ropes[plr] then pose(plr.Character, "Kick")
+		pose(plr.Character, "Wall", b, a:Dot(b), c)
+	elseif (what == "Kick" or what == "Heel") and ropes[plr] then pose(plr.Character, what)
 	elseif what == "Break" and ropes[plr] and typeof(a) == "Instance" and a:IsA("BasePart") and a:IsDescendantOf(workspace) then
 		if (a.Position - root.Position).Magnitude > 12 then return end
 		local dir = typeof(b) == "Vector3" and b.Magnitude > 0.1 and b.Unit or root.CFrame.LookVector
@@ -59,7 +59,7 @@ RunService.Heartbeat:Connect(function()
 		else -- the hook slides along the top as they move sideways
 			local side = r.n:Cross(Vector3.yAxis)
 			local p = r.point + side * (r.root.Position - r.point):Dot(side)
-			local at = Vector3.new(p.X, r.top + 0.08, p.Z) - r.n * 0.35 -- lies over the roof's edge, the rope leaves its outer end
+			local at = Vector3.new(p.X, r.top + 0.08, p.Z) + r.n * 0.6 -- an arm out over the roof's edge, so the rope hangs straight down (each screen lines its end up with the belt it draws: OperatorClient)
 			r.anchor.CFrame = CFrame.lookAt(at, at + r.n)
 		end
 	end

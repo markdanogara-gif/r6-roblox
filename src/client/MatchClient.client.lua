@@ -84,12 +84,9 @@ local function usable(pr)
 	if pr.Name == "DefuserPickup" then return role == "Attack" and phase == "Action" end
 	if pr.Name == "DefuserDisable" then return role == "Defense" and phase == "Planted" end
 	if pr.Name == "DefuserPlant" then
-		if not plr:GetAttribute("HasDefuser") or phase ~= "Action" then return false end
-		local core, r = pr:FindFirstAncestorWhichIsA("BasePart"), myRoot()
-		local zp, zs = core and core:GetAttribute("ZonePos"), core and core:GetAttribute("ZoneSize")
-		if not r or not zp or not zs then return false end
-		local d = r.Position - zp
-		return math.abs(d.X) <= zs.X / 2 and math.abs(d.Y) <= zs.Y / 2 and math.abs(d.Z) <= zs.Z / 2
+		if not plr:GetAttribute("HasDefuser") or phase ~= "Action" or not myRoot() then return false end
+		local core = pr:FindFirstAncestorWhichIsA("BasePart")
+		return core ~= nil and core:GetAttribute("Label") == plr:GetAttribute("PlantAt") -- anywhere in that bomb's room (MatchServer)
 	end
 	return false
 end
@@ -98,6 +95,13 @@ local function gate(pr)
 	if pr.Enabled ~= ok then pr.Enabled = ok end
 end
 CS:GetInstanceAddedSignal("MatchPrompt"):Connect(gate)
+-- You plant where you stand, not at the bomb, so that prompt comes along in front of you (only on your own screen)
+RunService:BindToRenderStep("PlantPrompt", Enum.RenderPriority.Camera.Value + 10, function()
+	if not plr:GetAttribute("PlantAt") then return end
+	for _, pr in ipairs(CS:GetTagged("MatchPrompt")) do
+		if pr.Name == "DefuserPlant" and pr.Enabled and pr.Parent then pr.Parent.WorldPosition = cam.CFrame * Vector3.new(0, -0.5, -1.5) end
+	end
+end)
 task.spawn(function()
 	while true do
 		for _, pr in ipairs(CS:GetTagged("MatchPrompt")) do gate(pr) end

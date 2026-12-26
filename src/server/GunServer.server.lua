@@ -37,22 +37,33 @@ end
 
 local CS = game:GetService("CollectionService")
 local Sfx = require(RS:WaitForChild("Sfx"))
--- a gun with Slam (the F2's trial): let it climb away from where the burst began and every further shot hits the shooter
-local function slam(plr, char, g, s, dir, now)
+-- a gun with Flip (the F2's trial): let it climb too far from where the burst began and it turns right round in the shooter's hand
+-- and goes off in their face. Everyone sees it turn by the character's GunFlip attribute (when it began, on the server's clock)
+local alive
+local function flip(plr, char, id, g, s, dir, now)
 	local up = math.deg(math.asin(math.clamp(dir.Y, -1, 1)))
 	local b = s.burst
-	if not b or now - b.t > math.max(0.25, g.Rate * 3) then b = {from = up, n = 0}; s.burst = b end
+	if not b or now - b.t > math.max(0.25, g.Rate * 3) then b = {from = up}; s.burst = b end
 	b.t = now
 	b.from = math.min(b.from, up) -- pulled back down under it: measured from there
-	if up - b.from < g.Slam.Climb then return end
-	local h = char:FindFirstChildOfClass("Humanoid")
-	local hurt = math.min(math.min(g.Slam.Damage + b.n, g.Slam.Most), h.Health - g.Slam.Leave)
-	b.n += 1
-	if hurt >= 1 then h:TakeDamage(hurt) end
-	plr:SetAttribute("GunSlam", (plr:GetAttribute("GunSlam") or 0) % 1000 + 1)
+	if up - b.from < g.Flip.Climb then return end
+	s.flip, s.burst = now, nil
+	char:SetAttribute("GunFlip", workspace:GetServerTimeNow())
 	Sfx.Play("GunSlam", char:FindFirstChild("Head"))
+	task.delay(g.Flip.Turn, function()
+		s.flip = nil
+		local h, head = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("Head")
+		if not head or not alive(char) or heldGun(plr) ~= id or plr:GetAttribute("MatchFrozen") then char:SetAttribute("GunFlip", nil); return end
+		s.mag = math.max(0, s.mag - 1)
+		for _, p in ipairs(Players:GetPlayers()) do R.Shot:FireClient(p, char, id, head.Position) end -- the shooter too
+		if _G.MatchBots then _G.MatchBots.noise(plr, head.Position, g.Quiet and 0.35 or 1) end
+		h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitName", nil); h:SetAttribute("LastHitTeam", nil)
+		h:SetAttribute("LastHitGun", id); h:SetAttribute("LastHitHead", true)
+		Downed.hurt(h, h.Health + 1, true)
+		if h.Health > 0 then char:SetAttribute("GunFlip", nil) end -- (just spawned, with a force field up)
+	end)
 end
-local function alive(char)
+function alive(char)
 	local h = char and char:FindFirstChildOfClass("Humanoid")
 	return h and h.Health > 0 and not char:GetAttribute("Downed")
 end
@@ -157,7 +168,7 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone)
 	local g = Attach.Config(plr, id)
 	local s = gunState(plr, id)
 	local now = os.clock()
-	if now < s.reloadUntil or s.mag <= 0 then return end
+	if now < s.reloadUntil or s.mag <= 0 or s.flip then return end
 	-- shots arrive in clumps (two in one network tick is normal), so allow a short burst but not a faster gun
 	if s.next - now > 0.35 then return end
 	s.next = math.max(now, s.next) + g.Rate * 0.95
@@ -167,7 +178,7 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone)
 	if not head then return end
 	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
 	dir = dir.Unit
-	if g.Slam then slam(plr, char, g, s, dir, now) end
+	if g.Flip then flip(plr, char, id, g, s, dir, now) end
 	if _G.MatchBots then _G.MatchBots.noise(plr, origin, g.Quiet and 0.35 or 1) end
 	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
 	if g.Pellets then -- the shooter says how wide their cone was; never tighter than in the sights or wider than the gun goes

@@ -62,7 +62,7 @@ for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("Humanoid") then hook
 
 -- ===== points for reinforcing =====
 PPS.PromptTriggered:Connect(function(pr, plr)
-	if pr.Name == "ReinforcePrompt" and plr:GetAttribute("MatchRole") ~= "Attack" then
+	if pr.Name == "ReinforcePrompt" and (plr:GetAttribute("MatchRole") or plr:GetAttribute("TestSide")) == "Defense" then
 		Score:FireClient(plr, 10, "Reinforcement")
 	end
 end)

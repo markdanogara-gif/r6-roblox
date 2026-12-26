@@ -4,7 +4,7 @@ local RS = game:GetService("ReplicatedStorage")
 local CS = game:GetService("CollectionService")
 local Guns = RS:WaitForChild("Guns")
 local Arms = require(Guns:WaitForChild("Arms"))
-local SCALE = 3 -- studs to one of the model's metres (K in MatchProps)
+local SCALE = 3.3 -- studs to one of the model's metres (K in MatchProps)
 local LAMP = Color3.fromRGB(255, 40, 28)
 
 local template

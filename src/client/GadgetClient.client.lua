@@ -63,7 +63,7 @@ local function say(str, secs) note.Text = str; note.TextColor3 = Color3.new(1, 1
 _G.GadgetNote = say
 
 local function myHum() local c = plr.Character; local h = c and c:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and h or nil end
-local function busy() return _G.MechMenuOpen or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchBusy") end
+local function busy() return _G.MechMenuOpen or _G.GunFlipping or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchBusy") end
 local function blocked() return busy() or plr:GetAttribute("MatchFrozen") end -- (drones are for the prep phase, so they only ask busy)
 
 -- ===== taking one out =====

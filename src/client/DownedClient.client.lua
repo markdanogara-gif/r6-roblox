@@ -94,7 +94,7 @@ local function woundOf(char) -- the body lies out behind its head (Guns/Operator
 	local legs = h.RigType == Enum.HumanoidRigType.R6 and 2 or 0
 	return (r.CFrame * CF(0, -r.Size.Y / 2 - h.HipHeight - legs + 0.75, 0.6)).Position
 end
-local EYES = {Stand = 4.7, Crouch = 2.65, Prone = 1.25} -- (FPControls)
+local EYES = {Stand = 5.2, Crouch = 2.65, Prone = 1.25} -- (FPControls)
 RunService:BindToRenderStep("DownedView", Enum.RenderPriority.Camera.Value + 3, function(dt)
 	dt = math.min(dt, 0.1)
 	local char = mine()
@@ -113,7 +113,7 @@ RunService:BindToRenderStep("DownedView", Enum.RenderPriority.Camera.Value + 3, 
 		if char and not _G.CamsOpen and (helping.at - eye).Magnitude > 0.3 then
 			cam.CFrame = (CF(eye) * helping.from):Lerp(CFrame.lookAt(eye, helping.at + V(0, 0.35, 0)), ease(helping.k))
 		end
-		_G.ReviveKneel = math.max(0, (EYES[_G.MechStance and _G.MechStance() or "Stand"] or 4.7) - 2.5) * ease(helping.k)
+		_G.ReviveKneel = math.max(0, (EYES[_G.MechStance and _G.MechStance() or "Stand"] or 5.2) - 2.5) * ease(helping.k)
 		if helping.k <= 0 or not char then helping = nil; _G.ReviveKneel = nil end
 	end
 end)

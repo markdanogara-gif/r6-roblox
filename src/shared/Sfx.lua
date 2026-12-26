@@ -68,6 +68,7 @@ S.CUES = {
 	GlassBreak = {fallback = {139826391278483, 118987440163311, 74769245504800}, vol = 1.2, roll = {10, 160}, pv = 0.05},
 	-- every bullet going into a wall or barricade
 	SoftHit5 = {fallback = {126645609816652}, vol = 0.3, pitch = 1.7, pv = 0.08, roll = MID},
+	BeamHit = {fallback = {9119072660, 9119072674}, vol = 0.45, pitch = 1.25, pv = 0.08, roll = MID}, -- and one that hits a steel floor beam
 	BarricadeMelee  = {fallback = {126645609816652}, vol = 1.0, roll = MID, pv = 0.08},
 	-- whole recordings (not cut): the barricade build / teardown animations are timed to them (Destruction
 	-- D.BARRICADE_TIME / D.BARRICADE_REMOVE), played from the start of the hold and stopped if it's cancelled
@@ -95,8 +96,7 @@ S.CUES = {
 	SmokeImpact = {vol = 0.8, roll = MID, pv = 0.04, fallback = {9113704665}},
 	SmokeBounce = {vol = 0.6, roll = MID, pv = 0.07, fallback = {9113704665, 9113704798}},
 	SmokeRoll   = {vol = 0.45, roll = MID, pv = 0.05, fallback = {9113705009}},
-	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.1, roll = {14, 140}, pv = 0.03, fallback = {9116496074, 9116496050, 9116495722}}, -- gas forced out of the can
-	SmokeHiss   = {vol = 0.5, roll = MID, fallback = {9119525650}}, -- and the quieter stream after it, until the can is empty
+	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.1, roll = {14, 140}}, -- Mark's Smoke grenade.wav: the gas bursting out. Nothing stands in for it (Mark)
 	HardBreachEquip  = {files = {"hardbreach-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113241598, 9113241463}},
 	HardBreachPlace  = {files = {"hardbreach-place"}, vol = 1.0, roll = MID, client = true, fallback = {9118266789, 9118266553}},
 	HardBreachSet    = {vol = 1.0, roll = MID, fallback = {9116673678}},
@@ -148,7 +148,7 @@ S.CUES = {
 	RappelSwing = {vol = 0.6, roll = MID, client = true, pv = 0.05, fallback = {9120709477, 9120709480}},
 	RappelStep = {vol = 0.45, roll = {8, 90}, client = true, pv = 0.08, fallback = {9114523161, 9114523345, 9114523358, 9114523629, 9114523636, 9114523612}},
 	RappelKick = {vol = 0.9, roll = MID, client = true, pv = 0.05, pitch = 0.9, fallback = {9114523351, 9114523358}}, RappelLand = {vol = 1.0, roll = MID, client = true, pv = 0.05, pitch = 0.8, fallback = {9114523161, 9114523629}},
-	GunSlam = {vol = 0.8, roll = NEAR, pv = 0.08, fallback = {9113523399, 9113524237}}, -- the F2 trial: the stock into the shooter
+	GunSlam = {vol = 0.8, roll = NEAR, pv = 0.08, fallback = {9113523399, 9113524237}}, -- the F2 trial: the gun wrenched round out of the left hand
 	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05, -- the swoosh
 		fallback = {9120972321, 9120972323, 9120972444}},
 	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05, fallback = {9116197520, 9116197517, 9116197790}},

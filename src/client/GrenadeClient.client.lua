@@ -122,7 +122,7 @@ end
 
 local function start(k)
 	local hum = myHum()
-	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or cam:FindFirstChild("DroneHands") then return end
+	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or _G.GunFlipping or cam:FindFirstChild("DroneHands") then return end
 	if k == "C4" and plr:GetAttribute("C4Planted") then return end -- its key sets it off (Loadout)
 	if plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") then return end
 	if plr:GetAttribute(KINDS[k].attr) == 0 then return end

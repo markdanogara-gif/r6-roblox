@@ -52,6 +52,8 @@ D.SOFT = {BulletsPerHole = 12, WearRadius = 0.55, BulletHole = 0.42}
 local Sfx = require(game:GetService("ReplicatedStorage"):WaitForChild("Sfx"))
 local Art = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("HoleArt")) -- where bullet holes sit
 local BULLET_HIT = "SoftHit5" -- the splinter: the one sound of a bullet going into something (Mark picked it)
+-- ...except in a floor whose boards are gone: what a bullet meets down there is the ceiling's plaster or a steel beam, not wood
+local PLASTER_HIT, BEAM_HIT = "WallBullet", "BeamHit"
 -- an invisible anchor at pos for the dust particles; plays the sound cue there if one is given
 local function sfx(pos, cue, vol)
 	local a = Instance.new("Part")
@@ -1402,11 +1404,12 @@ function D.BeginShot(g) D.Shot = {gun = g, k = 1, walls = {}} end
 
 -- Bullets on soft walls: a bullet hole on both faces, dust, and wear. Only enough hits on one spot open the wall.
 -- stopped: a floor beam is in the way, so it doesn't come out the other side
-local function softBullet(data, pos, push, seed, stopped)
+-- cue: what it sounds like (nothing said = the splinter)
+local function softBullet(data, pos, push, seed, stopped, cue)
 	if D.Shot then
 		local list = D.Shot.walls[data]
 		if not list then list = {}; D.Shot.walls[data] = list end
-		table.insert(list, {pos = pos, push = push, seed = seed, k = D.Shot.k})
+		table.insert(list, {pos = pos, push = push, seed = seed, k = D.Shot.k, cue = cue})
 		return
 	end
 	local S, W = D.SOFT, D.WALL
@@ -1415,8 +1418,8 @@ local function softBullet(data, pos, push, seed, stopped)
 	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
 	local tW = data.cf:VectorToWorldSpace(data.tA)
 	local dirT = ((push or Vector3.zero):Dot(tW) >= 0) and 1 or -1 -- direction the bullet travels along tA
-	local fx = sfx(pos, BULLET_HIT)
-	local color = data.floor and data.baseColor or W.Plaster
+	local fx = sfx(pos, cue or BULLET_HIT)
+	local color = data.floor and cue ~= PLASTER_HIT and data.baseColor or W.Plaster
 	dust(fx, color, 5, 0.3, 4)
 	local exitPos = data.cf:PointToWorldSpace(data.uA * u + data.vA * v + data.tA * (dirT * data.thick / 2))
 	if not stopped then dust(sfx(exitPos), data.floor and dirT ~= data.up and W.Plaster or color, 4, 0.3, 5) end
@@ -1547,12 +1550,12 @@ function dropWeak(data, u, v, reach, push)
 	setIntegrity(data)
 end
 
-local function blastHole(data, pos, r, push)
+local function blastHole(data, pos, r, push, cue)
 	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
 	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
-	local color = data.floor and data.baseColor or D.WALL.Plaster
-	dust(sfx(pos, BULLET_HIT), color, 14, 0.5, 6)
+	local color = data.floor and cue ~= PLASTER_HIT and data.baseColor or D.WALL.Plaster
+	dust(sfx(pos, cue or BULLET_HIT), color, 14, 0.5, 6)
 	dust(sfx(pos + push * data.thick), color, 12, 0.5, 9)
 	if data.floor then hole(data, pos, r, push); return end
 	if r >= STUD_HOLE then
@@ -1582,10 +1585,10 @@ function D.EndShot()
 		local r, at = best and B.Hole * math.sqrt(bestK / (g.Pellets or 1)) or 0, nil
 		D.Quiet = not first or nil
 		if r >= MIN_HOLE then
-			local sum, push = Vector3.zero, Vector3.zero
-			for _, b in ipairs(best) do sum += b.pos; push += b.push end
+			local sum, push, wood = Vector3.zero, Vector3.zero, 0
+			for _, b in ipairs(best) do sum += b.pos; push += b.push; wood += b.cue and -1 or 1 end
 			at = sum / #best
-			blastHole(data, at, r, push.Unit)
+			blastHole(data, at, r, push.Unit, wood < 0 and PLASTER_HIT or nil)
 			first = false
 		end
 		-- pellets outside it leave their own marks and wear, like any bullet
@@ -1593,7 +1596,7 @@ function D.EndShot()
 			if not at or (b.pos - at).Magnitude > r * 1.15 then
 				D.Quiet = not first or nil
 				D.Wear = g.Wear
-				softBullet(data, b.pos, b.push, b.seed)
+				softBullet(data, b.pos, b.push, b.seed, nil, b.cue)
 				D.Wear = nil
 				first = false
 			end
@@ -1629,6 +1632,7 @@ function D.Damage(part, pos, kind, dir, seed)
 		return false
 	end
 	if isProtected(part) then D.spark(pos); return false end
+	if part.Name == "FloorBeam" and kind == "bullet" then sfx(pos, BEAM_HIT); D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then
 		if D.Shot and not D.Shot.gun.Pellets then part:SetAttribute("Hits", (part:GetAttribute("Hits") or 0) + 1) end -- a slug counts double
@@ -1678,7 +1682,11 @@ function D.Damage(part, pos, kind, dir, seed)
 		else
 			local lp, d = data.cf:PointToObjectSpace(pos), data.cf:VectorToObjectSpace(push)
 			local beam = data.floor and push.Magnitude > 0 and beamHit(data, lp, d)
-			softBullet(data, pos, push, seed, beam)
+			local plaster -- through a gap in the boards, or from the room below: the ceiling
+			if data.floor then
+				if info then plaster = info.layer.kind ~= "plank" else plaster = d:Dot(data.tA) * data.up > 0 end
+			end
+			softBullet(data, pos, push, seed, beam, plaster and PLASTER_HIT or nil)
 			if beam then D.spark(pos + push * beam); return false end
 		end
 		return true

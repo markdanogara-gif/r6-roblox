@@ -6,7 +6,8 @@ local Melee = require(script.Parent:WaitForChild("Melee"))
 local Skin = require(script.Parent:WaitForChild("Skin"))
 local B = {}
 local V, CF = Vector3.new, CFrame.new
-local UP, FORE, HAND = 0.92, 0.82, 0.88 -- arm lengths and hand size, as in Guns/Operator
+local Operator = require(script.Parent:WaitForChild("Operator"))
+local UP, FORE, HAND, TALL = Operator.UP, Operator.FORE, Operator.HAND, Operator.TALL -- arm lengths and hand size
 local FAR = CF(0, -5000, 0)
 local function deg(x, y, z) return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)) end
 local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
@@ -116,7 +117,7 @@ function B.Pose(o, char, ground)
 	end
 	if knife and left then
 		local at, tip = between(STAB, math.max(t, STAB[1][1]))
-		local place = body * at
+		local place = body * (at * TALL)
 		local toward = place - o.joints[-1].shoulder -- the fist carries on in line with the forearm, more or less
 		local along = (toward - up * toward:Dot(up) * 0.6 + right * 0.9).Unit
 		local fist = CFrame.fromMatrix(place, up:Cross(-along).Unit, up, -along) * deg(0, 0, -tip)

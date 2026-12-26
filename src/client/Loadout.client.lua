@@ -41,7 +41,7 @@ local function gunTool(id) return findTool(function(t) return t:GetAttribute("Gu
 local function equip(t)
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not t or not hum or hum.Health <= 0 or t.Parent == char then return end
+	if not t or not hum or hum.Health <= 0 or t.Parent == char or _G.GunFlipping then return end
 	hum:EquipTool(t)
 end
 local function currentGun()

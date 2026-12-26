@@ -47,6 +47,13 @@ function M.add(model, role)
 			p.Anchored = false
 		end
 	end
+	-- The Humanoid looks for the floor from the bottom of the root down. The chest stops above that, so a bot that dropped a little
+	-- (being let go, a step) came to rest on it with the root in the floor, found no floor and waded on, waist deep: no stairs, no
+	-- paths. This block, only for the feet's sake, always lands first.
+	local foot = Instance.new("Part"); foot.Name = "Belly"; foot.Size = Vector3.new(1.5, 1.6, 1); foot.Transparency = 1; foot.Massless = true
+	foot.CanQuery = false; foot.CanTouch = false; foot.CastShadow = false; foot.CFrame = root.CFrame * CFrame.new(0, -0.6, 0)
+	local fw = Instance.new("Weld"); fw.Name = "Joint"; fw.Part0 = root; fw.Part1 = foot; fw.C0 = CFrame.new(0, -0.6, 0); fw.Parent = foot
+	foot.Parent = model
 	local gun, list = GunModels.Build(GUN, false)
 	gun.Name = "Rifle"
 	local grip = CFrame.new(0.55, 0.35, -1.25)

@@ -233,7 +233,8 @@ function Fx.Impact(pos, normal, part)
 	if steel then h.spark:Emit(7) end
 end
 
--- ===== blood: a small dark puff where it went in and a few drops thrown on the way it was going =====
+-- ===== blood: a small dark puff back out of where it went in, and a few drops, most of them thrown on the way it was going =====
+-- The puff has to come back at the shooter: what goes on through is hidden by the body itself.
 local wounds, nextWound = {}, 1
 for i = 1, 8 do
 	local p = ghost("Blood")
@@ -244,19 +245,22 @@ for i = 1, 8 do
 		e.Enabled = false; e.Parent = p
 		return e
 	end
-	local mist = spray("rbxasset://textures/particles/smoke_main.dds", NumberRange.new(0.18, 0.34), NumberRange.new(1, 3.5), 28, 5)
+	local mist = spray("rbxasset://textures/particles/smoke_main.dds", NumberRange.new(0.25, 0.45), NumberRange.new(1.5, 4), 32, 5)
+	mist.EmissionDirection = Enum.NormalId.Back
 	mist.Color = ColorSequence.new(Color3.fromRGB(96, 8, 10), Color3.fromRGB(58, 6, 8))
-	mist.Size = keys({0, 0.12}, {1, 0.5}); mist.Transparency = keys({0, 0.45}, {1, 1})
+	mist.Size = keys({0, 0.2}, {1, 0.85}); mist.Transparency = keys({0, 0.3}, {1, 1})
 	local drops = spray("rbxasset://textures/particles/smoke_main.dds", NumberRange.new(0.25, 0.5), NumberRange.new(5, 13), 22, 1)
 	drops.Color = ColorSequence.new(Color3.fromRGB(84, 4, 6)); drops.Size = keys({0, 0.07}, {1, 0.03}); drops.Transparency = keys({0, 0}, {0.8, 0.1}, {1, 1})
 	drops.Acceleration = V(0, -32, 0)
-	wounds[i] = {p = p, mist = mist, drops = drops}
+	local back = drops:Clone(); back.EmissionDirection = Enum.NormalId.Back; back.Speed = NumberRange.new(3, 7); back.SpreadAngle = Vector2.new(38, 38)
+	back.Size = keys({0, 0.1}, {1, 0.05}); back.Parent = p
+	wounds[i] = {p = p, mist = mist, drops = drops, back = back}
 end
 function Fx.Blood(pos, dir)
 	local w = wounds[nextWound]
 	nextWound = nextWound % #wounds + 1
-	w.p.CFrame = CFrame.lookAt(pos, pos + dir)
-	w.mist:Emit(2); w.drops:Emit(4)
+	w.p.CFrame = CFrame.lookAt(pos - dir * 0.12, pos + dir)
+	w.mist:Emit(3); w.drops:Emit(4); w.back:Emit(4)
 end
 
 -- ===== every frame: after the gun has been drawn =====

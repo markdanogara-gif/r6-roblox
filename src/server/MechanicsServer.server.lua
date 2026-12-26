@@ -225,6 +225,7 @@ local function fitWindows(map)
 					jamb.Parent = parent
 				end
 				put(under, 0, outer, floorY, s0); put(over, 0, outer, headTop, ceilY)
+				under:SetAttribute("UnderWindow", s1) -- the sill's top (setupMap)
 				put(sill, 0, W_OPEN, s0, s1); put(head, 0, W_OPEN, top, headTop)
 				put(g, 0, W_OPEN, s1, top)
 			end
@@ -270,7 +271,29 @@ local function fitFloors(map)
 	end
 end
 
+-- A broken window isn't a doorway. The sill is lower than a standing player's hips, so the Humanoid would step over it like a stair;
+-- a block nobody sees or shoots, up to the sill's top, stops the legs (FPControls' LegGuard) and nothing else. You vault it.
+-- It's gone once a good piece of the wall under the window is.
+local SILL_GROUP, SILL_HOLDS = "WindowSill", 0.8 -- how much of that wall has to be left
+do
+	local PS = game:GetService("PhysicsService")
+	if not PS:IsCollisionGroupRegistered(SILL_GROUP) then PS:RegisterCollisionGroup(SILL_GROUP) end
+end
+local function guardSill(under)
+	local top, low = under:GetAttribute("UnderWindow"), under.Position.Y - under.Size.Y / 2 + 0.3
+	local g = Instance.new("Part")
+	g.Name = "SillGuard"; g.Anchored = true; g.Transparency = 1; g.CanQuery = false; g.CanTouch = false; g.CastShadow = false
+	g.CollisionGroup = SILL_GROUP
+	g.Size = Vector3.new(under.Size.X, top - low, under.Size.Z)
+	g.CFrame = under.CFrame.Rotation + Vector3.new(under.Position.X, (top + low) / 2, under.Position.Z)
+	g.Parent = under.Parent
+	under:GetAttributeChangedSignal("Integrity"):Connect(function() g.CanCollide = (under:GetAttribute("Integrity") or 1) >= SILL_HOLDS end)
+end
+
 local function setupMap(map)
+	for _, p in ipairs(map:GetDescendants()) do
+		if p:IsA("BasePart") and p:GetAttribute("UnderWindow") then guardSill(p) end
+	end
 	-- every window gets an invisible barricade slot over its glass (the glass itself can shatter)
 	for _, g in ipairs(map:GetDescendants()) do
 		if g:IsA("BasePart") and g:GetAttribute("Glass") then
@@ -466,8 +489,9 @@ end)
 -- while vaulting, the player's parts go in group "Vaulting" (set by FPControls) so they slide over sills/frames
 -- (and over what's left of a barricade: the vault's own Blockcast already checked the path is clear).
 -- "LegGuard": an invisible box under each player's root (made by FPControls, client-side) standing in for the
--- legs, which don't collide: it collides with barricade slats ONLY, so nobody steps up onto a low slat
--- remnant. Not with Default, so it never touches floors and default raycasts / grenade sweeps pass it.
+-- legs, which don't collide: it collides with barricade slats, so nobody steps up onto a low slat
+-- remnant, and the block in a window's sill (guardSill). Not with Default, so it never touches floors and default raycasts /
+-- grenade sweeps pass it.
 do
 	local PS = game:GetService("PhysicsService")
 	for _, g in ipairs({"Vaulting", "LegGuard", D.SLAT_GROUP}) do
@@ -477,8 +501,10 @@ do
 		if PS:IsCollisionGroupRegistered(g) then PS:CollisionGroupSetCollidable("Vaulting", g, false) end
 	end
 	for _, g in ipairs(PS:GetRegisteredCollisionGroups()) do
+		PS:CollisionGroupSetCollidable(SILL_GROUP, g.name, false)
 		PS:CollisionGroupSetCollidable("LegGuard", g.name, g.name == D.SLAT_GROUP)
 	end
+	PS:CollisionGroupSetCollidable("LegGuard", SILL_GROUP, true)
 end
 -- vaulting through a window smashes its glass (client finds it, server checks it's real glass right by the player)
 local vaultBreak = remotes:FindFirstChild("VaultBreak")

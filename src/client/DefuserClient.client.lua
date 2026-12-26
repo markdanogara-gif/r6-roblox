@@ -115,13 +115,15 @@ RunService:BindToRenderStep("DefuserView", Enum.RenderPriority.Camera.Value + 3,
 		view = {k = 0, from = cam.CFrame.Rotation, at = at, kind = kind, to = CFrame.lookAt((at * EYE[kind]).Position, at * LOOK[kind])}
 		if _G.MechStance and _G.MechStance() == "Prone" and _G.StandUp then _G.StandUp() end
 	end
-	-- a prompt that leaves the screen ends the hold, and the view goes down to the case: keep it in front of you (only here)
+	if view and (not myHum() or _G.CamsOpen) then view = nil end
+	if view then
+		view.k = math.clamp(view.k + (busy and dt / 0.55 or -dt / 0.4), 0, 1)
+		cam.CFrame = (CF(cam.CFrame.Position) * view.from):Lerp(view.to, ease(view.k)) -- (the camera script carries on from the look we leave)
+		if view.k <= 0 then view = nil end
+	end
+	-- a prompt that leaves the screen ends the hold, and the view goes down to the case: keep it in front of you (only here).
+	-- Last, from where the view ended up: measured before it moved, the prompt was left up above the screen
 	if prompt then prompt.att.WorldPosition = cam.CFrame * V(0, -0.5, -1.5) end
-	if not view then return end
-	if not myHum() or _G.CamsOpen then view = nil; return end
-	view.k = math.clamp(view.k + (busy and dt / 0.55 or -dt / 0.4), 0, 1)
-	if view.k <= 0 then cam.CFrame = CF(cam.CFrame.Position) * view.from; view = nil; return end
-	cam.CFrame = (CF(cam.CFrame.Position) * view.from):Lerp(view.to, ease(view.k)) -- (the camera script carries on from the look we leave)
 end)
 RunService:BindToRenderStep("DefuserHands", Enum.RenderPriority.Camera.Value + 6, function()
 	local char = plr.Character

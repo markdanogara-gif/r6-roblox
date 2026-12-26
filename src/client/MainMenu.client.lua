@@ -332,8 +332,23 @@ end
 local page = Instance.new("Frame"); page.BackgroundTransparency = 1; page.Size = UDim2.fromScale(1, 1); page.Visible = false; page.Parent = root
 local head = text(page, "", 110, FB, WHITE, UDim2.new(0, 96, 0.5, -90))
 local line = text(page, "", 32, FR, SOFT, UDim2.new(0, 98, 0.5, 40))
+local roster = box(page,"Frame",UDim2.fromOffset(68,165),UDim2.new(1,-136,0,765),NIGHT,1)
+local loadouts = require(RS:WaitForChild("Loadouts"))
+for column,side in ipairs(loadouts.Sides) do
+	local pane = box(roster,"Frame",UDim2.fromScale((column-1)*0.5,0),UDim2.new(0.5,-18,1,0),NIGHT,0.15)
+	local color = loadouts.SideColor[side]
+	box(pane,"Frame",UDim2.new(),UDim2.new(1,0,0,6),color,0)
+	text(pane,loadouts.SideName[side],36,FB,WHITE,UDim2.fromOffset(30,30))
+	for i,o in ipairs(loadouts.Operators[side]) do
+		local y=100+(i-1)*130
+		text(pane,o.Name,30,FB,WHITE,UDim2.fromOffset(30,y))
+		text(pane,o.Ability,22,FS,LAMP,UDim2.fromOffset(245,y+6))
+		text(pane,o.Description,22,FR,SOFT,UDim2.fromOffset(30,y+41))
+		text(pane,string.format("Speed %d   /   Armour %d   /   %d HP     •     %d uses",o.Speed,o.Health,o.HP,o.Charges),19,FS,SOFT,UDim2.fromOffset(30,y+78))
+	end
+end
 local figure
-local PAGES = {Operators = {"Recruit", "Plays both attack and defence."}, Locker = {"Locker", "Nothing in here yet."}, Shop = {"Shop", "Nothing for sale yet."}}
+local PAGES = {Operators = {"", ""}, Locker = {"Locker", "Nothing in here yet."}, Shop = {"Shop", "Nothing for sale yet."}}
 
 local ui = {text = text, box = box, outline = outline, scale = scale, invite = invite, WHITE = WHITE, SOFT = SOFT, NIGHT = NIGHT, LAMP = LAMP, INK = INK, EDGE = EDGE,
 	FB = FB, FS = FS, FR = FR, SIDE = SIDE, BAR = BAR}
@@ -360,10 +375,12 @@ local function show(name)
 	lobbyPage.show(play and inLobby and not ranked); careerPage.show(name == "Career")
 	if p then
 		head.Text, line.Text = p[1], p[2]
-		if not figure then
+		roster.Visible = name == "Operators"
+		if not figure and not roster.Visible then
 			figure = require(RS:WaitForChild("RecruitFigure")).New()
 			figure.AnchorPoint = Vector2.new(1, 1); figure.Position = UDim2.new(1, -140, 1, 0); figure.Size = UDim2.fromOffset(560, 912); figure.Parent = page
 		end
+		if figure then figure.Visible = not roster.Visible end
 	end
 	if pictured then dim(home.Visible and 1 or 0.35) end
 end

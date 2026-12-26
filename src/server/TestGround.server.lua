@@ -114,6 +114,14 @@ local function applyKit(plr, char)
 	end
 	task.wait()
 	if kitOf(plr) ~= kit or plr.Character ~= char then return end
+	local op = L.ById[kit.Operator]
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 and not char:GetAttribute("OperatorReady") then
+		hum.MaxHealth, hum.Health = op.HP, op.HP
+		char:SetAttribute("OperatorMove", op.Move)
+		char:SetAttribute("AbilityUses", op.Charges)
+		char:SetAttribute("OperatorReady", op.Id)
+	end
 	local allowed, has = {[kit.Primary] = true, [kit.Secondary] = true}, {}
 	for _, where in ipairs({pack, char}) do
 		for _, t in ipairs(where:GetChildren()) do

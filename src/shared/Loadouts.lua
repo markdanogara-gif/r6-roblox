@@ -16,14 +16,40 @@ L.SideName = {Attack = "ATTACKERS", Defense = "DEFENDERS"}
 L.SideText = {Attack = "Break in and clear the house.", Defense = "Reinforce, barricade and hold the house."}
 L.SideColor = {Attack = Color3.fromRGB(232, 92, 44), Defense = Color3.fromRGB(44, 120, 214)}
 
--- one placeholder operator a side for now
+-- Each operator carries one signature ability in addition to two ordinary gadgets.
+local function op(id, speed, ability, description, charges, delay)
+	return {Id=id, Name=string.upper(id), Speed=speed, Health=4-speed, Ability=ability,
+		Description=description, Charges=charges, Cooldown=delay}
+end
 L.Operators = {
-	Attack = {{Id = "Recruit", Name = "RECRUIT", Unit = "ATTACKERS", Specialties = "BREACH\nFRONT LINE", Difficulty = 1, Speed = 2, Health = 2}},
-	Defense = {{Id = "Recruit", Name = "RECRUIT", Unit = "DEFENDERS", Specialties = "ANCHOR\nSUPPORT", Difficulty = 1, Speed = 2, Health = 2}},
+	Attack = {
+		op("Forge", 2, "CUTTER", "Open reinforced walls or hatches at close range.", 2, 5),
+		op("Relay", 2, "ARC DRONE", "Drive your drone and zap a camera or gadget.", 5, 2),
+		op("Vega", 3, "PULSE", "Disable enemy electronics around your aim point.", 3, 8),
+		op("Hush", 3, "SCREEN", "Deploy a smoke screen at your aim point.", 3, 6),
+		op("Trace", 1, "MOTION SWEEP", "Mark moving enemies within 65 studs for your team.", 3, 14),
+	},
+	Defense = {
+		op("Null", 2, "JAMMER", "Place a short-range drone jammer at your feet.", 3, 3),
+		op("Vapor", 2, "GAS", "Block a route with damaging gas for 8 seconds.", 3, 9),
+		op("Patch", 1, "TRAUMA KIT", "Heal yourself or an ally in sight for 40 HP.", 3, 7),
+		op("Bastion", 1, "PLATES", "Grant nearby teammates and yourself 20 extra HP once.", 1, 1),
+		op("Rookery", 3, "TRIP SENSOR", "Deploy a sensor that marks passing attackers.", 2, 4),
+	},
 }
--- guns: ids in Guns/Config. Tool = where a gun that isn't in everyone's pack is kept (ServerStorage)
-L.Primary = {"M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Ridgeback"} -- one recruit a side for now, so both sides get them all
-L.Secondary = {"Hornet", "Warden"}
+L.Arsenal = {
+	Attack = {Primary={"M4","R4C","AK12","F2"}, Secondary={"Hornet"}},
+	Defense = {Primary={"Ridgeback","M590A1","TCSG12"}, Secondary={"Warden"}},
+}
+L.Secondary = {"Hornet","Warden"} -- HUD classification only
+L.ById = {}
+for side, roster in pairs(L.Operators) do
+	for _, o in ipairs(roster) do
+		o.Side, o.HP = side, ({100,110,125})[o.Health]
+		o.Move = ({0.92,1,1.08})[o.Speed]
+		L.ById[o.Id] = o
+	end
+end
 L.Tool = {Warden = "OldWardenP9"}
 L.GunInfo = {
 	Ridgeback = {Destruction = "Medium", Control = 2},
@@ -88,7 +114,8 @@ local function pick(list, want) return table.find(list, want) and want or list[1
 -- turns whatever a client sent into a loadout that's allowed (or nil if it isn't a side)
 function L.Check(c)
 	if type(c) ~= "table" or not table.find(L.Sides, c.Side) then return nil end
-	local out = {Side = c.Side, Primary = pick(L.Primary, c.Primary), Secondary = pick(L.Secondary, c.Secondary), Gadgets = {}}
+	local guns = L.Arsenal[c.Side]
+	local out = {Side = c.Side, Primary = pick(guns.Primary, c.Primary), Secondary = pick(guns.Secondary, c.Secondary), Gadgets = {}}
 	out.Operator = L.Operators[c.Side][1].Id
 	for _, o in ipairs(L.Operators[c.Side]) do if o.Id == c.Operator then out.Operator = o.Id end end
 	local all = L.Gadgets[c.Side]

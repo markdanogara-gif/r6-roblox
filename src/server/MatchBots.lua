@@ -15,7 +15,7 @@ local B = require(script.Parent:WaitForChild("MatchRules")).BOT
 local M = {}
 local brains = {} -- bot model -> its state
 local rng = Random.new()
-local GUN = "Ridgeback"
+local arsenal = require(game.ReplicatedStorage:WaitForChild("Loadouts")).Arsenal
 local UP = Vector3.yAxis
 local FOV = math.cos(math.rad(B.ViewAngle / 2))
 local SHIRT = {Attack = Color3.fromRGB(62, 74, 92), Defense = Color3.fromRGB(98, 74, 54)}
@@ -30,6 +30,8 @@ end
 -- ===== body =====
 -- Turns a target dummy (loose anchored blocks) into one that can walk and carries a rifle. Starts held still.
 function M.add(model, role)
+	local GUN = arsenal[role].Primary[1]
+	model:SetAttribute("BotGun", GUN)
 	local hum, root = model:FindFirstChildOfClass("Humanoid"), model.HumanoidRootPart
 	hum.RigType = Enum.HumanoidRigType.R15 -- with this type HipHeight alone sets how high the body rides
 	hum.HipHeight = 2; hum.WalkSpeed = B.WalkSpeed; hum.AutoRotate = false; hum.BreakJointsOnDeath = false
@@ -71,7 +73,7 @@ function M.add(model, role)
 	CS:AddTag(model, "MatchBot") -- MatchClient swings their legs
 	local b = {
 		model = model, hum = hum, root = root, turn = al, role = role, team = model:GetAttribute("HUDTeam"),
-		look = root.CFrame.LookVector, nextSense = 0, nextShot = 0, burst = 0, mag = C.Guns[GUN].Mag,
+		gun = GUN, look = root.CFrame.LookVector, nextSense = 0, nextShot = 0, burst = 0, mag = C.Guns[GUN].Mag,
 		blindUntil = 0, react = 0, moveT = 0, movePos = root.Position, nextPath = 0, nextSmash = 0,
 	}
 	brains[model] = b
@@ -189,7 +191,7 @@ local function shoot(b, now)
 	if not t.part.Parent then return end
 	local to = t.part.Position - b.model.Head.Position
 	if flat(b.root.CFrame.LookVector):Dot(flat(to).Unit) < 0.9 then return end -- still turning
-	if b.mag <= 0 then b.mag = C.Guns[GUN].Mag; b.nextShot = now + B.Reload; b.burst = 0; return end
+	if b.mag <= 0 then b.mag = C.Guns[b.gun].Mag; b.nextShot = now + B.Reload; b.burst = 0; return end
 	if b.burst <= 0 then b.burst = rng:NextInteger(B.Burst[1], B.Burst[2]) end
 	-- settles onto you the longer it sees you; moving targets and moving while shooting make it worse
 	local k = math.clamp((now - b.firstSeen - b.react) / B.SettleTime, 0, 1)
@@ -197,9 +199,9 @@ local function shoot(b, now)
 	err += flat(t.part.AssemblyLinearVelocity).Magnitude * B.SpreadPerSpeed
 	err += flat(b.root.AssemblyLinearVelocity).Magnitude * B.SpreadPerSpeed
 	local dir = to.Unit + rng:NextUnitVector() * math.tan(math.rad(err)) * math.sqrt(rng:NextNumber())
-	_G.GunShot(b.model, GUN, b.model.Head.Position, dir.Unit, {damage = B.Damage, headMult = B.HeadMult, team = b.team, name = b.model.Name})
+	_G.GunShot(b.model, b.gun, b.model.Head.Position, dir.Unit, {damage = B.Damage, headMult = B.HeadMult, team = b.team, name = b.model.Name})
 	b.mag -= 1; b.burst -= 1
-	b.nextShot = now + (b.burst > 0 and C.Guns[GUN].Rate * B.RateMult or rng:NextNumber(B.Pause[1], B.Pause[2]))
+	b.nextShot = now + (b.burst > 0 and C.Guns[b.gun].Rate * B.RateMult or rng:NextNumber(B.Pause[1], B.Pause[2]))
 end
 
 -- ===== walking =====

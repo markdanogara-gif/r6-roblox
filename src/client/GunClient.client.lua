@@ -42,7 +42,7 @@ local shells, ejected = 0, true -- shells to load in this reload; whether the la
 local inspectT = nil -- I: weapon inspect start time
 -- the F2's trial (Flip in Guns/Config): how far it has climbed away from where the burst began, and when it went right round
 local climb = {t = -9, from = 0, k = 0, show = 0} -- k: 0 to 1, how close it is to going over; show: the same, smoothed
-local flipT, holdFire = nil, 0
+local flipT
 -- declared up here because vmRoot / unequip use them (declaring them further down made them nil globals
 -- there, which errored every frame and broke ADS and firing)
 local sprintK = 0
@@ -209,14 +209,14 @@ local function vmRoot()
 	-- the F2 getting away from you: it tips back about the hand on the grip, then goes right over until you're looking down the barrel
 	if climb.show > 0.01 or flipT then
 		local grip = CFrame.new(spec.RightHand.Position)
-		local tip = climb.show ^ 2
-		off = off * grip * CFrame.new(0, 0.05 * tip, 0.12 * tip) * CFrame.Angles(math.rad(34) * tip, math.rad(-5) * tip, math.rad(7) * tip) * grip:Inverse()
-		if flipT then
-			local k = ease((os.clock() - flipT) / (g.Flip.Turn * 0.78)) -- (the rest of the time it just points at you)
-			local over = CFrame.Angles(math.rad(153), math.rad(2), 0)
-			local face = CFrame.new(Vector3.new(0.02, -0.13, -0.62) - over * spec.Muzzle) * over
-			off = (off * grip):Lerp(face * grip, k) * grip:Inverse()
-		end
+		local k = flipT and ease((os.clock()-flipT)/0.24) or 0
+		local rise = flipT and 1 or climb.show
+		local turn = math.rad(75*rise^2 + 105*k)
+		local hand = off * grip
+		local reverse = CFrame.Angles(math.pi,0,0)
+		local target = Vector3.new(0,0,-0.68) - reverse * (spec.Muzzle - spec.RightHand.Position)
+		local anchor = hand.Position:Lerp(target,k) + Vector3.new(0,-0.18*math.sin(k*math.pi),0)
+		off = CFrame.new(anchor) * hand.Rotation:Lerp(CFrame.identity,k) * CFrame.Angles(turn,0,0) * grip:Inverse()
 	end
 	local body = (_G.MechBodySway or CFrame.identity):Lerp(CFrame.identity, adsK * 0.8) -- crouching and going prone (FPControls)
 	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * (_G.RopePose or CFrame.identity) * off
@@ -247,8 +247,8 @@ local function poseViewmodel(root)
 	if Melee.Knife() or _G.VaultHand then Arms.Hide(arms, -1) -- that arm is stabbing (MeleeClient) or on a ledge (FPControls)
 	else
 		local left = root * lHand
-		if flipT then -- wrenched off it, and up in front of you too late
-			local k = ease((now - flipT) / 0.22)
+		if flipT or climb.show > 0.4 then
+			local k = flipT and 1 or ease((climb.show-0.4)/0.45)
 			left = left:Lerp(view * CFrame.new(-0.62, -0.5 - 0.12 * k, -1.25) * CFrame.Angles(math.rad(35), math.rad(-25), math.rad(-30)), k)
 			if k > 0.3 then pose = "Hold" end
 		end
@@ -258,10 +258,16 @@ local function poseViewmodel(root)
 end
 
 -- ===== equip / unequip =====
+local function releaseF2()
+	if not g or not g.Flip then return end
+	R.Fire:FireServer("ReleaseF2")
+	climb.t, climb.k, flipT, _G.GunFlipping = -9, 0, nil, nil
+end
 local function unequip()
+	releaseF2()
 	cur, curTool, g, spec = nil, nil, nil, nil
 	trigger, aiming, reloading, tapped = false, false, false, false
-	flipT, holdFire, climb.k, climb.show = nil, 0, 0, 0
+	flipT, climb.k, climb.show = nil, 0, 0
 	if vm then vm:Destroy(); vm = nil end
 	cam.FieldOfView = hipFov()
 	showAmmo()
@@ -442,13 +448,13 @@ local function shoot()
 	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
 	local seed = math.random(1, 2 ^ 30)
 	local cone = coneDeg()
-	R.Fire:FireServer(cur, cf.Position, dir, seed, cone)
-	if g.Flip then -- (the same sum as GunServer's)
-		local up = math.deg(math.asin(math.clamp(dir.Y, -1, 1)))
-		if now - climb.t > math.max(0.25, g.Rate * 3) then climb.from = up end
-		climb.t, climb.from = now, math.min(climb.from, up)
-		climb.k = math.clamp((up - climb.from) / g.Flip.Climb, 0, 1)
-		if climb.k >= 1 then holdFire = now + 0.5 end -- the server is about to say it's gone
+	R.Fire:FireServer(cur, cf.Position, dir, seed, cone, g.Flip and cf.LookVector)
+	if g.Flip then
+		climb.k = C.Loss(climb, g, cf.LookVector, now)
+		if mode() ~= "Auto" then
+			climb.t, climb.k = -9, 0
+			R.Fire:FireServer("ReleaseF2")
+		end
 	end
 	-- local effects
 	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
@@ -494,7 +500,7 @@ local function flipChar(char)
 		flipT = on and os.clock() or nil
 		_G.GunFlipping = on or nil
 		if not on then return end
-		trigger, tapped, aiming, inspectT = false, false, false, nil
+		tapped, aiming, inspectT = false, false, nil
 		pendP += math.rad(2.5); pendY += math.rad((math.random() - 0.5) * 5)
 	end)
 end
@@ -522,7 +528,7 @@ R.Shot.OnClientEvent:Connect(function(char, id, endPos)
 	if not muzzle then return end
 	GunSound.Fire(id, {char = char, pos = muzzle.Position})
 	if char:GetAttribute("GunFlip") then -- into their own head
-		Fx.Flash(CFrame.lookAt(muzzle.Position, endPos), flashSize(gg, tool) * 0.6); Fx.Blood(endPos, (endPos - muzzle.Position).Unit)
+		Fx.Flash(CFrame.lookAt(muzzle.Position, endPos), flashSize(gg, tool) * 0.6)
 		return
 	end
 	if not gg.Quiet then Fx.Flash(CFrame.lookAt(muzzle.Position, endPos), flashSize(gg, tool)); Fx.Tracer(char, muzzle.Position, endPos) end
@@ -555,8 +561,10 @@ UIS.InputBegan:Connect(function(i, gp)
 		showAmmo()
 	end
 end)
+UIS.WindowFocusReleased:Connect(function() trigger = false; releaseF2() end)
 UIS.InputEnded:Connect(function(i)
 	if Binds.is(i, "Fire") then
+		releaseF2()
 		tapped = trigger and sprintK > RAISED and not reloading
 		trigger = false
 	elseif Binds.is(i, "Aim") then aiming = false end
@@ -601,7 +609,7 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 		end
 		local over = plr:GetAttribute("Vaulting") and not _G.VaultFree or _G.RopeSwing -- hands full: no shooting or aiming until you drop down the far side
 		local up = sprintK <= RAISED and not (_G.MechSprinting and _G.MechSprinting()) and not _G.RopeRun -- no shooting with the gun down across your chest
-		if (trigger or tapped) and up and not free and not over and not reloading and not Melee.State() and now >= nextShot and now >= holdFire and not flipT then
+		if (trigger or tapped) and up and not free and not over and not reloading and not Melee.State() and now >= nextShot and not flipT then
 			tapped = false
 			shoot()
 			nextShot = (now - nextShot > g.Rate) and (now + g.Rate) or (nextShot + g.Rate)

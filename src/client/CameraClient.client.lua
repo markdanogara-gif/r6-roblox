@@ -101,6 +101,51 @@ end
 
 -- ===== opening, closing, changing view =====
 local open, cur = false, nil
+-- The ability HUD stays visible on Relay's drone feed.
+do
+	local ability = remotes:WaitForChild("OperatorAbility")
+	local roster = require(RS:WaitForChild("Loadouts")).ById
+	local layer = Instance.new("ScreenGui")
+	layer.Name, layer.ResetOnSpawn, layer.DisplayOrder = "OperatorAbility",false,22
+	layer.Parent = plr.PlayerGui
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint, label.Position = Vector2.new(1,1),UDim2.new(.97,0,.78,0)
+	label.Size = UDim2.fromOffset(260,34)
+	label.Font, label.TextSize = Enum.Font.GothamBold,14
+	label.BackgroundColor3, label.BackgroundTransparency = Color3.fromRGB(15,22,32),.18
+	label.BorderSizePixel, label.Visible, label.Parent = 0,false,layer
+	local note, untilTime = "",0
+	ability.OnClientEvent:Connect(function(reason) note,untilTime = reason,os.clock()+1.6 end)
+	local function current()
+		local c = plr.Character
+		local op = c and roster[c:GetAttribute("OperatorReady")]
+		if not op or plr:GetAttribute("InMenu") or plr:GetAttribute("MatchFrozen") or c:GetAttribute("Downed")
+			or not c:FindFirstChildOfClass("Humanoid") or c.Humanoid.Health <= 0 then return end
+		if open then
+			if op.Id ~= "Relay" then return end
+		elseif _G.MechMenuOpen then return end
+		return op,c
+	end
+	UIS.InputBegan:Connect(function(input,processed)
+		if processed or not Binds.is(input,"Ability") then return end
+		local op = current()
+		if not op then return end
+		ability:FireServer(cam.CFrame.LookVector,open and cur or nil)
+	end)
+	local nextDraw = 0
+	RunService.Heartbeat:Connect(function()
+		if os.clock() < nextDraw then return end
+		nextDraw = os.clock()+.1
+		local op,c = current()
+		label.Visible = op ~= nil
+		if not op then return end
+		local left = c:GetAttribute("AbilityUses") or 0
+		local waitFor = math.ceil((c:GetAttribute("AbilityNext") or 0)-workspace:GetServerTimeNow())
+		local suffix = left == 0 and "EMPTY" or waitFor > 0 and waitFor.."s" or tostring(left)
+		label.TextColor3 = left>0 and waitFor<=0 and Color3.fromRGB(255,195,95) or Color3.fromRGB(180,186,196)
+		label.Text = os.clock()<untilTime and note or string.format("[%s]   %s    /    %s",Binds.label("Ability"),op.Ability,suffix)
+	end)
+end
 local scan -- set below
 local look = {} -- view -> {yaw, pitch}
 local saved = {}

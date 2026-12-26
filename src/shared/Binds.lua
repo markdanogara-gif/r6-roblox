@@ -10,6 +10,7 @@ B.List = { -- action, label, default (shown in Settings in this order)
 	{"Fire", "Fire / set up gadget (hold)", "MouseButton1"},
 	{"Aim", "Aim down sights", "MouseButton2"},
 	{"Reload", "Reload", "R"},
+	{"Ability", "Operator ability", "G"},
 	{"FireMode", "Fire mode", "B"},
 	{"Inspect", "Inspect weapon", "I"},
 	{"Primary", "Primary weapon", "One"},

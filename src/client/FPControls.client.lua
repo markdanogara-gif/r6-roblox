@@ -394,6 +394,7 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 		local want = walk * ((stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1)
 		if sprinting then want = setting("SprintSpeed", MOVE.Sprint) * (plr:GetAttribute("GunMove") or 1)
 		elseif Binds.down("SlowWalk") and not free then want *= MOVE.Slow end
+		want *= hum.Parent:GetAttribute("OperatorMove") or 1
 		if _G.MechSlow then want = math.min(want, walk) * _G.MechSlow; sprinting = false end -- in barbed wire
 		if plr:GetAttribute("Downed") then want = _G.HoldingWound and 0 or MOVE.Downed; sprinting = false
 		elseif plr:GetAttribute("MatchBusy") or _G.CamsOpen or _G.GadgetBusy then want = 0; sprinting = false end -- planting / disabling the defuser, reviving

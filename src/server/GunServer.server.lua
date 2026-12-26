@@ -28,11 +28,17 @@ local function publish(plr, id)
 	R.State:FireClient(plr, id, s.mag, s.reserve)
 end
 
+local Loadouts = require(RS:WaitForChild("Loadouts"))
 local function heldGun(plr)
 	local char = plr.Character
 	local tool = char and char:FindFirstChildOfClass("Tool")
 	local id = tool and tool:GetAttribute("GunId")
-	if id and C.Guns[id] then return id, char end
+	local pool = Loadouts.Arsenal[Loadouts.Role(plr)]
+	if id and pool and not plr:GetAttribute("InMenu") and
+		((id == plr:GetAttribute("TestPrimary") and table.find(pool.Primary, id))
+		or (id == plr:GetAttribute("TestSecondary") and table.find(pool.Secondary, id))) then
+		return id, char
+	end
 end
 
 local CS = game:GetService("CollectionService")
@@ -40,27 +46,48 @@ local Sfx = require(RS:WaitForChild("Sfx"))
 -- a gun with Flip (the F2's trial): let it climb too far from where the burst began and it turns right round in the shooter's hand
 -- and goes off in their face. Everyone sees it turn by the character's GunFlip attribute (when it began, on the server's clock)
 local alive
-local function flip(plr, char, id, g, s, dir, now)
-	local up = math.deg(math.asin(math.clamp(dir.Y, -1, 1)))
-	local b = s.burst
-	if not b or now - b.t > math.max(0.25, g.Rate * 3) then b = {from = up}; s.burst = b end
-	b.t = now
-	b.from = math.min(b.from, up) -- pulled back down under it: measured from there
-	if up - b.from < g.Flip.Climb then return end
-	s.flip, s.burst = now, nil
+local function release(s, char)
+	s.flip, s.burst = nil, nil
+	if char then
+		char:SetAttribute("GunFlip", nil)
+		char:SetAttribute("GunRise", nil)
+	end
+end
+local function flip(plr, char, id, g, s, aim, now)
+	s.burst = s.burst or {}
+	local loss = C.Loss(s.burst, g, aim, now)
+	char:SetAttribute("GunRise", loss)
+	if loss < 1 or s.mag < 1 then return end
+	s.flip = now
 	char:SetAttribute("GunFlip", workspace:GetServerTimeNow())
 	Sfx.Play("GunSlam", char:FindFirstChild("Head"))
-	task.delay(g.Flip.Turn, function()
-		s.flip = nil
-		local h, head = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("Head")
-		if not head or not alive(char) or heldGun(plr) ~= id or plr:GetAttribute("MatchFrozen") then char:SetAttribute("GunFlip", nil); return end
-		s.mag = math.max(0, s.mag - 1)
-		for _, p in ipairs(Players:GetPlayers()) do R.Shot:FireClient(p, char, id, head.Position) end -- the shooter too
-		if _G.MatchBots then _G.MatchBots.noise(plr, head.Position, g.Quiet and 0.35 or 1) end
-		h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitName", nil); h:SetAttribute("LastHitTeam", nil)
-		h:SetAttribute("LastHitGun", id); h:SetAttribute("LastHitHead", true)
-		Downed.hurt(h, h.Health + 1, true)
-		if h.Health > 0 then char:SetAttribute("GunFlip", nil) end -- (just spawned, with a force field up)
+	-- The firing hand keeps squeezing during the arc. Release cancels this burst.
+	task.spawn(function()
+		for i = 1, math.ceil(g.Flip.Turn/g.Rate) do
+			local elapsed = math.min(g.Flip.Turn, i*g.Rate)
+			task.wait(math.max(0, now + elapsed - os.clock()))
+			if s.flip ~= now then return end
+			local head = char:FindFirstChild("Head")
+			if not head or not alive(char) or plr.Character ~= char or heldGun(plr) ~= id
+				or plr:GetAttribute("MatchFrozen") or s.mag <= 0 then release(s,char); return end
+			s.mag -= 1
+			publish(plr,id)
+			local angle = math.rad(75 + 105*math.min(1, elapsed/0.24))
+			local to = head.Position + (CFrame.lookAt(Vector3.zero,aim) * CFrame.Angles(angle,0,0)).LookVector * 4
+			if elapsed >= g.Flip.Turn then to = head.Position end
+			for _, p in Players:GetPlayers() do R.Shot:FireClient(p,char,id,to) end
+			if elapsed >= g.Flip.Turn then
+				local h = char:FindFirstChildOfClass("Humanoid")
+				h:SetAttribute("LastHitBy", plr.UserId)
+				h:SetAttribute("LastHitName", nil)
+				h:SetAttribute("LastHitTeam", nil)
+				h:SetAttribute("LastHitGun", id)
+				h:SetAttribute("LastHitHead", true)
+				Downed.hurt(h,h.Health+1,true)
+				if h.Health > 0 then release(s,char) end
+				return
+			end
+		end
 	end)
 end
 function alive(char)
@@ -161,7 +188,8 @@ local function fireShot(char, id, origin, dir, plr, bot, seed, cone)
 end
 _G.GunShot = function(char, id, origin, dir, bot) fireShot(char, id, origin, dir, nil, bot) end
 
-R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone)
+R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone, aim)
+	if id == "ReleaseF2" then release(gunState(plr,"F2"),plr.Character); return end
 	local held, char = heldGun(plr)
 	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
@@ -178,7 +206,10 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone)
 	if not head then return end
 	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
 	dir = dir.Unit
-	if g.Flip then flip(plr, char, id, g, s, dir, now) end
+	if g.Flip then
+		if typeof(aim) ~= "Vector3" or not ((aim-dir).Magnitude < 0.15) then aim = dir end
+		flip(plr, char, id, g, s, aim.Unit, now)
+	end
 	if _G.MatchBots then _G.MatchBots.noise(plr, origin, g.Quiet and 0.35 or 1) end
 	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
 	if g.Pellets then -- the shooter says how wide their cone was; never tighter than in the sights or wider than the gun goes
@@ -193,7 +224,7 @@ R.Reload.OnServerEvent:Connect(function(plr, id)
 	local g = Attach.Config(plr, id)
 	local s = gunState(plr, id)
 	local now = os.clock()
-	if now < s.reloadUntil or s.loading then return end
+	if s.flip or now < s.reloadUntil or s.loading then return end
 	local full = g.Mag + (g.Chamber and 1 or 0)
 	if s.mag >= full or s.reserve <= 0 then return end
 	local empty = s.mag <= 0

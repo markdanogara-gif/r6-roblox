@@ -45,7 +45,7 @@ local Binds = require(RS:WaitForChild("Binds"))
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local remote = RS:WaitForChild("MechRemotes"):WaitForChild("TestMenu")
 
-local pick = {Side = nil, Operator = "Recruit", Primary = L.Primary[1], Secondary = L.Secondary[1], Gadgets = {}, Attach = {}} -- Attach: gun id -> its attachments, kept while you play
+local pick = {Side = nil, Operator = nil, Primary = nil, Secondary = nil, Gadgets = {}, Attach = {}} -- Attach: gun id -> its attachments, kept while you play
 local page = "SIDE"
 local matchPick = RS:WaitForChild("MechRemotes"):WaitForChild("MatchPick")
 local function picking() return MS:GetAttribute("Mode") == "Match" and MS:GetAttribute("Phase") == "Pick" and plr:GetAttribute("MatchRole") ~= nil end
@@ -244,37 +244,34 @@ end
 local function panel(x, y, w, h, tr) return box(content, x, y, w, h, DARK, tr or 0.55) end
 function pages.OPERATORS()
 	local ops = L.Operators[pick.Side]
-	for i = 0, 48 do -- 7 x 7 like the reference; free slots wait for more operators
-		local x, y = 102 + (i % 7) * 100, 18 + (i // 7) * 92
-		local op = ops[i + 1]
-		if op then
-			local on = pick.Operator == op.Id
-			local b = box(content, x - (on and 16 or 0), y - (on and 14 or 0), on and 104 or 72, on and 126 or 72, Color3.fromRGB(80, 34, 34), on and 0 or 1, "TextButton")
-			b.ZIndex = 3
-			if on then
-				gradient(b, Color3.fromRGB(150, 150, 170), Color3.fromRGB(255, 255, 255), 90); box(b, 0, 121, 104, 5, ORANGE)
-				text(b, op.Name, 17, 0, 96, 104, 24, WHITE, FB, MID)
-			end
-			recruitEmblem(b, on and 11 or 0, on and 10 or 0, on and 82 or 72, pick.Side)
-			b.MouseButton1Click:Connect(function() pick.Operator = op.Id; show("LOADOUT") end)
-		else
-			local e = box(content, x, y, 72, 72, DARK, 0.62)
-			round(box(e, 29, 18, 14, 14, WHITE, 0.86)); round(box(e, 23, 35, 26, 20, WHITE, 0.86), 6)
-		end
+	for i, choice in ipairs(ops) do
+		local active = choice.Id == pick.Operator
+		local color = L.SideColor[pick.Side]
+		local b = box(content, 68, 6+(i-1)*132, 700, 118, active and color or DARK, active and 0.12 or 0.18, "TextButton")
+		box(b,0,0,6,118,color)
+		text(b,string.format("%02d",i),24,22,16,60,34,WHITE,FB)
+		text(b,choice.Name,34,86,12,240,44,WHITE,FN)
+		text(b,choice.Ability,19,325,12,232,44,WHITE,FB)
+		text(b,choice.HP.." HP",19,575,12,118,44,WHITE,FB)
+		text(b,choice.Description,19,86,63,608,36,WHITE,FM)
+		local border = stroke(b,WHITE,2,1)
+		b.MouseEnter:Connect(function() border.Transparency = 0 end)
+		b.MouseLeave:Connect(function() border.Transparency = 1 end)
+		b.MouseButton1Click:Connect(function() pick.Operator = choice.Id; show("LOADOUT") end)
 	end
 	local op = ops[1]; for _, o in ipairs(ops) do if o.Id == pick.Operator then op = o end end
 	local px = 830
 	recruitEmblem(content, px, 6, 122, pick.Side)
-	text(content, op.Name, 60, px + 146, 8, 500, 64, WHITE, FN); text(content, op.Unit, 20, px + 148, 74, 400, 26, DIM, FB)
-	text(content, "SPECIALTIES", 20, px, 152, 240, 24, WHITE, FB)
-	local s = text(content, op.Specialties, 18, px, 178, 240, 46, DIM, FM); s.TextYAlignment = Enum.TextYAlignment.Top
-	for i, d in ipairs({{"DIFFICULTY", op.Difficulty}, {"SPEED", op.Speed}, {"HEALTH", op.Health}}) do
+	text(content, op.Name, 60, px + 146, 8, 500, 64, WHITE, FN); text(content, op.Ability, 20, px + 148, 74, 400, 26, DIM, FB)
+	text(content, "ABILITY", 20, px, 152, 240, 24, WHITE, FB)
+	local s = text(content, Binds.label("Ability").."   /   "..op.Charges.." USES", 18, px, 178, 240, 46, DIM, FM); s.TextYAlignment = Enum.TextYAlignment.Top
+	for i, d in ipairs({{"SPEED", op.Speed}, {"ARMOUR", op.Health}}) do
 		text(content, d[1], 20, px + 290 + (i - 1) * 144, 152, 140, 24, WHITE, FB); dots(content, px + 290 + (i - 1) * 144, 186, d[2], 3, 14)
 	end
 	text(content, "WEAPONS", 30, px, 250, 400, 36, WHITE, FN)
 	local all = {}
-	for _, id in ipairs(L.Primary) do table.insert(all, id) end
-	for _, id in ipairs(L.Secondary) do table.insert(all, id) end
+	for _, id in ipairs(L.Arsenal[pick.Side].Primary) do table.insert(all, id) end
+	for _, id in ipairs(L.Arsenal[pick.Side].Secondary) do table.insert(all, id) end
 	for i, id in ipairs(all) do
 		local x, y = px + ((i - 1) % 4) * 200, 290 + ((i - 1) // 4) * 108
 		text(content, string.upper(C.Guns[id].Class), 15, x, y, 196, 20, WHITE, FB); text(content, C.Guns[id].Name, 16, x, y + 18, 196, 20, DIM, FM)
@@ -438,8 +435,8 @@ function pages.LOADOUT()
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
 	go.MouseButton1Click:Connect(deploy)
 
-	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
-	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
+	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Arsenal[pick.Side].Primary, function(by) pick.Primary = cycle(L.Arsenal[pick.Side].Primary, pick.Primary, by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
+	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Arsenal[pick.Side].Secondary, function(by) pick.Secondary = cycle(L.Arsenal[pick.Side].Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
 	local all = L.Gadgets[pick.Side]
 	for slot = 1, L.GadgetSlots do
 		local g = pick.Gadgets[slot]
@@ -448,7 +445,7 @@ function pages.LOADOUT()
 
 	-- who, and how the guns behave
 	local head = panel(664, 4, 820, 74)
-	recruitEmblem(head, 12, 7, 60, pick.Side); text(head, "RECRUIT", 30, 88, 6, 400, 36, WHITE, FN); text(head, L.SideName[pick.Side], 18, 88, 42, 400, 22, DIM, FM)
+	recruitEmblem(head, 12, 7, 60, pick.Side); text(head, L.ById[pick.Operator].Name, 30, 88, 6, 400, 36, WHITE, FN); text(head, L.ById[pick.Operator].Ability, 18, 88, 42, 400, 22, DIM, FM)
 	local stats = panel(664, 128, 820, 302)
 	for i, id in ipairs({pick.Primary, pick.Secondary}) do
 		local g, info, y = A.ConfigOf(id, kitOf(id)), L.GunInfo[id], 12 + (i - 1) * 148

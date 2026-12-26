@@ -122,15 +122,11 @@ C.Guns = {
 		Mag = 25, Reserve = 150, Chamber = true,
 		ReloadTac = 2.4, ReloadEmpty = 3.1, Equip = 0.5,
 		HipSpread = 2.4, AdsSpread = 0.08, AdsTime = 0.24, AdsFov = 52,
-		-- A TRIAL (Mark, Dec 26), on this gun only: it kicks about twice as hard as it did and wanders at random. Hold the trigger without
-		-- pulling down and the gun tips back in your hand; once the view is Flip.Climb degrees over where the burst began it goes right
-		-- round, and Flip.Turn seconds later it shoots you in the head (GunServer, GunClient; Operator for what others see).
-		-- To end the trial: delete Flip, and put the old numbers back: recoil {{.6,-.02},{.66,-.08},{.7,-.12},{.7,-.04},{.66,.1},{.62,.2},
-		-- {.6,.18},{.58,.02},{.58,-.16},{.58,-.22},{.58,-.06},{.58,.14}}, RecoilJitter .1, Recover .3, KickBack .1, KickRot 2
-		recoil = {{.9,-.05},{1.15,-.16},{1.35,-.26},{1.45,-.1},{1.45,.25},{1.4,.45},{1.35,.4},{1.3,.05},{1.3,-.4},{1.35,-.5},{1.35,-.15},{1.3,.35}},
-		recoilLoop = 5, RecoilJitter = 0.5, Recover = 0.12,
+		-- Deterministic vertical kick. No die roll or shot counter decides a reversal.
+		recoil = {{1.45,0},{1.6,-.08},{1.75,-.16},{1.85,.12},{1.95,.18},{2,-.1}},
+		recoilLoop = 4, RecoilJitter = 0, Recover = 0.12,
 		KickBack = 0.17, KickRot = 4.2,
-		Flip = {Climb = 16, Turn = 0.6},
+		Flip = {Climb = 11, Turn = 0.32},
 		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 1.22, FireVol = 0.88, FireStart = 0.32},
 		HipOffset = {0.6, -0.74, -1.05}, EyeDist = 1.1,
 	},
@@ -234,4 +230,13 @@ function C.Recoil(g, i)
 	return g.recoil[math.clamp(i, 1, n)]
 end
 
+-- Use the sight line before pellet spread. Limit the contribution of a mouse flick
+-- to the kick of one round. Correcting aim brings the muzzle back down.
+function C.Loss(b, g, aim, now)
+	local pitch = math.deg(math.asin(math.clamp(aim.Y,-1,1)))
+	if not b.t or now-b.t > 0.22 then b.rise, b.pitch = 0, pitch end
+	b.rise = math.clamp(b.rise + math.min(2.1, pitch-b.pitch), 0, g.Flip.Climb)
+	b.t, b.pitch = now, pitch
+	return b.rise/g.Flip.Climb
+end
 return C

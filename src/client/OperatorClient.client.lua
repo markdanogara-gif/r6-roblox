@@ -43,7 +43,7 @@ local function kitOf(char) -- a player's attachments; nobody else has any
 end
 local function gunOf(char)
 	if char:GetAttribute("DefuserWork") or char:GetAttribute("Downed") or char:GetAttribute("Reviving") then return nil end -- both hands on something else
-	if not Players:GetPlayerFromCharacter(char) then return "Ridgeback" end
+	if not Players:GetPlayerFromCharacter(char) then return char:GetAttribute("BotGun") or "Ridgeback" end
 	local tool = char:FindFirstChildOfClass("Tool")
 	return tool and tool:GetAttribute("GunId") or nil
 end

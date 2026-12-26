@@ -98,12 +98,12 @@ end
 local HALF = math.tan(math.rad(35)) -- half the view's height at 1 stud, at the usual field of view
 local KNIFE = {
 	{4.0, -1.30, -1.60, 0.95, 40, 24},
-	{5.5, -0.72, -1.30, 0.95, 24, 28},   -- the sleeve comes in at the bottom left corner
-	{6.8, 0.28, -0.66, 0.90, -10, 40},   -- across low, the fist right of the middle
-	{8.5, 0.10, -0.30, 0.94, -1, 47},    -- up to just under the crosshair
-	{10.6, 0.11, -0.24, 0.97, -1, 50},   -- pressed home: the kill
-	{12.0, 0.22, -0.20, 0.94, -1, 48},
-	{13.0, 0.32, -0.23, 0.92, -2, 44},   -- dragged out to the right
+	{5.4, -0.66, -1.20, 0.92, 20, 28},   -- the sleeve comes in at the bottom left corner
+	{6.6, 0.32, -0.66, 0.88, -10, 38},   -- across low, the fist right of the middle
+	{8.5, 0.15, -0.27, 0.92, -1, 40},    -- up to just under the crosshair
+	{10.6, 0.17, -0.20, 0.95, -1, 43},   -- pressed home: the kill
+	{12.0, 0.27, -0.17, 0.92, -1, 41},
+	{13.0, 0.40, -0.22, 0.90, -2, 39},   -- dragged out to the right
 	{14.3, 0.74, -0.50, 0.90, -4, 32},
 	{15.3, 0.98, -0.88, 0.90, -5, 30},
 	{16.3, 1.15, -1.12, 0.90, -4, 30},   -- and down out of the bottom right

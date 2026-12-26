@@ -484,6 +484,8 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 		-- melee is a one-hit kill (Mark); tagged for the kill feed / +10 Melee Bonus in HUDServer
 		h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitGun", "Melee"); h:SetAttribute("LastHitHead", false)
 		h:TakeDamage(h.Health + 1)
+		local torso = h.Parent:FindFirstChild("HumanoidRootPart")
+		if Sfx.CUES.KnifeHit and torso then Sfx.Play("KnifeHit", torso.Position) end
 		remotes.Hit:FireClient(plr, false); return
 	end
 	if not res then return end

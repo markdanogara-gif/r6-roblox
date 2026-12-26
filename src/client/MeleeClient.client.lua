@@ -9,6 +9,7 @@ local Melee = require(Guns:WaitForChild("Melee"))
 local Arms = require(Guns:WaitForChild("Arms"))
 local Skin = require(Guns:WaitForChild("Skin"))
 local Binds = require(RS:WaitForChild("Binds"))
+local Sfx = require(RS:WaitForChild("Sfx"))
 local remotes = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -30,6 +31,9 @@ UIS.InputBegan:Connect(function(i, gp)
 	Melee.Start(kind)
 	remotes.Melee:FireServer(kind) -- others see it, and a reload stops there too
 	if _G.GunMelee then _G.GunMelee() end -- stops a reload
+	task.delay(kind == "Player" and 0.13 or 0, function() -- as the arm comes into view
+		if Sfx.CUES.MeleeSwing and hum.Health > 0 and plr.Character == char then Sfx.Play("MeleeSwing") end
+	end)
 	task.delay(Melee.Swings[kind].Hit, function()
 		if hum.Health > 0 and plr.Character == char then remotes.Melee:FireServer(cam.CFrame.Position, cam.CFrame.LookVector) end
 	end)

@@ -72,7 +72,6 @@ def fist(): # shaped as a right hand like the others, then turned over
         guard(hard, (.198 - k, y, z + .005), (1, 0, .1), (-.1, 0, 1), (.062, .022, .07)); guard(hard, (.150 - k, y, z - .105), (.7, 0, -.7), (-.7, 0, -.7), (.05, .016, .066))
         guard(hard, (.045 - k, y - .002, z - .160), (.08, 0, -1), (-1, 0, -.08), (.048, .014, .062))
     guard(hard, (.180, -.10, .19), (.82, 0, .57), (-.57, 0, .82), (.17, .02, .08)) # back of the hand
-    guard(hard, (-.112, .052, .185), (-.75, .65, 0), (-.35, -.05, 1), (.052, .014, .07)) # thumb
     c, b = Vector((.115, -.16, .36)), Vector((.12, -.25, 1)).normalized(); q = (-b).to_track_quat('-Z', 'Y').to_matrix().to_4x4()
     o2 = lathe(strap, [(.012, .098), (.0, .102), (-.045, .102), (-.057, .098)], n=18); o2.data.transform(Matrix.Translation(c) @ q @ Matrix.Rotation(math.pi, 4, 'Y'))
     guard(hard, c + b * .022 + Vector((-.103, 0, .01)), (-1, 0, .12), b, (.06, .016, .038)) # its buckle, on the side you see

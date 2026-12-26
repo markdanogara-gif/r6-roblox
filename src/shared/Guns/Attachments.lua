@@ -23,7 +23,9 @@ A.SlotName = {Sight = "SIGHT", Barrel = "BARREL", Grip = "GRIP", Under = "UNDER 
 -- From the Rainbow Six wiki: muzzle brake 45% less kick on the first shot and 45% quicker back on target, compensator 35% less
 -- sideways recoil, extended barrel 15 to 20% less damage lost with distance, suppressed shots heard from about 30 m.
 -- Ubisoft gives no figure for the flash hider: 10% less climb is an estimate.
--- Ads = faster aiming, Up / Side = recoil kept, First = first shot's kick kept, Settle = how fast the view comes back,
+-- Trade-offs Mark asked for (Dec 26), the sizes are estimates: the extended barrel adds 8% damage (no gun needs a shot fewer to the
+-- chest for it) and kicks more, the angled and horizontal grips give up some recoil control for what they do.
+-- Damage = share of the damage per shot, Ads = faster aiming, Up / Side = recoil kept, First = first shot's kick kept, Settle = how fast the view comes back,
 -- Flash = size of the muzzle flash (0.35 is an estimate), Reload = faster reloads, Move = faster walking, Falloff = share of the damage lost with distance that's still lost.
 -- Sights: Lens = middle of the glass from the mount, Glass = its size, Round, Mark = the reticle (A.Marks), Eye = how far the glass is
 -- from your eye when aiming, Zoom. Mesh = the piece's name in the Attach skin. Long = how far a barrel piece reaches forward.
@@ -42,11 +44,11 @@ A.Items = {
 	Compensator = {Slot = "Barrel", Name = "COMPENSATOR", Text = "-35% horizontal recoil", Side = 0.65, Mesh = "Compensator", Long = .302},
 	MuzzleBrake = {Slot = "Barrel", Name = "MUZZLE BRAKE", Text = "-45% first shot recoil, settles 45% sooner", First = 0.55, Settle = 1 / 0.55, Mesh = "MuzzleBrake", Long = .332},
 	Suppressor = {Slot = "Barrel", Name = "SUPPRESSOR", Text = "Quiet. No flash or bullet trails", Quiet = true, Mesh = "Suppressor", Long = .796},
-	Extended = {Slot = "Barrel", Name = "EXTENDED BARREL", Text = "Loses 17% less damage at range", Falloff = 0.825, Mesh = "Extended", Long = .533},
+	Extended = {Slot = "Barrel", Name = "EXTENDED BARREL", Text = "+8% damage, 17% less lost at range. +15% recoil", Damage = 1.08, Falloff = 0.825, Up = 1.15, Side = 1.15, Mesh = "Extended", Long = .533},
 
 	VGrip = {Slot = "Grip", Name = "VERTICAL GRIP", Text = "-20% vertical recoil", Up = 0.8, Mesh = "VGrip", Pose = "Hold", Hand = CF(0, -.15, -.08)},
-	AGrip = {Slot = "Grip", Name = "ANGLED GRIP", Text = "+20% reload speed", Reload = 0.2, Mesh = "AGrip", Pose = "Support", Hand = CF(-.02, -.135, -.02) * CFrame.Angles(math.rad(30), 0, 0)},
-	HGrip = {Slot = "Grip", Name = "HORIZONTAL GRIP", Text = "+5% movement speed", Move = 0.05, Mesh = "HGrip", Pose = "Support", Hand = CF(-.02, -.045, .02)},
+	AGrip = {Slot = "Grip", Name = "ANGLED GRIP", Text = "+20% reload speed. +8% vertical recoil", Reload = 0.2, Up = 1.08, Mesh = "AGrip", Pose = "Support", Hand = CF(-.02, -.135, -.02) * CFrame.Angles(math.rad(30), 0, 0)},
+	HGrip = {Slot = "Grip", Name = "HORIZONTAL GRIP", Text = "+5% movement speed. +10% horizontal recoil", Move = 0.05, Side = 1.1, Mesh = "HGrip", Pose = "Support", Hand = CF(-.02, -.045, .02)},
 
 	Laser = {Slot = "Under", Name = "LASER", Text = "+10% aiming speed. Others see the dot", Ads = 0.10, Mesh = "Laser"},
 	None = {Name = "NONE", Text = "Nothing fitted"},
@@ -137,6 +139,7 @@ function A.ConfigOf(gun, kit)
 		local x = A.Items[kit[slot]]
 		ads += x.Ads or 0; up *= x.Up or 1; across *= x.Side or 1; reload += x.Reload or 0; first *= x.First or 1
 		if x.Settle then g.Settle = x.Settle end
+		if x.Damage then g.Damage = math.floor(base.Damage * x.Damage + 0.5) end
 		if x.Move then g.Move = 1 + x.Move end
 		if x.Falloff then g.FalloffMin = 1 - (1 - base.FalloffMin) * x.Falloff end
 		if x.Quiet then g.Quiet = true end

@@ -455,6 +455,13 @@ local function shoot()
 	showAmmo()
 end
 
+-- the F2's trial: the gun got away from you and hit you (GunServer). It throws the view and the gun about
+plr:GetAttributeChangedSignal("GunSlam"):Connect(function()
+	if not cur then return end
+	kick = 2.4
+	pendP += math.rad(1 + math.random() * 1.5); pendY += math.rad((math.random() - 0.5) * 7)
+end)
+
 -- ===== other players' shots: 3D sound at their gun + tracer =====
 local shotParams = RaycastParams.new(); shotParams.FilterType = Enum.RaycastFilterType.Exclude
 R.Shot.OnClientEvent:Connect(function(char, id, endPos)
@@ -587,7 +594,7 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 		local half = math.rad(cam.FieldOfView / 2)
 		gap = math.max(4, math.tan(math.rad(coneDeg() or spreadDeg())) / math.tan(half) * cam.ViewportSize.Y / 2)
 	end
-	local ring = show and g.Blast ~= nil
+	local ring = show and g.Pellets ~= nil -- (a slug gun has a marksman rifle's cross: one round, where it points)
 	local pos = {{0, -gap - 4}, {0, gap + 4}, {-gap - 4, 0}, {gap + 4, 0}}
 	for i, f in ipairs(cross) do
 		f.Visible = show and not ring or noGun

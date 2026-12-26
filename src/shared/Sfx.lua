@@ -140,6 +140,7 @@ S.CUES = {
 	RappelSwing = {vol = 0.6, roll = MID, client = true, pv = 0.05, fallback = {9120709477, 9120709480}},
 	RappelStep = {vol = 0.45, roll = {8, 90}, client = true, pv = 0.08, fallback = {9114523161, 9114523345, 9114523358, 9114523629, 9114523636, 9114523612}},
 	RappelKick = {vol = 0.9, roll = MID, client = true, pv = 0.05, pitch = 0.9, fallback = {9114523351, 9114523358}}, RappelLand = {vol = 1.0, roll = MID, client = true, pv = 0.05, pitch = 0.8, fallback = {9114523161, 9114523629}},
+	GunSlam = {vol = 0.8, roll = NEAR, pv = 0.08, fallback = {9113523399, 9113524237}}, -- the F2 trial: the stock into the shooter
 	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05, -- the swoosh
 		fallback = {9120972321, 9120972323, 9120972444}},
 	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05, fallback = {9116197520, 9116197517, 9116197790}},

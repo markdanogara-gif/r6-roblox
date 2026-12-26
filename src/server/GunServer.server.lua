@@ -34,6 +34,22 @@ local function heldGun(plr)
 end
 
 local CS = game:GetService("CollectionService")
+local Sfx = require(RS:WaitForChild("Sfx"))
+-- a gun with Slam (the F2's trial): let it climb away from where the burst began and every further shot hits the shooter
+local function slam(plr, char, g, s, dir, now)
+	local up = math.deg(math.asin(math.clamp(dir.Y, -1, 1)))
+	local b = s.burst
+	if not b or now - b.t > math.max(0.25, g.Rate * 3) then b = {from = up, n = 0}; s.burst = b end
+	b.t = now
+	b.from = math.min(b.from, up) -- pulled back down under it: measured from there
+	if up - b.from < g.Slam.Climb then return end
+	local h = char:FindFirstChildOfClass("Humanoid")
+	local hurt = math.min(math.min(g.Slam.Damage + b.n, g.Slam.Most), h.Health - g.Slam.Leave)
+	b.n += 1
+	if hurt >= 1 then h:TakeDamage(hurt) end
+	plr:SetAttribute("GunSlam", (plr:GetAttribute("GunSlam") or 0) % 1000 + 1)
+	Sfx.Play("GunSlam", char:FindFirstChild("Head"))
+end
 local function alive(char)
 	local h = char and char:FindFirstChildOfClass("Humanoid")
 	return h and h.Health > 0
@@ -147,6 +163,7 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone)
 	if not head then return end
 	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
 	dir = dir.Unit
+	if g.Slam then slam(plr, char, g, s, dir, now) end
 	if _G.MatchBots then _G.MatchBots.noise(plr, origin, g.Quiet and 0.35 or 1) end
 	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
 	if g.Pellets then -- the shooter says how wide their cone was; never tighter than in the sights or wider than the gun goes

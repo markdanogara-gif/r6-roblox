@@ -38,7 +38,7 @@ C.Guns = {
 		Rate = 0.065,          -- ~920 rpm
 		Modes = {"Auto", "Single"},
 		Mag = 16, Reserve = 128, Chamber = true,   -- 16+1 = the 17 shots in Mark's spray pictures
-		ReloadTac = 2.0, ReloadEmpty = 2.6, Equip = 0.45,
+		ReloadTac = 2.0, ReloadEmpty = 2.9, Equip = 0.45,
 		HipSpread = 1.9, AdsSpread = 0.05, AdsTime = 0.18, AdsFov = 56,
 		-- Traced from Mark's 10 m spray picture (Dec 19). Scale: target centre ~1.4 m above the floor = 208 px.
 		-- Same angles land half as big at 5 m, which matches his 5 m picture's climb (163 vs 157 px).
@@ -57,7 +57,7 @@ C.Guns = {
 		Rate = 0.13,
 		Modes = {"Single"},
 		Mag = 15, Reserve = 60, Chamber = true,
-		ReloadTac = 1.6, ReloadEmpty = 2.0, Equip = 0.35,
+		ReloadTac = 1.8, ReloadEmpty = 2.1, Equip = 0.35,
 		HipSpread = 1.6, AdsSpread = 0.1, AdsTime = 0.15, AdsFov = 60,
 		recoil = {{1.3,.08}},
 		recoilLoop = 1, RecoilJitter = 0.18, Recover = 0.75,
@@ -138,7 +138,7 @@ C.Guns = {
 		Mag = 6, Reserve = 30, Chamber = true,
 		Pellets = 8, PelletSpread = 2.6, HeadMult = 1.5, -- a single pellet to the head doesn't kill
 		Wear = 1.5,            -- how many bullets each hit counts for on a soft wall
-		ReloadStart = 0.45, ReloadShell = 0.55, ReloadEnd = 0.35, ReloadRack = 0.6, Equip = 0.55,
+		ReloadStart = 0.45, ReloadShell = 0.55, ReloadEnd = 0.35, Equip = 0.55,
 		HipSpread = 0.4, AdsSpread = 0, AdsTime = 0.24, AdsFov = 58,
 		recoil = {{2.4,.15},{2.4,-.12}},
 		recoilLoop = 1, RecoilJitter = 0.3, Recover = 0.75,

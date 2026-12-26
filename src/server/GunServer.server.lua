@@ -83,7 +83,6 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 			break
 		end
 		endPos = res.Position
-		D.spark(res.Position, res.Normal)
 		D.Wear = g.Wear
 		local soft = D.Damage(res.Instance, res.Position, "bullet", dir, seed)
 		D.Wear = nil

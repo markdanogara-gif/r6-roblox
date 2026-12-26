@@ -28,7 +28,7 @@ local HOLD = { -- where the grip is from the chest, and how far along the gun th
 	Warden = {at = V(0.12, 0.98, -1.42), pose = "Hold"},
 }
 
-function O.New(who, parent, gunId)
+function O.New(who, parent, gunId, kit)
 	local set, hands = Skin.Get(who), Skin.Get("Hands")
 	if not set or not hands then return nil end
 	local o = {who = who, model = Instance.new("Model"), parts = {}, cfs = {}, at = {}, gunList = {}}
@@ -41,16 +41,17 @@ function O.New(who, parent, gunId)
 	for key, e in pairs(set) do add(key, e) end
 	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do add("Hand" .. key, hands[key], 0.88) end
 	o.hands = hands
-	O.SetGun(o, gunId)
+	O.SetGun(o, gunId, kit)
 	o.model.Parent = parent
 	return o
 end
-function O.SetGun(o, id)
-	if o.gunId == id and (not o.gun or o.gun:GetAttribute("Skinned") or not Skin.Get(id)) then return end
+function O.SetGun(o, id, kit) -- kit = its attachments
+	if o.gunId == id and o.kit == kit and (not o.gun or o.gun:GetAttribute("Skinned") or not Skin.Get(id)) then return end
 	if o.gun then o.gun:Destroy(); o.gun = nil end
-	o.gunId = id; o.gunList = {}
+	o.gunId = id; o.kit = kit; o.gunList = {}
 	if not id or not Models.Specs[id] then return end
-	o.gun, o.gunList = Models.Build(id, true)
+	o.spec = Models.Attach.SpecOf(id, kit)
+	o.gun, o.gunList = Models.Build(id, true, false, kit)
 	for _, e in ipairs(o.gunList) do
 		e[1].Size *= GUN; e[1].CastShadow = true
 		e[2] = CF(e[2].Position * GUN) * e[2].Rotation
@@ -152,7 +153,7 @@ function O.Pose(o, ground, s)
 
 	-- the gun, then both hands on it
 	local hold = o.gun and HOLD[o.gunId]
-	local spec = hold and Models.Specs[o.gunId]
+	local spec = hold and o.spec
 	local hands = {}
 	if hold then
 		local base = CF(chest.Position) * body.Rotation * ANG((s.aim or 0) + math.rad(86) * low, 0, -lean * 0.42)
@@ -381,7 +382,7 @@ function O.FallStep(o, dt, params)
 	return true
 end
 function O.Muzzle(o)
-	local spec = o.gun and Models.Specs[o.gunId]
+	local spec = o.gun and o.spec
 	return spec and o.gunCF and o.gunCF * CF(spec.Muzzle * GUN)
 end
 return O

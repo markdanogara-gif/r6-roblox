@@ -128,7 +128,7 @@ end)
 -- ===== viewmodel =====
 local function buildViewmodel(id)
 	if vm then vm:Destroy() end
-	vm, vmParts = M.Build(id, true, true)
+	vm, vmParts = M.Build(id, true, true, M.Attach.Kit(plr, id))
 	vm.Name = "GunViewmodel"
 	arms = Arms.New(vm)
 	magAt = CFrame.new(0, -0.4, -0.55)
@@ -341,7 +341,7 @@ end
 local function equip(tool)
 	local id = tool:GetAttribute("GunId")
 	if not C.Guns[id] then return end
-	cur, curTool, g, spec = id, tool, C.Guns[id], M.Specs[id]
+	cur, curTool, g, spec = id, tool, M.Attach.Config(plr, id), M.Attach.Spec(plr, id)
 	equipT = os.clock(); reloading = false; adsK = 0; shotIdx = 0
 	lastShot, pumpT, ejected = 0, 0, true
 	nextShot = os.clock() + g.Equip
@@ -528,14 +528,15 @@ local function shoot()
 	for i, d in ipairs(g.Pellets and C.Pellets(g, dir, seed) or {dir}) do
 		local res = workspace:Raycast(cf.Position, d * C.Shared.MaxRange, params)
 		if res and _G.BulletHole then _G.BulletHole(res, d, g.Pellets and seed + i or seed) end -- shown at once, before the server answers
-		if muzzle and math.random() < 0.6 then tracer(muzzle.Position, res and res.Position or cf.Position + d * C.Shared.MaxRange, 0.035, 0.03) end
+		if muzzle and not g.Quiet and math.random() < 0.6 then tracer(muzzle.Position, res and res.Position or cf.Position + d * C.Shared.MaxRange, 0.035, 0.03) end
 	end
-	if muzzle then flash(muzzle) end
+	if muzzle and not g.Quiet then flash(muzzle) end
 	if spec.Moves and spec.Moves.Pump then
 		local id = cur
 		task.delay(0.12, function() if cur == id and lastShot == now then rack(true) end end)
 	else eject() end
-	sound(g.Sounds.Fire, g.Sounds.FireVol, g.Sounds.FirePitch * (0.97 + math.random() * 0.06), nil, g.Sounds.FireStart)
+	local bang = sound(g.Sounds.Fire, g.Sounds.FireVol, g.Sounds.FirePitch * (0.97 + math.random() * 0.06), nil, g.Sounds.FireStart)
+	if g.Quiet then M.Attach.Muffle(bang) end
 	-- recoil: learnable pattern + a little jitter
 	local p = C.Recoil(g, shotIdx)
 	local j = g.RecoilJitter
@@ -547,8 +548,9 @@ end
 
 -- ===== other players' shots: 3D sound at their gun + tracer =====
 R.Shot.OnClientEvent:Connect(function(char, id, endPos)
-	local gg, sp = C.Guns[id], M.Specs[id]
-	if not gg or not char or not char.Parent then return end
+	if not C.Guns[id] or not char or not char.Parent then return end
+	local who = Players:GetPlayerFromCharacter(char)
+	local gg, sp = who and M.Attach.Config(who, id) or C.Guns[id], who and M.Attach.Spec(who, id) or M.Specs[id]
 	local tool = char:FindFirstChildOfClass("Tool")
 	local handle = tool and tool:FindFirstChild("Handle")
 	local head = char:FindFirstChild("Head")
@@ -557,7 +559,8 @@ R.Shot.OnClientEvent:Connect(function(char, id, endPos)
 	local muzzle = _G.OperatorMuzzle and _G.OperatorMuzzle(char) -- the barrel you actually see (OperatorClient)
 		or tip and tip.WorldCFrame or handle and (handle.CFrame * CFrame.new(sp.Muzzle)) or (head and head.CFrame)
 	if not muzzle then return end
-	sound(gg.Sounds.Fire, gg.Sounds.FireVol, gg.Sounds.FirePitch, handle or head, gg.Sounds.FireStart)
+	local bang = sound(gg.Sounds.Fire, gg.Sounds.FireVol, gg.Sounds.FirePitch, handle or head, gg.Sounds.FireStart)
+	if gg.Quiet then M.Attach.Muffle(bang); return end -- no flash, no trail
 	flash(CFrame.lookAt(muzzle.Position, endPos))
 	if math.random() < 0.6 then tracer(muzzle.Position, endPos, 0.05, 0.04) end
 end)
@@ -599,7 +602,7 @@ RunService:BindToRenderStep("GunSensitivity", Enum.RenderPriority.Camera.Value +
 	local dy = (yaw - lastYaw + math.pi) % (2 * math.pi) - math.pi
 	local dp = pitch - lastPitch
 	if math.abs(dy) > 0.6 or math.abs(dp) > 0.6 then return end -- teleport / respawn, not the mouse
-	local ads = plr:GetAttribute("AdsSens") or C.Shared.AdsSensitivity
+	local ads = (plr:GetAttribute("AdsSens") or C.Shared.AdsSensitivity) * (g and g.AdsSens or 1)
 	local m = 1 + (ads - 1) * ease(adsK)
 	local sx, sy = (plr:GetAttribute("SensX") or 1) * m, (plr:GetAttribute("SensY") or 1) * m
 	if math.abs(sx - 1) < 1e-3 and math.abs(sy - 1) < 1e-3 then return end
@@ -638,7 +641,7 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 	pendP -= dp; pendY -= dy
 	if g then recoverPool += dp * g.Recover end
 	if os.clock() - lastShot > 0.14 and recoverPool > 1e-4 then
-		local r = recoverPool * math.min(1, dt * 7)
+		local r = recoverPool * math.min(1, dt * 7 * (g and g.Settle or 1))
 		recoverPool -= r; dp -= r
 	end
 	if not cur then recoverPool = 0; cam.FieldOfView = hipFov() end

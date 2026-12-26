@@ -1,6 +1,11 @@
 -- What can be picked on the selection menu (TestMenu) before entering the testing ground, and what the server
 -- (TestGround) accepts. To add an operator, a gun or a gadget, add it here.
 local L = {}
+local Attach -- Guns/Attachments: what can go on each gun (fetched when first needed)
+local function attach()
+	Attach = Attach or require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Models")).Attach
+	return Attach
+end
 L.Sides = {"Attack", "Defense"}
 L.SideName = {Attack = "ATTACKERS", Defense = "DEFENDERS"}
 L.SideText = {Attack = "Break in and clear the house.", Defense = "Reinforce, barricade and hold the house."}
@@ -16,15 +21,15 @@ L.Primary = {"M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Ridgeback"} -- one 
 L.Secondary = {"Hornet", "Warden"}
 L.Tool = {Warden = "OldWardenP9"}
 L.GunInfo = {
-	Ridgeback = {Destruction = "Medium", Control = 2, Attachments = {"RED DOT SIGHT", "MUZZLE BRAKE"}},
-	M4 = {Destruction = "Medium", Control = 2, Attachments = {"HOLO SIGHT", "VERTICAL GRIP"}},
-	R4C = {Destruction = "Medium", Control = 3, Attachments = {"HOLO SIGHT", "FLASH HIDER"}},
-	AK12 = {Destruction = "Medium", Control = 4, Attachments = {"RED DOT SIGHT", "MUZZLE BRAKE"}},
-	F2 = {Destruction = "Medium", Control = 4, Attachments = {"RED DOT SIGHT", "FLASH HIDER"}},
-	M590A1 = {Destruction = "High", Control = 2, Attachments = {"GHOST RING SIGHTS"}},
-	TCSG12 = {Destruction = "High", Control = 3, Attachments = {"IRON SIGHTS", "SLUGS"}},
-	Hornet = {Destruction = "Low", Control = 4, Attachments = {"HOLO SIGHT", "FOLDING STOCK"}},
-	Warden = {Destruction = "Low", Control = 1, Attachments = {"IRON SIGHTS"}},
+	Ridgeback = {Destruction = "Medium", Control = 2},
+	M4 = {Destruction = "Medium", Control = 2},
+	R4C = {Destruction = "Medium", Control = 3},
+	AK12 = {Destruction = "Medium", Control = 4},
+	F2 = {Destruction = "Medium", Control = 4},
+	M590A1 = {Destruction = "High", Control = 2},
+	TCSG12 = {Destruction = "High", Control = 3},
+	Hornet = {Destruction = "Low", Control = 4},
+	Warden = {Destruction = "Low", Control = 1},
 }
 -- gadgets by side: models and numbers in Guns/Gadgets, Guns/Grenade and Guns/BreachCharge
 L.Gadgets = {
@@ -90,6 +95,9 @@ function L.Check(c)
 	for _, g in ipairs(all) do -- fill what's missing
 		if #out.Gadgets < L.GadgetSlots and not table.find(out.Gadgets, g) then table.insert(out.Gadgets, g) end
 	end
+	local want = type(c.Attach) == "table" and c.Attach or {} -- {gun id = {Sight =, Barrel =, Grip =, Under =}}
+	out.Attach = {}
+	for _, gun in ipairs({out.Primary, out.Secondary}) do out.Attach[gun] = attach().Check(gun, c.Side, want[gun]) end
 	return out
 end
 

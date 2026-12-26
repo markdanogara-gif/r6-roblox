@@ -7,6 +7,7 @@
 local M = {}
 local RunService = game:GetService("RunService")
 local Skin = require(script.Parent:WaitForChild("Skin"))
+M.Attach = require(script.Parent:WaitForChild("Attachments"))
 local COL = {
 	metal = Color3.fromRGB(34, 36, 40),
 	poly = Color3.fromRGB(56, 60, 64),
@@ -219,9 +220,11 @@ shrinkSight(M.Specs.Ridgeback, {SightBase = true, SightPostL = true, SightPostR 
 shrinkSight(M.Specs.Hornet, {HoloMount = true, HoloBody = true, HoloButtons = true, HoloBattery = true, HoloSideL = true,
 	HoloSideR = true, HoloHood = true, HoloLens = true, Reticle = true}, V(0, .44, -.27))
 
+M.Attach.Init(M.Specs)
+
 -- Returns {model, list of {part, offsetCFrame}}. anchored = true for the first-person viewmodel and pictures;
 -- polished = the shiny first-person mesh. On the server it is always the simple version (OperatorClient hides it).
-function M.Build(id, anchored, polished)
+function M.Build(id, anchored, polished, kit) -- kit = its attachments (Guns/Attachments); without one, as it was modelled
 	local spec = M.Specs[id]
 	local model = Instance.new("Model"); model.Name = id
 	local list = {}
@@ -264,6 +267,7 @@ function M.Build(id, anchored, polished)
 		dot.BackgroundColor3 = spec.Reticle.color; dot.Parent = g
 		Instance.new("UICorner", dot).CornerRadius = UDim.new(.5, 0)
 	end
+	if kit then M.Attach.Dress(model, list, id, kit, polished) end
 	return model, list
 end
 

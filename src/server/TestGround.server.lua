@@ -3,7 +3,7 @@
 -- then has to be cleared of targets, one floor at a time; when it's empty the drill starts again.
 -- The drill only runs while MatchState.Mode is "Training". A match closes the menu; each round MatchServer asks for
 -- everyone's kit here (matchKit): what they last picked for the side they're on, with a limited number of each.
--- Player attributes: InMenu, TestSide, Operator, TestPrimary, TestSecondary, Kit ("Frag,Claymore"). Drill state: MatchState HouseFloor /
+-- Player attributes: InMenu, TestSide, Operator, TestPrimary, TestSecondary, Kit ("Frag,Claymore"), Att_<gun> ("Holo,FlashHider,VGrip,None"). Drill state: MatchState HouseFloor /
 -- HouseLeft / HouseTotal / HouseEnds. Targets are tagged HouseTarget (TestGroundClient draws their markers).
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -12,6 +12,7 @@ local CS = game:GetService("CollectionService")
 local L = require(RS:WaitForChild("Loadouts"))
 local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
+local Attach = require(RS.Guns:WaitForChild("Models")).Attach
 local remotes = RS:WaitForChild("MechRemotes")
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local remote = Instance.new("RemoteEvent"); remote.Name = "TestMenu"; remote.Parent = remotes
@@ -84,6 +85,7 @@ local function kitOf(plr) if training() then return chosen[plr] end return inRou
 local function carry(plr, kit) -- what every script reads
 	plr:SetAttribute("TestSide", kit.Side); plr:SetAttribute("Operator", kit.Operator)
 	plr:SetAttribute("TestPrimary", kit.Primary); plr:SetAttribute("TestSecondary", kit.Secondary)
+	for gun, on in pairs(kit.Attach) do plr:SetAttribute("Att_" .. gun, Attach.Pack(on)) end -- attachments (Guns/Attachments)
 	plr:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
 end
 local function hold(plr, on) -- kept still while the menu is up
@@ -166,7 +168,7 @@ end)
 while not _G.MechRange do task.wait(0.1) end -- MechanicsServer has set up the range
 local function matchKit(plr, side) -- MatchServer, at the start of each round
 	local last, mine = chosen[plr] or {}, bySide[plr] or {}
-	inRound[plr] = mine[side] or L.Check({Side = side, Primary = last.Primary, Secondary = last.Secondary}) -- never picked for this side: the first two gadgets
+	inRound[plr] = mine[side] or L.Check({Side = side, Primary = last.Primary, Secondary = last.Secondary, Attach = last.Attach}) -- never picked for this side: the first two gadgets
 	carry(plr, inRound[plr])
 end
 _G.TestGround = {restart = startDrill, matchKit = matchKit} -- the Reset pedestal starts the drill again too

@@ -8,6 +8,7 @@
 local AssetService = game:GetService("AssetService")
 local RS = game:GetService("ReplicatedStorage")
 local Skins = script.Parent:WaitForChild("Skins")
+local Cuts = require(script.Parent:WaitForChild("AttachCuts"))
 local S = {}
 local ALPHABET = "#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~"
 local BASE = #ALPHABET
@@ -18,6 +19,7 @@ local MIRROR = {Hands = {"Grip", "Hold", "Support", "Open", "Press"}, SleeveAtta
 	Attacker = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}, Defender = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}}
 local SHINY = {Ridgeback = true, Hornet = true, Warden = true, M4 = true, R4C = true, AK12 = true, F2 = true, M590A1 = true, TCSG12 = true}
 local POLISHED = 3 -- how many guns stay polished at once: each keeps its pictures in the limited editable memory
+local ALWAYS = {Attach = true} -- polished once, straight after the simple look, and kept: every gun wears pieces of it
 local CLOTH = {Hands = 0.85, SleeveAttack = 0.95, SleeveDefense = 0.95} -- how rough: without this they shine like plastic up close
 
 local slice = os.clock()
@@ -177,13 +179,13 @@ end
 local function load(name)
 	local parts, made = {}, {}
 	for _, file in ipairs(pieces(name .. "_Mesh")) do
-		for key, d in pairs(file) do
+		for whole, all in pairs(file) do for key, d in pairs(Cuts.Split(name, whole, all, rest)) do
 			made[key] = {part = buildMesh(d), c = d.c, w = d.w}
 			if table.find(MIRROR[name] or {}, key) then
 				local flip = Vector3.new(-1, 1, 1)
 				made["L" .. key] = {part = buildMesh(d, true), c = d.c * flip, w = d.w and d.w * flip}
 			end
-		end
+		end end
 	end
 	local w, h, pixels = picture(name .. "_Colour_")
 	local img = image(w, h, pixels)
@@ -197,7 +199,7 @@ local function load(name)
 	done[name] = parts
 	for _, fn in ipairs(waiting[name] or {}) do task.spawn(fn) end
 	waiting[name] = nil
-	if CLOTH[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
+	if CLOTH[name] or ALWAYS[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
 	if small then img:Destroy() end
 end
 

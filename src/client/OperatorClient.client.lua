@@ -25,6 +25,12 @@ local function lookOf(char)
 	if not side then side = plr:GetAttribute("TestSide") == "Defense" and "Attack" or "Defense" end -- a target: the other side from you
 	return LOOK[side] or "Attacker"
 end
+local Attach = require(Guns:WaitForChild("Models")).Attach
+local function kitOf(char) -- a player's attachments; nobody else has any
+	local p, tool = Players:GetPlayerFromCharacter(char), char:FindFirstChildOfClass("Tool")
+	local id = p and tool and tool:GetAttribute("GunId")
+	return id and Attach.Kit(p, id) or nil
+end
 local function gunOf(char)
 	if not Players:GetPlayerFromCharacter(char) then return "Ridgeback" end
 	local tool = char:FindFirstChildOfClass("Tool")
@@ -118,7 +124,7 @@ local function step(a, dt, eye)
 	if hum.Health <= 0 then
 		if not a.o then
 			if a.shown == nil and not me then return end -- never drawn: too far away
-			a.o = Operator.New(lookOf(char), folder, gunOf(char) or me and a.gun)
+			a.o = Operator.New(lookOf(char), folder, gunOf(char) or me and a.gun, kitOf(char))
 			if not a.o then return end
 			hide(a, true)
 			Operator.Pose(a.o, a.ground or root.CFrame * CFrame.new(0, -root.Size.Y / 2 - hum.HipHeight, 0), {move = Vector3.zero, phase = a.phase, crouch = a.crouch or 0, prone = a.prone or 0, lean = 0})
@@ -150,7 +156,7 @@ local function step(a, dt, eye)
 	local who = lookOf(char)
 	if a.o and a.o.who ~= who then Operator.Remove(a.o); a.o = nil end
 	if not a.o then
-		a.o = Operator.New(who, folder, gunOf(char))
+		a.o = Operator.New(who, folder, gunOf(char), kitOf(char))
 		if not a.o then return end
 		if not a.shown and not me and not Players:GetPlayerFromCharacter(char) then -- a target back on its spot: not on top of its own body
 			for i = #bodies, 1, -1 do
@@ -161,7 +167,7 @@ local function step(a, dt, eye)
 		if not me then hide(a, true) end
 	end
 	if me then hide(a, true) end -- the camera scripts keep turning your own body back on
-	Operator.SetGun(a.o, gunOf(char))
+	Operator.SetGun(a.o, gunOf(char), kitOf(char))
 	local move = root.CFrame:VectorToObjectSpace(Vector3.new(a.vel.X, 0, a.vel.Z))
 	local k = 1 - math.exp(-12 * dt)
 	a.move = (a.move or Vector3.zero):Lerp(move, k)

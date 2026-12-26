@@ -4,6 +4,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local D = require(script.Parent.Destruction)
 local C = require(RS.Guns.Config)
+local Attach = require(RS.Guns.Models).Attach
 local R = RS.Guns.Remotes
 local mechHit = RS:WaitForChild("MechRemotes"):WaitForChild("Hit")
 
@@ -47,7 +48,7 @@ local LIMBS = {
 -- Returns where it ended, whether it hit someone and whether that was the head.
 -- plr fired it, or bot = {damage, headMult, team, name} did (see MatchBots): no one-shot headshots, no team damage
 local function fireBullet(char, id, origin, dir, plr, bot, seed)
-	local g = C.Guns[id]
+	local g = plr and Attach.Config(plr, id) or C.Guns[id]
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {char}
@@ -98,7 +99,7 @@ end
 
 -- one pull of the trigger: a bullet, or a shotgun's pellets (spread from the seed, as on the shooter's screen)
 local function fireShot(char, id, origin, dir, plr, bot, seed)
-	local g = C.Guns[id]
+	local g = plr and Attach.Config(plr, id) or C.Guns[id]
 	local endPos, hit, head
 	if g.Pellets then
 		seed = seed or math.random(1, 2 ^ 30)
@@ -124,7 +125,7 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed)
 	local held, char = heldGun(plr)
 	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
-	local g = C.Guns[id]
+	local g = Attach.Config(plr, id)
 	local s = gunState(plr, id)
 	local now = os.clock()
 	if now < s.reloadUntil or s.mag <= 0 then return end
@@ -137,7 +138,7 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed)
 	if not head then return end
 	if (origin - head.Position).Magnitude > 8 then origin = head.Position end
 	dir = dir.Unit
-	if _G.MatchBots then _G.MatchBots.noise(plr, origin) end
+	if _G.MatchBots then _G.MatchBots.noise(plr, origin, g.Quiet and 0.35 or 1) end
 	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
 	fireShot(char, id, origin, dir, plr, nil, seed)
 end)
@@ -145,7 +146,7 @@ end)
 R.Reload.OnServerEvent:Connect(function(plr, id)
 	local held = heldGun(plr)
 	if held ~= id then return end
-	local g = C.Guns[id]
+	local g = Attach.Config(plr, id)
 	local s = gunState(plr, id)
 	local now = os.clock()
 	if now < s.reloadUntil or s.loading then return end

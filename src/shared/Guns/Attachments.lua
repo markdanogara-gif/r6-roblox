@@ -211,6 +211,8 @@ A.Marks = {
 			for i=0,6 do put(side*i*.55,i*.85,1.6,1.6,RED,true) end
 		end
 		put(0,15,.95,16,RED)
+		put(0,10,11,1,RED)
+		put(0,20,7,1,RED)
 		put(0,54,.95,62,INK)
 	end,
 }

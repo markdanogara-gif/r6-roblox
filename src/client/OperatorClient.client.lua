@@ -1,5 +1,5 @@
 -- Draws an operator (Guns/Operator) over every other player, match bot and target, and hides the blocks or avatar underneath.
--- Only looks: what bullets hit is still the character on the server. Attackers and defenders look different.
+-- Only looks: what bullets hit is the same pose worked out on the server (Guns/Hitbox). Attackers and defenders look different.
 -- Whoever dies goes limp (Operator.Fall) and is gone 5 seconds later. Bodies are only drawn: nothing in the game can touch one,
 -- and the character underneath is out of the way from the moment it dies. When it's you, the camera steps back to show it.
 local Players = game:GetService("Players")
@@ -8,6 +8,7 @@ local RS = game:GetService("ReplicatedStorage")
 local CS = game:GetService("CollectionService")
 local Guns = RS:WaitForChild("Guns")
 local Operator = require(Guns:WaitForChild("Operator"))
+local Hitbox = require(Guns:WaitForChild("Hitbox"))
 local Skin = require(Guns:WaitForChild("Skin"))
 local GunCfg = require(Guns:WaitForChild("Config"))
 local extra = {} -- movements that live in modules of their own, picked up once they're there
@@ -172,18 +173,9 @@ local function step(a, dt, eye)
 		if me then mine = {o = a.o, t = a.dead, look = workspace.CurrentCamera.CFrame.LookVector, char = char} end
 		return
 	end
-	a.vel = root.AssemblyLinearVelocity
 	if me then a.gun = gunOf(char) or a.gun end
-	-- how far into a crouch or prone, and the lean: paced like the view of whoever is doing it (FPControls)
-	local stance = char:GetAttribute("Stance")
-	local function go(v, to, time) return v + math.clamp(to - v, -dt / time, dt / time) end
-	a.crouch = go(a.crouch or 0, stance == "Crouch" and 1 or 0, 0.3)
-	a.prone = go(a.prone or 0, stance == "Prone" and 1 or 0, 0.65)
-	-- the floor under the feet; HipHeight is lower when crouched
-	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or 0 -- an old six-part body (the targets) stands on its legs, not on HipHeight
-	a.hip = (a.hip or hum.HipHeight) + (hum.HipHeight - (a.hip or hum.HipHeight)) * (1 - math.exp(-14 * dt)) -- (the body takes a moment to follow it)
-	local ground = root.CFrame * CFrame.new(0, -root.Size.Y / 2 - a.hip - legs, 0)
-	a.ground = ground
+	a.follow = not me
+	Operator.Advance(a, char, root, hum, dt)
 	if me and not _G.CamsOpen then -- you, from your own eyes: nothing to draw
 		if a.o then Operator.Remove(a.o); a.o = nil end
 		return
@@ -204,19 +196,8 @@ local function step(a, dt, eye)
 	end
 	if me then hide(a, true) end -- the camera scripts keep turning your own body back on
 	Operator.SetGun(a.o, gunOf(char), kitOf(char))
-	local move = root.CFrame:VectorToObjectSpace(Vector3.new(a.vel.X, 0, a.vel.Z))
-	local k = 1 - math.exp(-12 * dt)
-	a.move = (a.move or Vector3.zero):Lerp(move, k)
-	a.phase += dt * math.min(a.move.Magnitude, 20) * Operator.Pace(a.crouch, a.prone)
-	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
-	local w = 21
-	local d = lean.x - (char:GetAttribute("Lean") or 0)
-	local t, e = (lean.v + w * d) * dt, math.exp(-w * dt)
-	lean.v = (lean.v - w * t) * e; lean.x += (d + t) * e - d
-	local at, low = ground, a.crouch
-	local VaultMotion, MeleeBody = motion("VaultMotion"), motion("MeleeBody")
-	if VaultMotion then at, low = VaultMotion.Body(char, ground, a.crouch) end
-	Operator.Pose(a.o, at, {move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = lean.x, held = _G.HeldItems and _G.HeldItems[char]})
+	local at = Operator.Stand(a.o, a, char, _G.HeldItems and _G.HeldItems[char])
+	local MeleeBody = motion("MeleeBody")
 	if MeleeBody then MeleeBody.Pose(a.o, char, at) end
 end
 -- after you die: a step back from your own body, until you watch a teammate or come back
@@ -257,3 +238,18 @@ _G.OperatorMuzzle = function(char)
 	local a = actors[char]
 	return a and a.o and not a.dead and Operator.Muzzle(a.o) or nil
 end
+
+-- the first body along a line, standing or fallen, as drawn: distance, or nil (blood, GunClient)
+_G.OperatorHit = function(origin, dir, max, skip)
+	local best
+	local function try(o, at)
+		if o and o.joints and Hitbox.Near(at, origin, dir) then best = Hitbox.Cast(o.joints, origin, dir, best or max) or best end
+	end
+	for char, a in pairs(actors) do
+		local root = not a.dead and char ~= skip and char:FindFirstChild("HumanoidRootPart")
+		if root then try(a.o, root.Position) end
+	end
+	for _, b in ipairs(bodies) do if b.o.fall then try(b.o, b.o.fall.p.hip1) end end
+	return best
+end
+_G.OperatorChars = function() local l = {folder}; for char in pairs(actors) do table.insert(l, char) end return l end

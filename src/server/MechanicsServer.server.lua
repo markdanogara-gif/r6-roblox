@@ -413,7 +413,6 @@ remotes.Fire.OnServerEvent:Connect(function(plr, origin, dir)
 		if h then
 			local head = res.Instance.Name == "Head"
 			h:TakeDamage((head and HEAD or BODY) * mult)
-			remotes.Hit:FireClient(plr, head)
 			return
 		end
 		D.spark(res.Position, res.Normal)
@@ -496,7 +495,7 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 		h:TakeDamage(h.Health + 1)
 		local torso = h.Parent:FindFirstChild("HumanoidRootPart")
 		if Sfx.CUES.KnifeHit and torso then Sfx.Play("KnifeHit", torso.Position) end
-		remotes.Hit:FireClient(plr, false); return
+		return
 	end
 	if not res then return end
 	local m = res.Instance:FindFirstAncestorOfClass("Model")

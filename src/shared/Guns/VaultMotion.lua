@@ -74,6 +74,8 @@ function M:Start(root, pts, fwd, o)
 	self.hard = math.clamp(fall, 1, 6)
 end
 
+-- over the top and dropping: the gun can come up again
+function M:Free() return not self.going or self.t >= self.t2 end
 function M:Step(dt)
 	self.t += dt
 	local t, t1, t2, t3 = self.t, self.t1, self.t2, self.t3
@@ -96,7 +98,7 @@ function M:Step(dt)
 		self.y = -0.85 * crouch - 0.35 * over * (1 - down) + self.b
 		self.nod = -rad(11) * crouch - rad(5) * up * (1 - down) + self.b * 0.2
 		self.roll = rad(7) * over * (1 - down) + rad(1.5) * crouch
-		local k = ss(t / (t1 * 0.6)) * (1 - ss((t - t2 - 0.3 * (t3 - t2)) / (0.7 * (t3 - t2) + 0.12)))
+		local k = ss(t / (t1 * 0.6)) * (1 - ss((t - t2) / (0.8 * (t3 - t2)))) -- back up on the way down, ready to aim
 		local swing = ss((t - t1 * 0.6) / (t2 - t1 * 0.6)) * (1 - down) -- it hangs and rolls out as the body goes over
 		self.gun = k > 1e-3 and CFrame.identity:Lerp(GUN, k) * GRIP * CF(0.05 * swing, -0.13 * swing, 0.06 * swing) * ANG(rad(-9) * swing, 0, rad(-13) * swing) * GRIP:Inverse() * CF(0, self.b * 0.35, 0) or math.abs(self.b) > 1e-3 and CF(0, self.b * 0.35, 0) or nil
 	else
@@ -110,7 +112,7 @@ function M:Hand(view)
 	local t, t1, t2, t3 = self.t, self.t1, self.t2, self.t3
 	if not t1 or t > t3 + 0.12 then return nil end
 	local rest = view * CF(self.armed and FROM or V(-0.6, -1.7, -0.5)) * ANG(rad(20), rad(-20), 0)
-	local go, back = ss(t / (t1 * 0.42)), ss((t - t1 - 0.62 * (t2 - t1)) / (t3 + 0.1 - t1 - 0.62 * (t2 - t1)))
+	local go, back = ss(t / (t1 * 0.42)), ss((t - t1 - 0.62 * (t2 - t1)) / (t2 + 0.6 * (t3 - t2) - t1 - 0.62 * (t2 - t1)))
 	local k = go * (1 - back)
 	local cf = rest:Lerp(self.wrist, k)
 	return "Open", cf + V(0, 0.35 * math.sin(math.pi * go) * (1 - back), 0) - view.UpVector * 0.55 * math.sin(math.pi * back)

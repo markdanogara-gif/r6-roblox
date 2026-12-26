@@ -61,6 +61,18 @@ function O.SetGun(o, id, kit) -- kit = its attachments
 	o.gun.Parent = o.model
 end
 function O.Remove(o) o.model:Destroy() end
+
+-- ===== a body nobody sees: only its joints (Guns/Hitbox, on the server) =====
+local WRISTS = {Grip = V(0.115, -0.16, 0.4), Support = V(0.14, -0.15, 0.28), LSupport = V(-0.14, -0.15, 0.28), LHold = V(-0.115, -0.16, 0.4)} -- as in Guns/Arms
+function O.Bare()
+	local hands = {}
+	for key, w in pairs(WRISTS) do hands[key] = {w = w} end
+	return {parts = {}, cfs = {}, at = {}, gunList = {}, hands = hands}
+end
+function O.BareGun(o, id, kit)
+	o.gun = id ~= nil and Models.Specs[id] ~= nil; o.gunId = id
+	o.spec = o.gun and Models.Attach.SpecOf(id, kit) or nil
+end
 function O.Fade(o, x)
 	for _, p in ipairs(o.parts) do p.Transparency = x end
 	for _, e in ipairs(o.gunList) do e[1].Transparency = x end
@@ -115,6 +127,41 @@ local function stepAt(ph)
 	return -1 + 2 * ss(k), math.sin(math.pi * k)
 end
 
+-- how somebody is standing and moving, a moment on: a = {phase, ...} keeps it. The same on the server (what bullets hit) and on
+-- everyone's screen; on a screen the step he's in follows the server's (attribute Gait).
+local VaultMotion
+function O.Advance(a, char, root, hum, dt)
+	a.vel = root.AssemblyLinearVelocity
+	-- how far into a crouch or prone, and the lean: paced like the view of whoever is doing it (FPControls)
+	local stance = char:GetAttribute("Stance")
+	local function go(v, to, time) return v + math.clamp(to - v, -dt / time, dt / time) end
+	a.crouch = go(a.crouch or 0, stance == "Crouch" and 1 or 0, 0.3)
+	a.prone = go(a.prone or 0, stance == "Prone" and 1 or 0, 0.65)
+	-- the floor under the feet; HipHeight is lower when crouched
+	local legs = hum.RigType == Enum.HumanoidRigType.R6 and 2 or 0 -- an old six-part body (the targets) stands on its legs, not on HipHeight
+	a.hip = (a.hip or hum.HipHeight) + (hum.HipHeight - (a.hip or hum.HipHeight)) * (1 - math.exp(-14 * dt)) -- (the body takes a moment to follow it)
+	a.ground = root.CFrame * CF(0, -root.Size.Y / 2 - a.hip - legs, 0)
+	local move = root.CFrame:VectorToObjectSpace(V(a.vel.X, 0, a.vel.Z))
+	a.move = (a.move or Vector3.zero):Lerp(move, 1 - math.exp(-12 * dt))
+	a.phase += dt * math.min(a.move.Magnitude, 20) * O.Pace(a.crouch, a.prone)
+	if a.follow then
+		local g = char:GetAttribute("Gait")
+		if g and g ~= a.gait then a.gait = g; a.off = (g - a.phase + math.pi) % (2 * math.pi) - math.pi end
+		if a.off then local k = a.off * (1 - math.exp(-6 * dt)); a.phase += k; a.off -= k end
+	end
+	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
+	local w = 21
+	local d = lean.x - (char:GetAttribute("Lean") or 0)
+	local t, e = (lean.v + w * d) * dt, math.exp(-w * dt)
+	lean.v = (lean.v - w * t) * e; lean.x += (d + t) * e - d
+end
+function O.Stand(o, a, char, held) -- poses him like that; returns where his feet are
+	VaultMotion = VaultMotion or require(script.Parent:WaitForChild("VaultMotion"))
+	local at, low = VaultMotion.Body(char, a.ground, a.crouch)
+	O.Pose(o, at, {move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held})
+	return at
+end
+
 -- s.held = {[1] = CFrame, [-1] = CFrame}, where the hands go on something that isn't a gun
 -- s.move = velocity in the operator's own space, s.phase = steps taken (radians), s.crouch / s.prone = 0 to 1, how far into it,
 -- s.lean = -1 to 1, s.aim = look up/down in radians
@@ -150,7 +197,7 @@ function O.Pose(o, ground, s)
 	local bob = V(0.07 * cos * sneak + 0.05 * sin * crawl, (0.5 - cos * cos) * 0.09 * sneak + (0.5 - cos * cos) * 0.05 * crawl, 0)
 	pelvis, chest, head = upper(hipAt + body:VectorToObjectSpace(ground:VectorToWorldSpace(want - at - bob)))
 	putAll(o, "Pelvis", pelvis); putAll(o, "Chest", chest); putAll(o, "Head", head)
-	local j = {pelvis = pelvis, neck = head.Position, head = head * V(0, HEADMID, 0), [1] = {}, [-1] = {}} -- where every joint is (Fall)
+	local j = {pelvis = pelvis, chest = chest, neck = head.Position, head = head * V(0, HEADMID, 0), [1] = {}, [-1] = {}} -- where every joint is (Fall)
 	o.joints = j
 
 	-- legs
@@ -252,6 +299,8 @@ function O.FallStep(o, dt, params)
 	-- draw him between the points
 	local p = f.p
 	local pelvis, chest = Ragdoll.Torso(SKELETON, p)
+	local j = o.joints -- (blood lands on the fallen too)
+	j.pelvis, j.chest, j.neck, j.head = pelvis, chest, p.neck, p.head
 	local front, out = pelvis.LookVector, chest.LookVector
 	putAll(o, "Pelvis", pelvis); putAll(o, "Chest", chest)
 	putAll(o, "Head", Ragdoll.Frame(p.neck, chest.RightVector, p.head - p.neck))
@@ -260,6 +309,7 @@ function O.FallStep(o, dt, params)
 		local k = FLIP[s]
 		local hip, knee, ankle = pelvis * (LEG * V(s, 1, 1)), p["kn" .. s], p["an" .. s]
 		local toes = p["to" .. s] - ankle
+		j[s].hip, j[s].knee, j[s].ankle, j[s].toe = hip, knee, ankle, p["to" .. s]
 		put(o, k .. "Thigh", bone(hip, knee, front + pelvis.UpVector * 0.3)); put(o, k .. "Shin", bone(knee, ankle, toes + front * 0.2))
 		local z = -toes.Unit
 		local x = (knee - ankle):Cross(z)
@@ -267,6 +317,7 @@ function O.FallStep(o, dt, params)
 		put(o, k .. "Boot", CFrame.fromMatrix(ankle, x, z:Cross(x), z) * ANG(TOE_TILT, 0, 0))
 		local shoulder, elbow, wrist = chest * (SHOULDER * V(s, 1, 1)), p["el" .. s], p["wr" .. s]
 		local fore = bone(elbow, wrist, out)
+		j[s].shoulder, j[s].elbow, j[s].wrist = shoulder, elbow, wrist
 		put(o, k .. "UpperArm", bone(shoulder, elbow, out)); put(o, k .. "Forearm", fore)
 		local key = s > 0 and "Grip" or "LHold" -- a loose fist, in line with the arm
 		local cf = CFrame.fromMatrix(wrist, fore.RightVector, fore.LookVector, fore.UpVector)

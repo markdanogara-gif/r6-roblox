@@ -44,7 +44,7 @@ end
 table.insert(cross, frame(UDim2.fromOffset(2,2), UDim2.fromScale(0.5,0.5)))
 local hit = {}
 for _, r in ipairs({45, -45}) do
-	local f = frame(UDim2.fromOffset(16,2), UDim2.fromScale(0.5,0.5), Color3.fromRGB(255,255,255)); f.Rotation = r; f.Visible = false
+	local f = frame(UDim2.fromOffset(16,2), UDim2.fromScale(0.5,0.5), Color3.fromRGB(226,32,36)); f.Rotation = r; f.Visible = false
 	table.insert(hit, f)
 end
 local function text(pos, anchor, align, size)
@@ -68,9 +68,21 @@ local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignme
 local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
 plr:GetAttributeChangedSignal("AmmoText"):Connect(refreshAmmo)
 
-remotes.Hit.OnClientEvent:Connect(function(head)
-	for _, f in ipairs(hit) do f.Visible = true; f.BackgroundColor3 = head and Color3.fromRGB(255,80,60) or Color3.new(1,1,1) end
-	task.delay(0.12, function() for _, f in ipairs(hit) do f.Visible = false end end)
+-- a red X when somebody you shot goes down, as in Siege. Nothing for a hit that doesn't kill (Mark)
+local hitN = 0
+remotes.Hit.OnClientEvent:Connect(function()
+	hitN += 1
+	local n, t0 = hitN, os.clock()
+	while hitN == n do
+		local t = os.clock() - t0
+		local out = math.clamp((t - 0.25) / 0.2, 0, 1)
+		for _, f in ipairs(hit) do
+			f.Visible = out < 1; f.BackgroundTransparency = out
+			f.Size = UDim2.fromOffset(20 - 6 * math.min(t / 0.07, 1), 2) -- snaps in
+		end
+		if out >= 1 then break end
+		RunService.RenderStepped:Wait()
+	end
 end)
 
 -- cursor toggle
@@ -399,6 +411,7 @@ local function noJump(char)
 	stance = "Stand"; sprinting = false; plr:SetAttribute("Stance", "Stand"); updateStatus()
 	local h = char:WaitForChild("Humanoid")
 	h:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+	h:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- or Roblox climbs anything with gaps like rungs: torn walls, studs, shelves
 end
 plr.CharacterAdded:Connect(noJump)
 if plr.Character then noJump(plr.Character) end
@@ -491,7 +504,7 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 -- ===== VAULT =====
--- Space vaults over anything in front of you whose top is MIN_H..MAX_H above your feet: low cover, half walls,
+-- Space vaults over anything in front of you whose top is too high to step over and up to MAX_H above your feet: low cover, half walls,
 -- window sills (through the window), blasted holes, or climbs onto a deep ledge. It only needs CLEAR_MIN studs of
 -- space above the top, so low openings work: the body goes through low and the path dips to fit.
 -- Walls are hollow once they've been cut and a hole's edge is ragged, so the top is felt out at several depths and
@@ -499,7 +512,8 @@ end)
 -- Window glass in the way is smashed (server checks + breaks it via MechRemotes.VaultBreak). Barricades block.
 -- Jumping stays disabled; Space does nothing when there's nothing to vault.
 local CAS = game:GetService("ContextActionService")
-local MIN_H, MAX_H = 0.8, 4.2     -- obstacle top above your feet
+local MAX_H = 4.2                 -- obstacle top above your feet
+local STEP_H = 0.1                -- anything lower than your hips, less this, you walk over without a vault (steps, kerbs, rubble)
 local LIP_H = 0.3                 -- the same for an opening too low to walk through upright
 local REACH = 2.6                 -- how close the obstacle has to be
 local CLEAR_MIN = 2.8             -- free space needed above the top (a window opening is 3.2)
@@ -516,6 +530,7 @@ end
 local function vaultFrom(root, start, fwd, feetY, rootOff, glass, params) -- start: where the body lines up, maybe a step to the side
 	local function at(xz, y) return Vector3.new(xz.X, y, xz.Z) end
 	local right = fwd:Cross(Vector3.yAxis)
+	local minH = math.max(0.8, rootOff - root.Size.Y / 2 - STEP_H)
 	-- front face: knee height, then waist height (low lips / overhangs)
 	local front
 	for _, hgt in ipairs({0.6, 1.2, 0.35, 0.15}) do
@@ -545,7 +560,7 @@ local function vaultFrom(root, start, fwd, feetY, rootOff, glass, params) -- sta
 		if not workspace:Raycast(at(start, feetY + y), fwd * (hitDist + 0.8), params) then
 			local lo, room = feel(y)
 			local h = lo - feetY
-			if room >= CLEAR_MIN and h <= MAX_H and h >= (room < 5 and LIP_H or MIN_H) then topY, clear = lo, room; break end
+			if room >= CLEAR_MIN and h <= MAX_H and h >= (room < 5 and LIP_H or minH) then topY, clear = lo, room; break end
 		end
 	end
 	if not topY then return end
@@ -659,6 +674,7 @@ function vaultStep(char, hum, root, dt)
 		root.AssemblyLinearVelocity = vault.vel; root.AssemblyAngularVelocity = Vector3.zero
 		if not vault.going then endVault(b, true) end
 	end
+	_G.VaultFree = vault:Free()
 	_G.VaultPose = vault.gun -- the gun, pulled in out of the way (GunClient, times MechBodySway)
 end
 -- the hand on the ledge. GunClient takes the left hand off the gun while _G.VaultHand is set.

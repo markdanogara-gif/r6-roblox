@@ -134,8 +134,9 @@ S.CUES = {
 	CamSwitch = {vol = 0.5, fallback = {94132381437254}}, ScanDone = {vol = 0.7, fallback = {94132381437254}},
 	RappelHook = {vol = 1.0, roll = MID, client = true, fallback = {84721635015280}}, RappelClimb = {vol = 0.8, roll = MID, client = true, fallback = {117040995559862}},
 	RappelSwing = {vol = 0.9, roll = MID, client = true, pitch = 0.8, fallback = {117040995559862}}, RappelTurn = {vol = 0.7, roll = NEAR, client = true, pitch = 0.9, fallback = {117040995559862}},
-	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05}, -- (for MeleeClient / MechanicsServer to play)
-	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05},
+	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05, -- the swoosh
+		fallback = {9120972321, 9120972323, 9120972444}},
+	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05, fallback = {9116197520, 9116197517, 9116197790}},
 	RappelStep = {vol = 0.5, roll = NEAR, client = true, pv = 0.1, pitch = 0.8, fallback = {81604939900257}},
 }
 

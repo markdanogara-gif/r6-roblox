@@ -1035,7 +1035,8 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 	local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder
 	l.VerticalAlignment = Enum.VerticalAlignment.Center; l.Parent = row
 	local function col(team) return side(team) == "Orange" and FEED_O or FEED_B end
-	if e.killer then nameBox(row, e.killer, col(e.killerTeam), 1) end
+	local function who(id, name) return id == plr.UserId and "YOU" or name end
+	if e.killer then nameBox(row, who(e.killerId, e.killer), col(e.killerTeam), 1) end
 	local mid = box(row, UDim2.new(), UDim2.fromOffset(e.head and 140 or 106, 23), Color3.fromRGB(0, 0, 0), 0.05)
 	mid.LayoutOrder = 2
 	local gi = canvas(mid, UDim2.fromOffset(52, 12), 64, 22); gi.Size = UDim2.fromOffset(64, 22)
@@ -1046,7 +1047,7 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 		local gs = Instance.new("UIScale"); gs.Scale = 0.8; gs.Parent = gc -- 24 px art in a 23 px row
 	else drawGun(gi, e.gun or "Ridgeback", WHITE) end
 	if e.head then local hs = canvas(mid, UDim2.fromOffset(120, 12), 24, 24); local s2 = Instance.new("UIScale"); s2.Scale = 0.85; s2.Parent = hs; Icons.headshot(hs) end
-	nameBox(row, e.victim or "?", col(e.victimTeam), 3)
+	nameBox(row, who(e.victimId, e.victim or "?"), col(e.victimTeam), 3)
 	task.delay(6, function()
 		for _, d in ipairs(row:GetDescendants()) do
 			if d:IsA("Frame") then TweenService:Create(d, TweenInfo.new(0.5), {BackgroundTransparency = 1}):Play()

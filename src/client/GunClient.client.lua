@@ -103,9 +103,6 @@ R.State.OnClientEvent:Connect(function(id, mag, reserve)
 	if id == cur and (not reloading or shellByShell()) then showAmmo() end
 end)
 
-mech.Hit.OnClientEvent:Connect(function(head)
-	named("Hit", head and 0.9 or 0.6, head and 1.25 or 1)
-end)
 
 -- ===== viewmodel =====
 local function buildViewmodel(id)
@@ -425,10 +422,18 @@ local function shoot()
 	-- local effects
 	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {plr.Character, cam}
+	if _G.OperatorChars then params:AddToFilter(_G.OperatorChars()) end
 	local root = vmRoot()
 	local muzzle = root and root * CFrame.new(spec.Muzzle)
 	for i, d in ipairs(g.Pellets and C.Pellets(g, dir, seed, cone) or {dir}) do
 		local res = workspace:Raycast(cf.Position, d * C.Shared.MaxRange, params)
+		local flesh = _G.OperatorHit and _G.OperatorHit(cf.Position, d, res and res.Distance or C.Shared.MaxRange, plr.Character)
+		if flesh then
+			local at = cf.Position + d * flesh
+			Fx.Blood(at, d)
+			if muzzle and not g.Quiet then Fx.Tracer(cur, muzzle.Position, at, true) end
+			continue
+		end
 		-- a shotgun close to a soft wall opens it, so the marks there are left to the server
 		local opens = res and g.Blast and res.Distance < g.Blast.Range and (res.Instance.Name == "Wallskin" or res.Instance:GetAttribute("SoftPanel")) and not res.Instance:GetAttribute("Reinforced")
 		if res and not opens and _G.BulletHole then _G.BulletHole(res, d, g.Pellets and seed + i or seed) end -- shown at once, before the server answers
@@ -468,7 +473,11 @@ R.Shot.OnClientEvent:Connect(function(char, id, endPos)
 	if not gg.Quiet then Fx.Flash(CFrame.lookAt(muzzle.Position, endPos), flashSize(gg, tool)); Fx.Tracer(char, muzzle.Position, endPos) end
 	local way = endPos - muzzle.Position
 	if way.Magnitude > 1 then
+		local dir = way.Unit
+		local flesh = _G.OperatorHit and _G.OperatorHit(endPos - dir * 1.5, dir, 2.5, char)
+		if flesh then Fx.Blood(endPos + dir * (flesh - 1.5), dir); return end
 		shotParams.FilterDescendantsInstances = {char, cam}
+		if _G.OperatorChars then shotParams:AddToFilter(_G.OperatorChars()) end
 		local hit = workspace:Raycast(endPos - way.Unit * 0.6, way.Unit * 1.2, shotParams)
 		if hit then Fx.Impact(hit.Position, hit.Normal, hit.Instance) end
 	end
@@ -534,7 +543,7 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 			reloading = false
 			nextShot = now + 0.25 -- (time to close the pump on the first one)
 		end
-		local over = plr:GetAttribute("Vaulting") -- hands full: no shooting or aiming on the way over
+		local over = plr:GetAttribute("Vaulting") and not _G.VaultFree -- hands full: no shooting or aiming until you drop down the far side
 		local up = sprintK <= RAISED and not (_G.MechSprinting and _G.MechSprinting()) -- no shooting with the gun down across your chest
 		if (trigger or tapped) and up and not free and not over and not reloading and not Melee.State() and now >= nextShot then
 			tapped = false

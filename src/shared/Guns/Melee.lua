@@ -79,9 +79,9 @@ local ID = CFrame.identity
 local FRAME = 1 / 30
 -- the gun, relative to where it's normally held (camera space: -Z forward, +X right)
 local GUN = {
-	Wall = {{0, ID}, {0.07, CFrame.new(0.18, 0.12, 0.35) * deg(12, 55, -8)},      -- wound back, muzzle swinging left
-		{0.15, CFrame.new(-0.42, 0.24, -0.5) * deg(14, 112, -6)},                  -- stock driven forward
-		{0.22, CFrame.new(-0.38, 0.2, -0.36) * deg(12, 106, -6)}, {0.55, ID}},
+	Wall = {{0, ID}, {0.07, CFrame.new(0.12, 0.1, 0.3) * deg(8, 55, 0) * deg(0, 0, 45)}, -- wound back, muzzle swinging left, tipping over
+		{0.15, CFrame.new(-0.42, 0.3, -0.5) * deg(8, 112, 0) * deg(0, 0, 82)},     -- lying on its side, stock driven forward
+		{0.22, CFrame.new(-0.38, 0.26, -0.36) * deg(8, 106, 0) * deg(0, 0, 80)}, {0.55, ID}},
 	Player = {{0, ID}, {1.2 * FRAME, CFrame.new(-0.2, 0.06, 0.1) * deg(4, 24, 8)}, -- the muzzle swings in towards the middle
 		{3.2 * FRAME, CFrame.new(0.2, -1.9, 0.5) * deg(-20, 40, 20)},              -- and down out of sight
 		{12 * FRAME, CFrame.new(1.5, -1.9, 0.5) * deg(0, 70, 0)}, {24 * FRAME, CFrame.new(2.1, -0.5, 0.1) * deg(4, 62, 6)},
@@ -97,17 +97,17 @@ end
 -- and how far the thumb side is tipped towards you (degrees), which points the blade away
 local HALF = math.tan(math.rad(35)) -- half the view's height at 1 stud, at the usual field of view
 local KNIFE = {
-	{4.0, -1.30, -1.60, 0.95, 40, 24},
-	{5.4, -0.66, -1.20, 0.92, 20, 28},   -- the sleeve comes in at the bottom left corner
-	{6.6, 0.32, -0.66, 0.88, -10, 38},   -- across low, the fist right of the middle
-	{8.5, 0.15, -0.27, 0.92, -1, 40},    -- up to just under the crosshair
-	{10.6, 0.17, -0.20, 0.95, -1, 43},   -- pressed home: the kill
-	{12.0, 0.27, -0.17, 0.92, -1, 41},
-	{13.0, 0.40, -0.22, 0.90, -2, 39},   -- dragged out to the right
-	{14.3, 0.74, -0.50, 0.90, -4, 32},
-	{15.3, 0.98, -0.88, 0.90, -5, 30},
-	{16.3, 1.15, -1.12, 0.90, -4, 30},   -- and down out of the bottom right
-	{18.0, 1.40, -1.80, 0.92, 2, 30},
+	{4.0, -1.30, -1.60, 0.95, 46, 24},
+	{5.4, -0.66, -1.20, 0.92, 32, 28},   -- the sleeve comes in at the bottom left corner
+	{6.6, 0.32, -0.66, 0.88, 16, 38},    -- across low, the fist right of the middle, the elbow under it
+	{8.5, 0.15, -0.27, 0.92, 21, 40},    -- up to just under the crosshair
+	{10.6, 0.17, -0.20, 0.95, 21, 43},   -- pressed home: the kill
+	{12.0, 0.27, -0.17, 0.92, 20, 41},
+	{13.0, 0.40, -0.22, 0.90, 17, 39},   -- dragged out to the right
+	{14.3, 0.74, -0.50, 0.90, 11, 32},
+	{15.3, 0.98, -0.88, 0.90, 8, 30},
+	{16.3, 1.15, -1.12, 0.90, 8, 30},    -- and down out of the bottom right
+	{18.0, 1.40, -1.80, 0.92, 10, 30},
 }
 local FIST = CFrame.new(0, 0.1, -0.08) -- from the middle of the fist to the hand's own origin (Guns/Arms, "Hold")
 local ACROSS = CFrame.Angles(0, -math.pi / 2, 0) -- a hand pointing right
@@ -134,8 +134,8 @@ function M.Knife()
 	local away, slope = sample(f, 4), sample(f, 5)
 	local at = Vector3.new(sample(f, 2) * HALF * away, sample(f, 3) * HALF * away, -away)
 	local arm = CFrame.new(at) * deg(0, 0, slope)
-	local hand = arm * deg(sample(f, 6), 0, 0) * ACROSS * FIST
-	return hand, (arm * CFrame.new(-2.42, 0.28, 0.12)).Position -- the arm nearly straight, out to the left
+	local hand = arm * deg(0, 0, -0.6 * math.max(slope, 0)) * deg(sample(f, 6), 0, 0) * ACROSS * FIST -- the wrist bends so the blade still points down
+	return hand, (arm * CFrame.new(-2.3, 0.2, 0.3)).Position -- the arm nearly straight, down and out to the left
 end
 -- the knife in that hand: its middle and which way it points, leaning back towards the wrist
 M.GRIP = FIST:Inverse() * CFrame.Angles(math.rad(26), 0, 0) * CFrame.new(0, -0.05, 0)

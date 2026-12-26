@@ -1,0 +1,330 @@
+-- Weapon attachments, like Siege's: a sight, a barrel, a grip and an under barrel for each gun. This file has what there is, what
+-- each does, which gun and side can use it, where it sits on each gun, and the building of it onto a gun model.
+-- What a player has on a gun is in their attribute Att_<gun id> ("Holo,FlashHider,VGrip,None"), set by TestGround on the server.
+--   A.Kit(plr, gun)     -> {Sight = , Barrel = , Grip = , Under = }
+--   A.Config(plr, gun)  -> the gun's entry in Guns/Config with its attachments' effects worked in (server and client use the same)
+--   A.Spec(plr, gun)    -> the gun's entry in Guns/Models with the sight line, muzzle and left hand where they are now
+--   A.Dress(model, list, gun, kit, polished) -> puts the pieces on (Models.Build does this when it's given a kit)
+-- To add a sight: model it in tools/models/attach.py, then one entry in A.Items. Every gun that takes that class of sight gets it.
+local Skin = require(script.Parent:WaitForChild("Skin"))
+local C = require(script.Parent:WaitForChild("Config"))
+local V, CF = Vector3.new, CFrame.new
+local RED = Color3.fromRGB(255, 52, 40)
+local A = {}
+local Specs -- Guns/Models' table, handed over by it
+
+A.Slots = {"Sight", "Barrel", "Grip", "Under"}
+A.SlotName = {Sight = "SIGHT", Barrel = "BARREL", Grip = "GRIP", Under = "UNDER BARREL"}
+
+-- ===== what each does =====
+-- Published by Ubisoft (Y9S1 notes, still current): iron sights 10% and 1x sights 5% faster aiming, laser 10%, vertical grip 20%
+-- less climb, angled grip 20% faster reloads, horizontal grip 5% faster on your feet; suppressors cost no damage since Y7S3.
+-- From the Rainbow Six wiki: muzzle brake 45% less kick on the first shot and 45% quicker back on target, compensator 35% less
+-- sideways recoil, extended barrel 15 to 20% less damage lost with distance, suppressed shots heard from about 30 m.
+-- Ubisoft gives no figure for the flash hider: 10% less climb is an estimate.
+-- Ads = faster aiming, Up / Side = recoil kept, First = first shot's kick kept, Settle = how fast the view comes back,
+-- Flash = size of the muzzle flash (0.35 is an estimate), Reload = faster reloads, Move = faster walking, Falloff = share of the damage lost with distance that's still lost.
+-- Sights: Lens = middle of the glass from the mount, Glass = its size, Round, Mark = the reticle (A.Marks), Eye = how far the glass is
+-- from your eye when aiming, Zoom. Mesh = the piece's name in the Attach skin. Long = how far a barrel piece reaches forward.
+A.Items = {
+	Iron = {Slot = "Sight", Name = "IRON SIGHTS", Text = "+10% aiming speed", Class = "Iron", Ads = 0.10, Eye = 1.0},
+	RedDot = {Slot = "Sight", Name = "RED DOT", Text = "1x. +5% aiming speed", Class = "Sight", Ads = 0.05, Mesh = "RedDot",
+		Lens = V(0, .172, 0), Glass = V(.194, .194, .004), Round = true, Mark = "Dot", Eye = 0.95},
+	Reflex = {Slot = "Sight", Name = "REFLEX", Text = "1x. +5% aiming speed", Class = "Sight", Ads = 0.05, Mesh = "Reflex",
+		Lens = V(0, .176, -.108), Glass = V(.184, .156, .004), Mark = "Chevron", Eye = 1.0},
+	Holo = {Slot = "Sight", Name = "HOLO", Text = "1x. +5% aiming speed", Class = "Sight", Ads = 0.05, Mesh = "Holo",
+		Lens = V(0, .2025, -.10), Glass = V(.172, .185, .004), Mark = "Ring", Eye = 1.0},
+	Scope = {Slot = "Sight", Name = "MAGNIFIED", Text = "2.5x", Class = "Magnified", Zoom = 2.5, Mesh = "Scope",
+		Lens = V(0, .212, .03), Glass = V(.17, .17, .004), Round = true, Mark = "Cross", Eye = 0.72},
+
+	FlashHider = {Slot = "Barrel", Name = "FLASH HIDER", Text = "-10% vertical recoil", Up = 0.9, Flash = 0.35, Mesh = "FlashHider", Long = .30},
+	Compensator = {Slot = "Barrel", Name = "COMPENSATOR", Text = "-35% horizontal recoil", Side = 0.65, Mesh = "Compensator", Long = .302},
+	MuzzleBrake = {Slot = "Barrel", Name = "MUZZLE BRAKE", Text = "-45% first shot recoil, settles 45% sooner", First = 0.55, Settle = 1 / 0.55, Mesh = "MuzzleBrake", Long = .332},
+	Suppressor = {Slot = "Barrel", Name = "SUPPRESSOR", Text = "Quiet. No flash or bullet trails", Quiet = true, Mesh = "Suppressor", Long = .796},
+	Extended = {Slot = "Barrel", Name = "EXTENDED BARREL", Text = "Loses 17% less damage at range", Falloff = 0.825, Mesh = "Extended", Long = .533},
+
+	VGrip = {Slot = "Grip", Name = "VERTICAL GRIP", Text = "-20% vertical recoil", Up = 0.8, Mesh = "VGrip", Pose = "Hold", Hand = CF(0, -.15, -.08)},
+	AGrip = {Slot = "Grip", Name = "ANGLED GRIP", Text = "+20% reload speed", Reload = 0.2, Mesh = "AGrip", Pose = "Support", Hand = CF(-.02, -.135, -.02) * CFrame.Angles(math.rad(30), 0, 0)},
+	HGrip = {Slot = "Grip", Name = "HORIZONTAL GRIP", Text = "+5% movement speed", Move = 0.05, Mesh = "HGrip", Pose = "Support", Hand = CF(-.02, -.045, .02)},
+
+	Laser = {Slot = "Under", Name = "LASER", Text = "+10% aiming speed. Others see the dot", Ads = 0.10, Mesh = "Laser"},
+	None = {Name = "NONE", Text = "Nothing fitted"},
+}
+local SIGHTS = {"Iron", "RedDot", "Reflex", "Holo"}
+local ALL = {"FlashHider", "Compensator", "MuzzleBrake", "Suppressor", "Extended", "None"}
+local GRIPS = {"HGrip", "VGrip", "AGrip"}
+
+-- ===== what goes on which gun, and where =====
+-- Magnified: "Attack" = attackers only (Ubisoft, Y10S3: defenders' automatic guns have no magnified sights, slug shotguns keep them).
+-- Sight = the top of the rail under the sight. Irons = where the rear and front iron sights stand on that rail, or nil when the
+-- gun's own are used. Muzzle = where a barrel piece starts. Grip = the underside of the rail. Under = the laser's foot (its own up is away from the gun).
+-- Rails = extra rail pieces: {piece, where, when: a slot, or "Optic" for any sight but iron}. Bare = a muzzle with nothing on it needs its cap.
+local function side(x, y, z) return CF(x, y, z) * CFrame.Angles(0, 0, math.rad(-90)) end -- on the right side
+local function below(y, z) return CF(0, y, z) * CFrame.Angles(0, 0, math.pi) end
+A.Guns = {
+	Ridgeback = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Default = {"Reflex", "MuzzleBrake", "HGrip", "None"},
+		Sight = V(0, .512, -.36), Irons = {.12, -1.87}, Muzzle = V(0, .285, -2.40), Bare = true, GripAt = V(0, .105, -1.55), UnderAt = side(.18, .285, -1.72),
+		Rails = {{"RailShort", below(.165, -1.55), "Grip"}, {"RailShort", side(.12, .285, -1.72), "Under"}}},
+	M4 = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Default = {"Holo", "FlashHider", "VGrip", "None"},
+		Sight = V(0, .489, -.36), Irons = {.04, -1.62}, Muzzle = V(0, .322, -2.07), Bare = true, GripAt = V(0, .17, -1.05), UnderAt = side(.152, .322, -1.48)},
+	R4C = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Default = {"Holo", "FlashHider", "HGrip", "None"},
+		Sight = V(0, .489, -.36), Irons = {.04, -1.32}, Muzzle = V(0, .322, -1.535), Bare = true, GripAt = V(0, .168, -1.16), UnderAt = side(.158, .322, -1.25)},
+	AK12 = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Default = {"RedDot", "MuzzleBrake", "HGrip", "None"},
+		Sight = V(0, .502, -.42), Irons = {.07, -1.52}, Muzzle = V(0, .224, -2.636), Bare = true, GripAt = V(0, .084, -1.32), UnderAt = side(.154, .254, -1.58)},
+	-- the F2 has no rail under it, so no grips
+	F2 = {Magnified = "Attack", Barrel = {"FlashHider", "MuzzleBrake", "Suppressor", "Extended", "None"}, Default = {"RedDot", "FlashHider", "None", "None"},
+		Sight = V(0, .73, -.5), Irons = {-.30, -.73}, Muzzle = V(0, .287, -1.566), Bare = true, UnderAt = below(.075, -1.0), Rails = {{"RailShort", below(.135, -1.0), "Under", V(1, 1, .75)}}},
+	M590A1 = {Default = {"Iron", "None", "None", "None"},
+		Sight = V(0, .393, -.565), UnderAt = side(.108, .2, -2.28), Rails = {{"RailShort", side(.048, .2, -2.28), "Under", V(1, 1, .75)}}},
+	TCSG12 = {Magnified = "Both", Barrel = {"Suppressor", "None"}, Grip = GRIPS, Default = {"Iron", "None", "HGrip", "None"},
+		Sight = V(0, .608, -.36), Muzzle = V(0, .432, -1.852), Fat = 1.25, GripAt = V(0, .127, -1.2), UnderAt = side(.179, .325, -1.48),
+		Rails = {{"RailLong", CF(0, .548, -.36), "Optic"}}},
+	Hornet = {Barrel = ALL, Grip = GRIPS, Strap = true, Default = {"Holo", "None", "HGrip", "None"}, -- Strap: the horizontal grip is the hand strap it has
+		Sight = V(0, .465, -.24), Irons = {.10, -.53}, Muzzle = V(0, .30, -1.13), Fat = 1.05, GripAt = V(0, .035, -.70), UnderAt = side(.112, .27, -.66)},
+	Warden = {Sights = {"Iron"}, Barrel = {"Suppressor", "MuzzleBrake", "None"}, Default = {"Iron", "None", "None", "None"},
+		Muzzle = V(0, .31, -.755), Fat = .85, UnderAt = below(.118, -.56), Small = .85},
+}
+
+-- everything this gun can have in a slot, for that side
+function A.Choices(gun, slot, team)
+	local e = A.Guns[gun]
+	if not e then return {"None"} end
+	if slot == "Sight" then
+		local list = table.clone(e.Sights or SIGHTS)
+		if e.Magnified == "Both" or e.Magnified == "Attack" and team == "Attack" then table.insert(list, "Scope") end
+		return list
+	end
+	if slot == "Under" then return {"None", "Laser"} end
+	return e[slot] or {"None"}
+end
+-- whatever was asked for -> a kit this gun and side may have
+function A.Check(gun, team, want)
+	local e, kit = A.Guns[gun], {}
+	want = type(want) == "table" and want or {}
+	for i, slot in ipairs(A.Slots) do
+		local ok = A.Choices(gun, slot, team)
+		kit[slot] = table.find(ok, want[slot]) and want[slot] or e and table.find(ok, e.Default[i]) and e.Default[i] or ok[1]
+	end
+	return kit
+end
+function A.Pack(kit) return kit.Sight .. "," .. kit.Barrel .. "," .. kit.Grip .. "," .. kit.Under end
+local kits = {} -- the same table every time for the same text
+function A.Kit(plr, gun)
+	if not A.Guns[gun] then return nil end
+	local text = plr and plr:GetAttribute("Att_" .. gun)
+	if type(text) ~= "string" then text = "" end
+	local key = gun .. ":" .. text
+	if not kits[key] then
+		local t, want = string.split(text, ","), {}
+		for i, slot in ipairs(A.Slots) do want[slot] = t[i] end
+		kits[key] = A.Check(gun, "Attack", want) -- (the server has already checked it for the side)
+	end
+	return kits[key], key
+end
+
+-- ===== the gun with it all on =====
+local configs, specs = {}, {}
+function A.Config(plr, gun) return A.ConfigOf(gun, (A.Kit(plr, gun))) end
+function A.ConfigOf(gun, kit)
+	local base = C.Guns[gun]
+	if not kit then return base end
+	local key = gun .. ":" .. A.Pack(kit)
+	if configs[key] then return configs[key] end
+	local g = table.clone(base)
+	local ads, up, across, reload, first = 0, 1, 1, 0, 1
+	for _, slot in ipairs(A.Slots) do
+		local x = A.Items[kit[slot]]
+		ads += x.Ads or 0; up *= x.Up or 1; across *= x.Side or 1; reload += x.Reload or 0; first *= x.First or 1
+		if x.Settle then g.Settle = x.Settle end
+		if x.Move then g.Move = 1 + x.Move end
+		if x.Falloff then g.FalloffMin = 1 - (1 - base.FalloffMin) * x.Falloff end
+		if x.Quiet then g.Quiet = true end
+	end
+	g.AdsTime = base.AdsTime / (1 + ads)
+	for _, k in ipairs({"ReloadTac", "ReloadEmpty", "ReloadStart", "ReloadShell", "ReloadEnd", "ReloadRack"}) do
+		if base[k] then g[k] = base[k] / (1 + reload) end
+	end
+	if up ~= 1 or across ~= 1 or first ~= 1 then
+		g.recoil = {}
+		for i, r in ipairs(base.recoil) do
+			local k = i == 1 and first or 1
+			g.recoil[i] = {r[1] * up * k, r[2] * across * k}
+		end
+		if first ~= 1 and base.recoilLoop == 1 then -- held down, a semi-automatic goes round its list again: only the first shot is eased
+			for _, r in ipairs(base.recoil) do table.insert(g.recoil, {r[1] * up, r[2] * across}) end
+			g.recoilLoop = #base.recoil + 1
+		end
+	end
+	local sight = A.Items[kit.Sight]
+	if sight.Eye and not (kit.Sight == "Iron" and not A.Guns[gun].Irons) then g.EyeDist = sight.Eye end
+	if sight.Zoom then
+		g.AdsFov = math.deg(2 * math.atan(math.tan(math.rad(C.Shared.HipFov / 2)) / sight.Zoom))
+		g.AdsSens = g.AdsFov / base.AdsFov -- the mouse feels the same on the bigger picture
+	end
+	configs[key] = g
+	return g
+end
+local IRON = V(0, .165, 0) -- the middle of the rear iron sight's ring, over the rail
+local function sightAt(gun, kit) -- where the eye lines up
+	local e, x = A.Guns[gun], A.Items[kit.Sight]
+	if x.Lens then return e.Sight + x.Lens end
+	return e.Irons and V(0, e.Sight.Y, e.Irons[1]) + IRON or Specs[gun].Sight
+end
+local function barrelScale(e) return e.Fat or 1 end
+function A.Spec(plr, gun) return A.SpecOf(gun, (A.Kit(plr, gun))) end
+function A.SpecOf(gun, kit)
+	if not kit or not A.Guns[gun] then return Specs[gun] end
+	local key = gun .. ":" .. A.Pack(kit)
+	if specs[key] then return specs[key] end
+	local e, s = A.Guns[gun], table.clone(Specs[gun])
+	s.Sight = sightAt(gun, kit)
+	local b = A.Items[kit.Barrel]
+	if e.Muzzle and b.Long then s.Muzzle = e.Muzzle - V(0, 0, b.Long * barrelScale(e)) elseif e.Bare then s.Muzzle = e.Muzzle - V(0, 0, .11) end
+	local p = A.Items[kit.Grip]
+	if e.GripAt and p.Mesh and not (e.Strap and kit.Grip == "HGrip") then s.LeftPose = p.Pose; s.LeftHand = CF(e.GripAt) * p.Hand end
+	specs[key] = s
+	return s
+end
+
+-- ===== reticles =====
+-- drawn on the glass and moved about by AttachClient. put(x, y, w, h, colour, round) in thousandths of a stud from the aim point
+A.Marks = {
+	Dot = function(put) put(0, 0, 7, 7, RED, true) end,
+	Ring = function(put, ring) ring(66, 3.2, RED); put(0, 0, 5.5, 5.5, RED, true); for _, d in ipairs({{0, 36}, {0, -36}}) do put(d[2], d[1], 7, 2.6, RED); put(d[1], d[2], 2.6, 7, RED) end end,
+	Chevron = function(put) for i = 0, 9 do put(i * 1.5, i * 2.2, 3.4, 3.4, RED, true); put(-i * 1.5, i * 2.2, 3.4, 3.4, RED, true) end end, -- its point is the aim point
+	Cross = function(put)
+		local INK = Color3.fromRGB(12, 12, 14)
+		for _, s in ipairs({1, -1}) do put(s * 45, 0, 62, 1, INK); put(s * 73, 0, 26, 3.4, INK) end
+		put(0, 45, 1, 62, INK); put(0, 73, 3.4, 26, INK)
+		for i = 1, 3 do put(0, 12 + i * 9, 9 - i * 1.6, 1, INK) end -- marks for further out
+		for i = 0, 5 do put(i * .8, i * 1.1, 1.7, 1.7, RED, true); put(-i * .8, i * 1.1, 1.7, 1.7, RED, true) end
+	end,
+}
+local PX = 2 -- pixels to a thousandth of a stud
+local function reticle(part, x)
+	local g = Instance.new("SurfaceGui")
+	g.Name = "Reticle"; g.Face = Enum.NormalId.Back; g.LightInfluence = 0; g.Brightness = 2; g.ClipsDescendants = true
+	g.CanvasSize = Vector2.new(math.round(x.Glass.X * 1000 * PX), math.round(x.Glass.Y * 1000 * PX)); g.Parent = part
+	local mid = Instance.new("Frame"); mid.Name = "Aim"; mid.BackgroundTransparency = 1; mid.Size = UDim2.fromOffset(0, 0); mid.Position = UDim2.fromScale(.5, .5); mid.Parent = g
+	local function put(px, py, w, h, color, round)
+		local f = Instance.new("Frame"); f.AnchorPoint = Vector2.new(.5, .5); f.BorderSizePixel = 0; f.BackgroundColor3 = color
+		f.Position = UDim2.fromOffset(px * PX, py * PX); f.Size = UDim2.fromOffset(math.max(1, w * PX), math.max(1, h * PX)); f.Parent = mid
+		if round then Instance.new("UICorner", f).CornerRadius = UDim.new(.5, 0) end
+		return f
+	end
+	A.Marks[x.Mark](put, function(size, thick, color)
+		local f = put(0, 0, size, size, color, true); f.BackgroundTransparency = 1
+		local s = Instance.new("UIStroke"); s.Thickness = thick * PX; s.Color = color; s.Parent = f
+	end)
+end
+
+-- ===== putting it on the model =====
+-- simple shapes until the meshes are ready: {size, middle from the mount}
+local STAND = {
+	RedDot = {V(.2, .26, .3), V(0, .14, 0)}, Reflex = {V(.2, .07, .3), V(0, .035, 0)}, Holo = {V(.18, .1, .3), V(0, .05, 0)}, Scope = {V(.1, .1, .3), V(0, .05, -.1)},
+	IronRear = {V(.12, .11, .05), V(0, .055, 0)}, IronFront = {V(.012, .165, .03), V(0, .0825, 0)}, Tip = {V(.09, .09, .11), V(0, 0, -.055)},
+	FlashHider = {V(.1, .1, .3), V(0, 0, -.15)}, Compensator = {V(.12, .12, .3), V(0, 0, -.15)}, MuzzleBrake = {V(.15, .13, .33), V(0, 0, -.165)},
+	Suppressor = {V(.15, .15, .79), V(0, 0, -.395)}, Extended = {V(.09, .09, .53), V(0, 0, -.265)}, VGrip = {V(.12, .46, .12), V(0, -.22, 0)},
+	AGrip = {V(.11, .16, .45), V(0, -.09, 0)}, HGrip = {V(.12, .06, .5), V(0, -.01, 0)}, Laser = {V(.12, .11, .3), V(0, .05, 0)},
+	RailShort = {V(.13, .06, .42), V(0, .03, 0)}, RailLong = {V(.13, .06, .84), V(0, .03, 0)},
+}
+local function meshOf(piece, polished) local s = Skin.Get("Attach", polished); return s and s[piece] end
+local function own(p, name)
+	p.Name = name; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.Massless = true
+	return p
+end
+local function gone(slot, gun, kit) -- is what the gun was modelled with in this slot taken off?
+	local e = A.Guns[gun]
+	if slot == "Optic" then return true end
+	if slot == "Irons" then return (kit.Sight == "Iron") == (e.Irons ~= nil) end -- folded ones make way for raised ones; a gun's own make way for a sight
+	if slot == "Grip" then return not (e.Strap and kit.Grip == "HGrip") end
+	return true
+end
+local BLOCKS = {SightBase = true, SightPostL = true, SightPostR = true, SightTop = true, SightTube = true, Foregrip = true, Handle = true, HandleBack = true, HandleFront = true, FrontPost = true,
+	HoloMount = true, HoloBody = true, HoloButtons = true, HoloBattery = true, HoloSideL = true, HoloSideR = true, HoloHood = true, Brake = true} -- the same, on the simple stand-in guns
+function A.Dress(model, list, gun, kit, polished)
+	local e = A.Guns[gun]
+	if not e or not kit then return end
+	local base = Specs[gun]
+	local optic = kit.Sight ~= "Iron" or e.Irons ~= nil
+	for i = #list, 1, -1 do
+		local name = list[i][1].Name
+		local cut = string.match(name, "^Cut_(%a+)_")
+		local off = cut and gone(cut, gun, kit)
+		if not cut and optic then
+			off = base.Keep and base.Keep[name] or BLOCKS[name] and not (gun == "F2" and name:sub(1, 6) == "Handle") -- (the F2's is part of the gun)
+		end
+		if off then list[i][1]:Destroy(); table.remove(list, i) end
+	end
+	local function add(piece, at, k, name)
+		k = k or V(1, 1, 1)
+		local mesh, stand = meshOf(piece, polished), STAND[piece]
+		local function make(m)
+			local p, c
+			if m then p, c = m.part:Clone(), m.c; p.Size = m.part.Size * k
+			else
+				p, c = Instance.new("Part"), stand[2]; p.Size = stand[1] * k
+				p.Color = Color3.fromRGB(38, 40, 43); p.Material = Enum.Material.SmoothPlastic
+			end
+			p.Anchored = list[1] == nil or list[1][1].Anchored; p.CastShadow = not polished
+			return own(p, name or "At" .. piece), c * k
+		end
+		local p, c = make(mesh)
+		local entry = {p, at * CF(c)}
+		p.Parent = model
+		table.insert(list, entry)
+		local size0, c0 = p.Size, c
+		local function better() -- the mesh or its polish has arrived: swap it where it is (a smaller copy on an operator stays smaller)
+			local m = meshOf(piece, polished)
+			local old = entry[1]
+			if not m or not old.Parent then return end
+			local shrink = old.Size.X / size0.X
+			local new, c1 = make(m)
+			size0 = new.Size
+			new.Size *= shrink; new.CastShadow = old.CastShadow; new.LocalTransparencyModifier = old.LocalTransparencyModifier
+			new.CFrame = old.CFrame * CF((c1 - c0) * shrink)
+			entry[2] = entry[2] * CF((c1 - c0) * shrink); c0 = c1
+			new.Parent = old.Parent; entry[1] = new; old:Destroy()
+		end
+		if not mesh then Skin.OnReady("Attach", better) end
+		if polished and not Skin.Polished("Attach") then Skin.OnReady("Attach", better, true) end
+	end
+	local x = A.Items[kit.Sight]
+	if x.Mesh then
+		add(x.Mesh, CF(e.Sight))
+		local glass = Instance.new("Part") -- a tint, not Glass: Roblox hides smoke and other see-through things behind that
+		glass.Size = x.Round and V(.004, x.Glass.X, x.Glass.Y) or x.Glass; glass.Shape = x.Round and Enum.PartType.Cylinder or Enum.PartType.Block
+		glass.Color = Color3.fromRGB(150, 190, 205); glass.Material = Enum.Material.SmoothPlastic; glass.Transparency = .94; glass.Anchored = list[1][1].Anchored; glass.CastShadow = false
+		own(glass, "AtGlass").Parent = model
+		local at = CF(e.Sight + x.Lens)
+		table.insert(list, {glass, at * (x.Round and CFrame.Angles(0, math.rad(90), 0) or CF())})
+		if polished then -- only the one looking through it sees the reticle
+			local r = Instance.new("Part"); r.Size = x.Glass; r.Transparency = 1; r.Anchored = true; r.CastShadow = false
+			own(r, "AtReticle"):SetAttribute("Round", x.Round == true); r.Parent = model
+			reticle(r, x)
+			table.insert(list, {r, at * CF(0, 0, .006)})
+		end
+	elseif e.Irons then
+		add("IronRear", CF(0, e.Sight.Y, e.Irons[1])); add("IronFront", CF(0, e.Sight.Y, e.Irons[2]))
+	end
+	local b = A.Items[kit.Barrel]
+	local fat = barrelScale(e)
+	if b.Flash then model:SetAttribute("FlashScale", b.Flash) end
+	if b.Mesh and e.Muzzle then add(b.Mesh, CF(e.Muzzle), V(fat, fat, fat)) elseif e.Bare then add("Tip", CF(e.Muzzle)) end
+	local p = A.Items[kit.Grip]
+	if p.Mesh and e.GripAt and not (e.Strap and kit.Grip == "HGrip") then add(p.Mesh, CF(e.GripAt)) end
+	if kit.Under == "Laser" then local s = e.Small or 1; add("Laser", e.UnderAt, V(s, s, s)) end
+	for _, r in ipairs(e.Rails or {}) do
+		local when = r[3]
+		if when == "Optic" and kit.Sight ~= "Iron" or when == "Grip" and e.GripAt or when == "Under" and kit.Under == "Laser" then add(r[1], r[2], r[4], "AtRail") end
+	end
+end
+
+-- what a gun's tool has to say about its attachments, for the sound of its shots (GunSound) and their flash (GunClient); set by the server
+function A.Mark(tool, plr)
+	local b = A.Items[A.Kit(plr, tool:GetAttribute("GunId")).Barrel]
+	tool:SetAttribute("Suppressed", b.Quiet or nil); tool:SetAttribute("FlashScale", b.Flash)
+end
+
+function A.Init(all) Specs = all end
+return A

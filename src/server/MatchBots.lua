@@ -157,10 +157,10 @@ local function sense(b, now, enemies)
 end
 
 -- a gunshot nearby turns heads
-function M.noise(plr, pos)
+function M.noise(plr, pos, loud) -- loud = share of the usual distance it carries (a suppressor)
 	local team, now = plr:GetAttribute("HUDTeam"), os.clock()
 	for _, b in pairs(brains) do
-		if b.team ~= team and now >= b.blindUntil and (b.root.Position - pos).Magnitude <= B.HearRange then
+		if b.team ~= team and now >= b.blindUntil and (b.root.Position - pos).Magnitude <= B.HearRange * (loud or 1) then
 			b.heard = pos; b.heardT = now
 		end
 	end

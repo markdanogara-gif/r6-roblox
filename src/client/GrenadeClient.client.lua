@@ -16,6 +16,7 @@ local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local G = require(RS:WaitForChild("Guns"):WaitForChild("Grenade"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
+local Near = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Near"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Binds = require(RS:WaitForChild("Binds"))
 local Sfx = require(RS:WaitForChild("Sfx")) -- Equip/Throw cues here; Impact/Bounce/Roll/detonation come from the server
@@ -258,6 +259,7 @@ RunService.RenderStepped:Connect(function(dt)
 			if e[1].Name:sub(1, 4) == "Ring" then e[1].Transparency = (now - t0 > 0.15) and 1 or 0 end -- pin pulled
 		end
 	end
+	Near.Shrink(hands)
 end)
 
 -- ===== flashbang effects (ranges in Grenade.lua, measured from the detonation) =====

@@ -8,6 +8,7 @@
 local AssetService = game:GetService("AssetService")
 local RS = game:GetService("ReplicatedStorage")
 local Skins = script.Parent:WaitForChild("Skins")
+local Cuts = require(script.Parent:WaitForChild("AttachCuts"))
 local S = {}
 local ALPHABET = "#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[^_`abcdefghijklmnopqrstuvwxyz{|}~"
 local BASE = #ALPHABET
@@ -17,8 +18,10 @@ for i = 1, BASE do digit[string.byte(ALPHABET, i)] = i - 1 end
 local MIRROR = {Hands = {"Grip", "Hold", "Support", "Open", "Press"}, SleeveAttack = {}, SleeveDefense = {},
 	Attacker = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}, Defender = {"UpperArm", "Forearm", "Thigh", "Shin", "Boot"}}
 local SHINY = {Ridgeback = true, Hornet = true, Warden = true, M4 = true, R4C = true, AK12 = true, F2 = true, M590A1 = true, TCSG12 = true}
-local POLISHED = 3 -- how many guns stay polished at once: each keeps its pictures in the limited editable memory
+local POLISHED = 2 -- how many guns stay polished at once (a main gun and a sidearm): each keeps about 10 MB of pictures in the limited editable memory
+local ALWAYS = {Attach = true} -- polished once, straight after the simple look, and kept: every gun wears pieces of it
 local CLOTH = {Hands = 0.85, SleeveAttack = 0.95, SleeveDefense = 0.95} -- how rough: without this they shine like plastic up close
+local TINT = {SleeveAttack = Color3.fromRGB(165, 152, 134)} -- the sky turns its slate powder blue up close: darker and warmer brings back the jacket's colour
 
 local slice = os.clock()
 local me = game:GetService("Players").LocalPlayer
@@ -140,12 +143,24 @@ local function polish(name, parts, img)
 			local even = buffer.create(8 * 8 * 4)
 			for i = 0, 252, 4 do buffer.writeu32(even, i, math.round(CLOTH[name] * 255) * 0x010101 + 0xFF000000) end
 			keep[2] = image(8, 8, even); maps.RoughnessMap = Content.fromObject(keep[2])
+			if Skins:FindFirstChild(name .. "_Normal_1") then -- the gloves' seams and weave, and how rough each part is (1.3 MB). Short of memory, they do without
+				pcall(function() keep[3] = image(picture(name .. "_Normal_")); maps.NormalMap = Content.fromObject(keep[3]) end)
+				pcall(function()
+					local sw, sh, surface = picture(name .. "_Surface_")
+					keep[4] = image(sw, sh, channel(surface, sw, sh, 0)); maps.RoughnessMap = Content.fromObject(keep[4])
+				end)
+			end
 		else
 			local sw, sh, surface = picture(name .. "_Surface_")
 			keep[2] = image(sw, sh, channel(surface, sw, sh, 0)); maps.RoughnessMap = Content.fromObject(keep[2])
 			keep[3] = image(sw, sh, channel(surface, sw, sh, 1)); maps.MetalnessMap = Content.fromObject(keep[3])
+			if Skins:FindFirstChild(name .. "_Normal_1") then -- rounded edges, scratches and stamped marks. Short of memory, the gun does without
+				local fine, relief = pcall(function() return image(picture(name .. "_Normal_")) end)
+				if fine then keep[4] = relief; maps.NormalMap = Content.fromObject(relief) end
+			end
 		end
 		local look = AssetService:CreateSurfaceAppearanceAsync(maps)
+		if TINT[name] then look.Color = TINT[name] end
 		local set = {}
 		for key, e in pairs(parts) do
 			local p = e.part:Clone(); look:Clone().Parent = p
@@ -154,7 +169,7 @@ local function polish(name, parts, img)
 		shiny[name] = set
 	end)
 	if not ok then
-		for i = SHINY[name] and 1 or 2, 3 do if keep[i] then keep[i]:Destroy() end end
+		for i = SHINY[name] and 1 or 2, 4 do if keep[i] then keep[i]:Destroy() end end
 		warn("Skin: " .. name .. " without polish: " .. tostring(err)); return
 	end
 	kept[name] = keep
@@ -177,13 +192,13 @@ end
 local function load(name)
 	local parts, made = {}, {}
 	for _, file in ipairs(pieces(name .. "_Mesh")) do
-		for key, d in pairs(file) do
+		for whole, all in pairs(file) do for key, d in pairs(Cuts.Split(name, whole, all, rest)) do
 			made[key] = {part = buildMesh(d), c = d.c, w = d.w}
 			if table.find(MIRROR[name] or {}, key) then
 				local flip = Vector3.new(-1, 1, 1)
 				made["L" .. key] = {part = buildMesh(d, true), c = d.c * flip, w = d.w and d.w * flip}
 			end
-		end
+		end end
 	end
 	local w, h, pixels = picture(name .. "_Colour_")
 	local img = image(w, h, pixels)
@@ -197,13 +212,13 @@ local function load(name)
 	done[name] = parts
 	for _, fn in ipairs(waiting[name] or {}) do task.spawn(fn) end
 	waiting[name] = nil
-	if CLOTH[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
+	if CLOTH[name] or ALWAYS[name] then return function() polish(name, parts, img) end end -- the simple look first, the polish once the rest is done
 	if small then img:Destroy() end
 end
 
 local working = false
-local function push(job)
-	table.insert(queue, job)
+local function push(job, first)
+	table.insert(queue, if first then 1 else #queue + 1, job)
 	if working then return end
 	working = true
 	task.spawn(function()
@@ -224,7 +239,7 @@ end
 local function want(name)
 	if wanted[name] then return end
 	wanted[name] = true
-	push(name)
+	push(name, CLOTH[name] ~= nil) -- your own hands and sleeves jump the queue: every gun and gadget shows them
 end
 
 function S.Get(name, polished)

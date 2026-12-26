@@ -18,6 +18,7 @@ local function picture(i)
 	end
 	return pictures[i]
 end
+_G.HolePicture = picture -- WallClient: holes in floorboards
 
 -- plain rings, for when pictures aren't available
 local function plain(p)
@@ -65,7 +66,7 @@ _G.BulletHole = function(res, dir, seed)
 	if m and m:FindFirstChildOfClass("Humanoid") then return end
 	local soft = part.Name == "Wallskin" or part:GetAttribute("SoftPanel")
 	if not soft and (part:GetAttribute("Plank") or part:GetAttribute("SoftFloor")) then return end -- bare laths, floorboards: the server's own marks
-	if part:GetAttribute("Reinforced") then soft = false end
+	if part:GetAttribute("Reinforced") and not part:GetAttribute("SoftPanel") then return end -- steel: ReinforceClient draws the dent
 	if soft then -- only the flat face of a wall, not the edge of a hole
 		local s, l = part.Size, part.CFrame:VectorToObjectSpace(n)
 		local thin = math.min(s.X, s.Y, s.Z)
@@ -74,7 +75,7 @@ _G.BulletHole = function(res, dir, seed)
 	local p = Instance.new("Part")
 	p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
 	p.Transparency = 1
-	local cf, size, look = Art.place(res.Position, n, dir, seed, not soft)
+	local cf, size, look = Art.place(res.Position, n, dir, seed, not soft and part)
 	p.Size = size; p.CFrame = cf
 	dress(p, look)
 	p.Parent = workspace
@@ -95,7 +96,7 @@ task.spawn(function()
 	local till = os.clock() + 4
 	while os.clock() < till do
 		local cf = workspace.CurrentCamera.CFrame
-		for i, p in ipairs(warm) do p.CFrame = cf * CFrame.new((i - 4.5) * 0.1, -1, -6) * CFrame.Angles(0, math.pi, 0) end
+		for i, p in ipairs(warm) do p.CFrame = cf * CFrame.new((i - #warm / 2) * 0.08, -1, -6) * CFrame.Angles(0, math.pi, 0) end
 		task.wait()
 	end
 	for _, p in ipairs(warm) do p:Destroy() end

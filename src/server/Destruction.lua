@@ -5,9 +5,9 @@
 -- melee a ~1 stud punch hole, charges a big hole. Broken wood throws thin splinters, not blocks.
 -- The original panel part stays hidden (no collide/query) and keeps the reinforce prompt; reinforcing patches it.
 -- Glass cracks on the first bullets and breaks after a few (D.GLASS); one punch, vault or blast breaks it at once.
--- Hatch: charges and melee only.
+-- Hatch: charges, melee and shotguns only.
 -- Barricades: 12 horizontal planks; each plank breaks on its own (see BARRICADE below).
--- Anything with attribute Reinforced = true never breaks. Frames / Brick / Floor never break.
+-- Steel plates (attribute Reinforced = true) never break; the wall they're on still does, from its open side. Frames / Brick / Floor never break.
 local Debris = game:GetService("Debris")
 local CS = game:GetService("CollectionService")
 local D = {}
@@ -60,24 +60,38 @@ local function sfx(pos, cue, vol)
 	if cue and not D.Quiet then Sfx.Play(cue, pos, vol) end
 	return a
 end
-local function dust(at, color, n, size, speed)
-	local pe = Instance.new("ParticleEmitter")
-	pe.Color = ColorSequence.new(color); pe.LightEmission = 0; pe.Texture = "rbxasset://textures/particles/smoke_main.dds"
-	pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, size), NumberSequenceKeypoint.new(1, size * 2.5)})
-	pe.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1)})
-	pe.Lifetime = NumberRange.new(0.4, 0.8); pe.Speed = NumberRange.new(speed * 0.5, speed); pe.SpreadAngle = Vector2.new(35, 35)
-	pe.Drag = 4; pe.Enabled = false; pe.Parent = at
-	pe:Emit(n)
+-- Everything that flies off a wall (splinters, boards, plaster, dust, smoke) is drawn by each player's own client
+-- (WallClient): the server only says what broke, where and which way it went. Sent once a frame, all in one go.
+local wallRemote = game:GetService("ReplicatedStorage"):FindFirstChild("WallRemote")
+if not wallRemote then wallRemote = Instance.new("RemoteEvent"); wallRemote.Name = "WallRemote"; wallRemote.Parent = game:GetService("ReplicatedStorage") end
+local pieces = {}
+local steelWay -- while a wall with steel behind it is hit: the way back out. Nothing flies on through the steel
+local function show(kind, at, ...)
+	if #pieces >= 90 then return end
+	local e = {kind, at, ...}
+	for i = 3, steelWay and #e or 0 do
+		if typeof(e[i]) == "Vector3" and e[i]:Dot(steelWay) < 0 then e[i] -= steelWay * (2 * e[i]:Dot(steelWay)) end
+	end
+	table.insert(pieces, e)
 end
-local function isProtected(p) return p:GetAttribute("Reinforced") == true end
+local function dust(at, color, n, size, speed)
+	show("dust", at.Position, color, n, size, speed)
+end
+local function isProtected(p) return p:GetAttribute("Reinforced") == true and not D.SoftFace(p) end -- the wall in front of the steel still breaks (Reinforcement)
 
-function D.spark(pos, normal)
+function D.spark(pos, normal) -- a few specks thrown off (bullets make their own on each screen: Guns/ShotFx)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.CastShadow = false
-	a.Size = Vector3.new(0.25,0.25,0.25); a.Material = Enum.Material.Neon; a.Color = Color3.fromRGB(255,200,120)
-	a.CFrame = CFrame.new(pos + (normal or Vector3.zero)*0.05)
+	a.Size = Vector3.new(0.05,0.05,0.05); a.Transparency = 1
+	a.CFrame = normal and normal.Magnitude > 0.5 and CFrame.lookAt(pos + normal * 0.05, pos + normal) or CFrame.new(pos)
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"; pe.LightEmission = 1; pe.LightInfluence = 0
+	pe.Color = ColorSequence.new(Color3.fromRGB(255, 214, 150)); pe.Size = NumberSequence.new(0.07, 0)
+	pe.Lifetime = NumberRange.new(0.08, 0.22); pe.Speed = NumberRange.new(6, 16); pe.SpreadAngle = Vector2.new(60, 60)
+	pe.Acceleration = Vector3.new(0, -60, 0); pe.EmissionDirection = Enum.NormalId.Front; pe.Rate = 90; pe.Parent = a
 	a.Parent = workspace
-	Debris:AddItem(a, 0.08)
+	task.delay(0.08, function() pe.Enabled = false end)
+	Debris:AddItem(a, 0.4)
 end
 
 -- Collision groups. Barricade slats are their own colliders (no invisible Blocker): a slat collides only
@@ -143,16 +157,14 @@ local function shootGlass(part, pos, push, seed)
 end
 
 -- ===== flying + falling debris =====
--- Splinters, lath bits and plaster chunks fly off, then land and stay on the floor for a while.
--- Non-colliding (a colliding part can't opt out of raycasts and would soak up bullets), so each piece
--- raycasts for the floor once and is anchored there when it gets down to it.
+local floorParams = RaycastParams.new() -- for what lies under a blast: everything but the walls' own layers
+floorParams.FilterType = Enum.RaycastFilterType.Exclude
+floorParams.RespectCanCollide = true
+local builtFolders = {} -- every built wall's layers
+-- Heavy bits that are real parts (steel from a cut reinforcement): flyPart throws one, landLater lays it on the floor.
 local RunService = game:GetService("RunService")
 local falling = {}
-local floorParams = RaycastParams.new()
-floorParams.FilterType = Enum.RaycastFilterType.Exclude
 local DEBRIS_STAY = 6
-floorParams.RespectCanCollide = true
-local builtFolders = {} -- every built wall's layers: debris must not land on the wall it came out of
 local function landLater(b, life, stay)
 	local res = workspace:Raycast(b.Position, Vector3.new(0, -40, 0), floorParams)
 	if res then
@@ -197,26 +209,14 @@ local function flyPart(size, cf, color, mat, push, spin, speed, lift, class)
 	return b
 end
 
--- thin wood splinters
-local function splinters(cf, color, n, push)
-	for i = 1, n do
-		local b = flyPart(Vector3.new(0.03 + math.random()*0.05, 0.03 + math.random()*0.03, 0.15 + math.random()*0.45),
-			cf * CFrame.new((math.random()-0.5)*0.3, (math.random()-0.5)*0.3, 0) * CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28),
-			color:Lerp(Color3.fromRGB(230,205,160), math.random()*0.5), Enum.Material.Wood, push, 20, 10, 4)
-		landLater(b, 1 + math.random() * 0.6)
-	end
-end
+RunService.Heartbeat:Connect(function()
+	if #pieces > 0 then wallRemote:FireAllClients(pieces); pieces = {} end
+end)
 
--- plaster chunks: small irregular flakes, chalky white inside
-local function chunks(cf, color, n, push)
-	for i = 1, n do
-		local s = 0.04 + math.random() * 0.12
-		local b = flyPart(Vector3.new(s * (0.8 + math.random()), s * (0.5 + math.random() * 0.6), 0.02 + math.random() * 0.06),
-			cf * CFrame.new((math.random()-0.5)*0.3, (math.random()-0.5)*0.3, 0) * CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28),
-			color:Lerp(Color3.fromRGB(238,234,224), math.random() * 0.6), Enum.Material.Plaster, push, 14, 7, 3)
-		landLater(b, 1.2)
-	end
-end
+-- n thin wood splinters from cf (X = the way the grain runs)
+local function splinters(cf, color, n, push) show("wood", cf, color, n, push or Vector3.zero) end
+-- n plaster crumbs
+local function chunks(cf, color, n, push) show("plaster", cf, color, n, push or Vector3.zero) end
 
 -- ===== plaster geometry =====
 -- A plaster skin is a set of flat convex polygons in the wall's own (u, v) plane, starting as one rectangle.
@@ -430,6 +430,42 @@ do
 		return pts
 	end
 
+	-- a broken outline around (x, y), about r across every way but never round: longer one way than the other, with a few
+	-- bites, tongues and straight breaks. wild: how far it strays (1 = a punched hole; a blast's is close to its size)
+	function GEOM.torn(x, y, r, n, wild)
+		local lean, long = math.random() * math.pi, 1 + 0.3 * wild * math.random()
+		local big, turn = {}, math.random()
+		for i = 1, 5 do big[i] = (math.random() * 2 - 1) * 0.2 * wild end
+		local ks, sum = {}, 0
+		for i = 1, n do
+			local a = (i + (math.random() - 0.5) * 0.7) / n * math.pi * 2
+			local b = (i / n + turn) % 1 * 5
+			local j = math.floor(b)
+			local k = 1 + big[j % 5 + 1] * (1 - b % 1) + big[(j + 1) % 5 + 1] * (b % 1)
+				+ (math.random() * 2 - 1) * (0.02 + 0.13 * wild)
+			local c = math.cos(2 * (a - lean))
+			k *= 1 + (long - 1) * c * 0.8
+			ks[i] = {a, k}; sum += k * k
+		end
+		local even = r / math.sqrt(sum / n) -- the same opening as a circle of that radius
+		local pts = {}
+		for i, q in ipairs(ks) do
+			local d = even * math.max(q[2], wild < 0.5 and 0.95 or 0.5) -- a blast's hole must stay big enough to vault
+			pts[i] = pt(x + math.cos(q[1]) * d, y + math.sin(q[1]) * d)
+		end
+		return pts
+	end
+	-- the same break on the other face: the outline again, each corner up to `by` further out
+	function GEOM.wider(pts, c, by)
+		local out = {}
+		for i, p in ipairs(pts) do
+			local dx, dy = p.X - c.X, p.Y - c.Y
+			local k = 1 + math.random() * by / math.sqrt(dx * dx + dy * dy)
+			out[i] = pt(c.X + dx * k, c.Y + dy * k)
+		end
+		return out
+	end
+
 	-- half the width of a square hole with rounded corners, `y` above or below its middle (h = half its size)
 	function GEOM.squareHalf(h, y)
 		local R = h * 0.3
@@ -441,7 +477,7 @@ do
 	function GEOM.square(x, y, h, rough)
 		local pts, R = {}, h * 0.3
 		local function add(px, py)
-			local k = 1 + (math.random() * 2 - 1) * rough
+			local k = 1 + (math.random() * 1.6 - 0.35) * rough
 			table.insert(pts, pt(x + px * k, y + py * k))
 		end
 		for q = 0, 3 do -- one straight side, then the corner after it
@@ -528,9 +564,9 @@ end
 local AX = {X = Vector3.xAxis, Y = Vector3.yAxis, Z = Vector3.zAxis}
 D.WALL = {
 	Plaster = Color3.fromRGB(204,196,176), PlasterInside = Color3.fromRGB(176,168,150),
-	Lath = Color3.fromRGB(150,82,58), Stud = Color3.fromRGB(186,150,104),
+	Lath = Color3.fromRGB(148,92,64), Stud = Color3.fromRGB(186,150,104),
 	SkinMat = Enum.Material.SmoothPlastic, -- flat paint: a textured material would show the pieces a torn wall is made of
-	TornEdge = Color3.fromRGB(236,231,219), -- raw plaster showing along a torn edge
+	TornEdge = Color3.fromRGB(206,198,180), -- raw plaster showing along a torn edge (never near white)
 	LathH = 0.2, LathGap = 0.08, -- lath strip height and gap between strips
 	StudW = 0.28, StudPitch = 1.6,
 	MaxBulletMarks = 160,    -- bullet holes kept per wall (oldest go first)
@@ -538,7 +574,7 @@ D.WALL = {
 }
 -- Explosions on walls: soot burnt outward from the hole, scorch on the floor, smoke and rubble
 D.SOOT = {Color = Color3.fromRGB(16,14,13), Reach = 0.95, Front = 0.8, Back = 0.4, Floor = 0.4, PPS = 40, MaxFloor = 14, MaxWall = 8} -- MaxWall: sheets per wall, both faces (oldest fades first)
-D.RUBBLE = {Shards = 16, Boards = 9, Stay = 20}
+D.RUBBLE = {Shards = 16, Boards = 9, Splinters = 26, Crumbs = 30, Stay = 20}
 
 local function layerSpecs(data)
 	local W = D.WALL
@@ -650,6 +686,7 @@ function D.Prepare(part)
 	data.total = data.SU * data.SV * (floor and 1 or 2)
 	part:SetAttribute("Integrity", 1)
 	panels[part] = data
+	CS:AddTag(part, "SoftWall") -- the clients put the paint or boards on it (WallClient)
 	part.AncestryChanged:Connect(function()
 		if not part.Parent then
 			if data.folder then data.folder:Destroy() end
@@ -719,6 +756,9 @@ local function build(data)
 			end
 		end
 	end
+	data.folder:SetAttribute("At", data.cf); data.folder:SetAttribute("Out", data.cf:VectorToWorldSpace(data.tA))
+	if data.floor then data.folder:SetAttribute("Run", data.cf:VectorToWorldSpace(data.vA)) end
+	CS:AddTag(data.folder, "SoftLayers")
 	data.folder.Parent = part.Parent
 	builtFolders[data.folder] = true
 	local list = {}
@@ -751,7 +791,7 @@ local function cut(data, L, col, r0, r1, push, nDebris)
 			if L.kind == "plank" then data.removed += (hi - lo) * col.w end
 			local n = nDebris or math.clamp(math.ceil((hi - lo) * 3), 1, 4)
 			if n > 0 then
-				debrisFor(data, L, data.cf * CFrame.new(crossA * col.c + runA * (lo + hi) / 2 + data.tA * ((L.t0 + L.t1) / 2)), col.color, n, push)
+				debrisFor(data, L, data.cf * CFrame.fromMatrix(crossA * col.c + runA * (lo + hi) / 2 + data.tA * ((L.t0 + L.t1) / 2), runA, crossA), col.color, n, push)
 			end
 			seg.part:Destroy()
 			if r0 - seg.a > 0.03 then table.insert(keep, makeSeg(data, L, col, seg.a, r0)) end
@@ -827,7 +867,7 @@ local function onSkin(data, side, u, v)
 	return false
 end
 
--- raw white plaster along a big hole's torn edge
+-- raw plaster along a hole's torn edge. The clients add the crumbling lip and the torn paper (WallClient)
 local function tornEdge(data, L, pts)
 	local W = D.WALL
 	for i, a in ipairs(pts) do
@@ -839,13 +879,13 @@ local function tornEdge(data, L, pts)
 			local mu, mv = (a.X + b.X) / 2, (a.Y + b.Y) / 2
 			local hu, hv = mu + nx * 0.05, mv + ny * 0.05
 			if onSkin(data, L.side, hu, hv) then
-				local w = 0.03 + math.random() * 0.06
+				local w = 0.024 + math.random() * 0.03
 				local p = Instance.new("Part")
 				p.Name = "TornEdge"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-				p.Size = Vector3.new(len, w, L.t1 - L.t0 + 0.03)
-				p.Color = W.TornEdge:Lerp(L.color, math.random() * 0.5); p.Material = W.SkinMat
+				p.Size = Vector3.new(len + 0.01, w, L.t1 - L.t0 + 0.004)
+				p.Color = W.TornEdge:Lerp(L.color, math.random() * 0.4); p.Material = W.SkinMat
 				p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
-				p.CFrame = data.cf * CFrame.fromMatrix(data.uA * (mu + nx * w * 0.3) + data.vA * (mv + ny * w * 0.3) + data.tA * ((L.t0 + L.t1) / 2),
+				p.CFrame = data.cf * CFrame.fromMatrix(data.uA * (mu + nx * (w / 2 - 0.008)) + data.vA * (mv + ny * (w / 2 - 0.008)) + data.tA * ((L.t0 + L.t1) / 2),
 					(data.uA * dx + data.vA * dy) / len, data.uA * nx + data.vA * ny)
 				p.Parent = data.decor
 				table.insert(data.marks, {part = p, u = hu, v = hv, side = L.side})
@@ -859,17 +899,24 @@ local function tornEdge(data, L, pts)
 	end
 end
 
--- snapped wood: the strip's end tapers to a point. x = where the strip ends, dir = which way it points
+-- snapped wood: the strip's end splits along the grain to a point, a thick one in two layers of different lengths.
+-- The clients add the loose fibres (WallClient). x = where the strip ends, dir = which way it points
 local function snapTip(data, L, col, x, dir, len)
 	local seg = segAt(col, x - dir * 0.01); if not seg then return end
 	local runA, crossA = axes(data, L)
-	local y, z = crossA * (math.random() < 0.5 and 1 or -1), -runA * dir
-	local w = Instance.new("WedgePart")
-	w.Name = "Flap"; w.Anchored = true; w.CanCollide = false; w.CanQuery = false; w.CanTouch = false; w.CastShadow = false
-	w.Size = Vector3.new(L.t1 - L.t0, col.w, len)
-	w.CFrame = data.cf * CFrame.fromMatrix(crossA * col.c + runA * (x + dir * len / 2) + data.tA * ((L.t0 + L.t1) / 2), y:Cross(z), y, z)
-	w.Color = col.color:Lerp(Color3.fromRGB(235,215,180), 0.25); w.Material = L.mat
-	w.Parent = seg.part
+	local up = math.random() < 0.5 and 1 or -1
+	local n = L.kind == "stud" and 2 or 1
+	local t = (L.t1 - L.t0) / n
+	for i = 1, n do
+		local l = i == 1 and len or len * (0.35 + math.random() * 0.5)
+		local y, z = crossA * (i == 1 and up or -up), -runA * dir
+		local w = Instance.new("WedgePart")
+		w.Name = "Flap"; w.Anchored = true; w.CanCollide = false; w.CanQuery = false; w.CanTouch = false; w.CastShadow = false
+		w.Size = Vector3.new(t, col.w, l)
+		w.CFrame = data.cf * CFrame.fromMatrix(crossA * col.c + runA * (x + dir * l / 2) + data.tA * (L.t0 + t * (i - 0.5)), y:Cross(z), y, z)
+		w.Color = col.color:Lerp(Color3.fromRGB(226,200,158), 0.35); w.Material = L.mat
+		w.Parent = seg.part
+	end
 end
 
 -- cut a wall's lath or studs along the hole's outline; ends stick out past the plaster by up to `poke`
@@ -881,8 +928,8 @@ local function cutStrips(data, L, pts, push, poke, nDebris)
 			local r0, r1 = lo + (math.random() ^ 2 * 1.3 - 0.2) * poke, hi - (math.random() ^ 2 * 1.3 - 0.2) * poke
 			if r1 - r0 > 0.02 then
 				cut(data, L, col, r0, r1, push, nDebris)
-				if r0 > -limit and math.random() < 0.7 then snapTip(data, L, col, r0, 1, math.min((r1 - r0) * 0.45, col.w * (0.4 + math.random() * 1.2))) end
-				if r1 < limit and math.random() < 0.7 then snapTip(data, L, col, r1, -1, math.min((r1 - r0) * 0.45, col.w * (0.4 + math.random() * 1.2))) end
+				if r0 > -limit then snapTip(data, L, col, r0, 1, math.min((r1 - r0) * 0.45, col.w * (0.4 + math.random() ^ 2 * 2))) end
+				if r1 < limit then snapTip(data, L, col, r1, -1, math.min((r1 - r0) * 0.45, col.w * (0.4 + math.random() ^ 2 * 2))) end
 			end
 		end
 	end
@@ -950,20 +997,17 @@ local function dropLoose(data, push)
 				local keep = {}
 				for _, p in ipairs(L.pieces) do if seen[p] then table.insert(keep, p) end end
 				L.pieces = keep
-				local fallen = 0
-				for _, p in ipairs(rest) do
+				table.sort(rest, function(p, q) return (p.x1 - p.x0) * (p.y1 - p.y0) > (q.x1 - q.x0) * (q.y1 - q.y0) end)
+				local slabs = {}
+				for i, p in ipairs(rest) do
 					data.removed += GEOM.area(p.poly)
-					for _, b in ipairs(p.parts) do
-						plankOf[b] = nil
-						fallen += 1
-						if fallen > 60 then b:Destroy(); continue end -- enough to see it come down
-						b:SetAttribute("Plank", nil)
-						b.CanCollide = false; b.CanQuery = false; b.CanTouch = false; b.Anchored = false
-						b.Parent = workspace
-						b.AssemblyLinearVelocity = (push or Vector3.zero) * (1 + math.random() * 2)
-						landLater(b, 2)
+					for _, b in ipairs(p.parts) do plankOf[b] = nil; b:Destroy() end
+					if i <= 14 then -- enough to see it come down
+						table.insert(slabs, {data.cf * CFrame.fromMatrix(data.uA * (p.x0 + p.x1) / 2 + data.vA * (p.y0 + p.y1) / 2 + data.tA * ((L.t0 + L.t1) / 2), data.uA, data.vA),
+							p.x1 - p.x0, p.y1 - p.y0})
 					end
 				end
+				show("slabs", slabs, L.color, push or Vector3.zero)
 				-- edges / chips that sat on it
 				for i = #data.marks, 1, -1 do
 					local m = data.marks[i]
@@ -1049,17 +1093,27 @@ local function sootSheet(cf, flip, W, H, x, y, reach, strength, edge, holes, par
 		table.insert(sheet.streaks, st)
 	end
 	local r = math.max(edge(0), 0.8)
-	-- three passes: a solid black collar, softer smudges further out, then thin streaks for the burnt edge
+	-- how far it reaches and how black it is change slowly round the hole, so it reads as a burn, not as rays
+	local lobes = {}
+	for i = 1, 11 do lobes[i] = math.random() end
+	local function lobe(ang, turn)
+		local x = (ang / (2 * math.pi) + turn) % 1 * 11
+		local i, f = math.floor(x), x % 1
+		f = f * f * (3 - 2 * f)
+		return lobes[i % 11 + 1] * (1 - f) + lobes[(i + 1) % 11 + 1] * f
+	end
+	-- three passes: a solid black collar, softer smudges further out, then short, thin streaks for the burnt edge
 	local n = math.clamp(math.floor(2 * math.pi * r / 0.2), 40, 100)
 	local step = 2 * math.pi / n
 	for i = 1, n do
 		local ang = (i + math.random() * 0.5) * step
 		local up = 1 + 0.2 * math.sin(ang) -- heat rises
 		local w = step * r
-		streak(ang, r + (reach - r) * (0.3 + math.random() * 0.12) * up, w * 2.6 + 0.05, strength * (0.45 + math.random() * 0.15))
-		if i % 2 == 0 then streak(ang, r + (reach - r) * (0.5 + math.random() * 0.25) * up, w * 5 + 0.1, strength * (0.25 + math.random() * 0.15)) end
+		local L = lobe(ang, 0)
+		streak(ang, r + (reach - r) * (0.24 + L * 0.2) * up, w * 3 + 0.05, strength * (0.4 + L * 0.2))
+		if i % 2 == 0 then streak(ang, r + (reach - r) * (0.4 + lobe(ang, 0.37) * 0.45) * up, w * 4.5 + 0.1, strength * (0.15 + L * 0.13)) end
 		if math.random() < 0.6 then
-			streak(ang, r + (reach - r) * (0.45 + math.random() ^ 2 * 0.55) * up, 0.04 + math.random() * 0.12, strength * (0.3 + math.random() * 0.5))
+			streak(ang, r + (reach - r) * (0.2 + L * 0.25 + math.random() ^ 2 * 0.2) * up, 0.03 + math.random() * 0.06, strength * (0.15 + math.random() * 0.3))
 		end
 	end
 	p.Parent = parent
@@ -1124,9 +1178,11 @@ local function hole(data, pos, r, push, kinds, sphere)
 					if dc < rr then
 						local half = math.sqrt(rr * rr - dc * dc) * (0.7 + math.random() * 0.6)
 						local r0, r1 = x0 - half, x0 + half
-						cut(data, L, col, r0, r1, push)
-						if math.random() < 0.5 then flap(data, L, col, r1 + 0.02, 1, push) end
-						if math.random() < 0.5 then flap(data, L, col, r0 - 0.02, -1, push) end
+						cut(data, L, col, r0, r1, push, sphere and 1 or nil)
+						snapTip(data, L, col, r0, 1, math.min(half * 0.7, col.w * (0.4 + math.random() ^ 2 * 2)))
+						snapTip(data, L, col, r1, -1, math.min(half * 0.7, col.w * (0.4 + math.random() ^ 2 * 2)))
+						if math.random() < 0.3 then flap(data, L, col, r1 + 0.02, 1, push) end
+						if math.random() < 0.3 then flap(data, L, col, r0 - 0.02, -1, push) end
 					end
 				end
 			end
@@ -1136,57 +1192,50 @@ local function hole(data, pos, r, push, kinds, sphere)
 	setIntegrity(data)
 end
 
--- small through-hole in a plaster wall (melee, worn-out bullet spots)
+-- small through-hole in a plaster wall (melee, worn-out bullet spots), broken differently every time
 local function punch(data, pos, r, push)
 	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
 	local c = pt(lp:Dot(data.uA), lp:Dot(data.vA))
 	local dirT = ((push or Vector3.zero):Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
+	local n = math.clamp(math.floor(2 * math.pi * r / 0.17), 11, 18)
 	for _, L in ipairs(data.layers) do
 		if L.kind == "skin" then
-			local pts = GEOM.star(c.X, c.Y, L.side == dirT and r * 1.12 or r, 11, 0.1, 0.16) -- exit side a bit wider
+			local pts = GEOM.torn(c.X, c.Y, L.side == dirT and r * 1.12 or r, n, 1) -- exit side a bit wider
 			cutSkin(data, L, pts, c)
 			dropMarks(data, pts, L.side)
+			tornEdge(data, L, pts)
 			if L.side == dirT then table.insert(data.holes, pts); clearSoot(data, pts) end
 		elseif L.kind == "lath" then
-			cutStrips(data, L, GEOM.star(c.X, c.Y, r, 11, 0.1, 0.1), push, r * 0.3)
+			cutStrips(data, L, GEOM.torn(c.X, c.Y, r, 11, 0.7), push, r * 0.45)
 		end
 	end
 	dropLoose(data, push)
 	setIntegrity(data)
 end
 
--- punch hole rim: short, jagged lath splinters poking inward from the hole's edge on one face, so the hole
--- reads as broken wood without anything spreading out over the plaster around it
+-- a few slivers of lath standing into a small hole from its left and right edges (the grain runs that way), all
+-- different, so it reads as broken wood without anything spreading out over the plaster around it
 local function punchRim(data, u, v, r, side)
 	local W = D.WALL
-	local T = data.thick / 2 - 0.02
-	local n = 7
-	for i = 1, n do
-		local a = (i / n) * math.pi * 2 + math.random() * 0.5
-		local len = 0.04 + math.random() * 0.05
-		local d = r - len / 2 + 0.01 -- starts at the edge, points into the hole
-		local p = Instance.new("Part")
-		p.Name = "Chip"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-		p.Size = Vector3.new(len, 0.02 + math.random() * 0.02, 0.03); p.Material = Enum.Material.Wood
-		p.Color = W.Lath:Lerp(Color3.fromRGB(70,50,32), math.random() * 0.5)
-		p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
-		local at = data.uA * (u + math.cos(a) * d) + data.vA * (v + math.sin(a) * d) + data.tA * (side * T)
-		local dir = data.uA * math.cos(a) + data.vA * math.sin(a)
-		p.CFrame = data.cf * CFrame.fromMatrix(at, dir, data.tA:Cross(dir)) * CFrame.Angles(0, 0, (math.random() - 0.5) * 0.6)
-		-- hang it on the plaster just outside the hole so it goes when that plaster goes (no floating chips, Mark)
-		local hu, hv = u + math.cos(a) * (r * 1.2 + 0.04), v + math.sin(a) * (r * 1.2 + 0.04)
+	for i = 1, 5 do
+		local dv = (math.random() * 1.5 - 0.75) * r
+		local dir = i % 2 == 0 and 1 or -1 -- which way it points
+		local x = u - dir * math.sqrt(r * r - dv * dv)
+		local len = r * (0.35 + math.random() * 0.75)
+		local hu, hv = x - dir * 0.05, v + dv
+		-- its root is in the plaster just outside the hole, so it goes when that goes (no floating chips, Mark)
 		if onSkin(data, side, hu, hv) then
+			local p = Instance.new("WedgePart")
+			p.Name = "Chip"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+			p.Size = Vector3.new(0.012 + math.random() * 0.02, r * (0.1 + math.random() * 0.16), len + 0.05); p.Material = Enum.Material.Wood
+			p.Color = W.Lath:Lerp(Color3.fromRGB(214,178,130), math.random() * 0.8)
+			local y, z = data.vA * (math.random() < 0.5 and 1 or -1), -data.uA * dir
+			p.CFrame = data.cf * CFrame.fromMatrix(data.uA * (x + dir * (len - 0.05) / 2) + data.vA * hv + data.tA * (side * (data.thick / 2 - 0.03 - math.random() * 0.06)), y:Cross(z), y, z)
+				* CFrame.Angles((math.random() - 0.5) * 0.4, (math.random() - 0.5) * 0.3, 0)
 			p.Parent = data.decor
 			table.insert(data.marks, {part = p, u = hu, v = hv, side = side})
-		else
-			p:Destroy()
 		end
-	end
-	while #data.marks > W.MaxMarks do
-		local i = 1
-		while data.marks[i] and data.marks[i].bullet do i += 1 end -- bullet holes have a limit of their own
-		table.remove(data.marks, i).part:Destroy()
 	end
 end
 
@@ -1224,7 +1273,7 @@ function D.HardMark(part, pos, normal, dir, seed)
 	for i = #hardHoles, 1, -1 do if not hardHoles[i].Parent then table.remove(hardHoles, i) end end
 	local folder = workspace:FindFirstChild("BulletHoles")
 	if not folder then folder = Instance.new("Folder"); folder.Name = "BulletHoles"; folder.Parent = workspace end
-	local p = holePart(pos, normal, dir, seed, true)
+	local p = holePart(pos, normal, dir, seed, part)
 	p.Parent = folder
 	CS:AddTag(p, "BulletHole")
 	table.insert(hardHoles, p)
@@ -1232,8 +1281,22 @@ function D.HardMark(part, pos, normal, dir, seed)
 	part.Destroying:Once(function() p:Destroy() end)
 end
 
+-- ===== shotguns =====
+-- GunServer puts D.BeginShot(gun) and D.EndShot() round a shot. In between, what hits a soft wall or floor is only
+-- noted down (D.Shot.k = how hard it still hits, 1 = all of it). EndShot then cuts ONE hole in each wall, where the most pellets
+-- landed together: gun.Blast.Hole wide for the whole pattern, less for a part of it. Too little, and it's pellet marks.
+local MIN_HOLE = 0.3   -- radius: a smaller hole than this isn't cut
+local STUD_HOLE = 0.35 -- holes this big break the wooden studs in the wall too (so a rotate can be climbed through)
+function D.BeginShot(g) D.Shot = {gun = g, k = 1, walls = {}} end
+
 -- Bullets on soft walls: a bullet hole on both faces, dust, and wear. Only enough hits on one spot open the wall.
 local function softBullet(data, pos, push, seed)
+	if D.Shot then
+		local list = D.Shot.walls[data]
+		if not list then list = {}; D.Shot.walls[data] = list end
+		table.insert(list, {pos = pos, push = push, seed = seed, k = D.Shot.k})
+		return
+	end
 	local S, W = D.SOFT, D.WALL
 	if data.floor then build(data) end
 	local lp = data.cf:PointToObjectSpace(pos)
@@ -1281,6 +1344,143 @@ local function softBullet(data, pos, push, seed)
 	end
 end
 
+-- Where holes run together, thin bridges and points of plaster are left between them. They break off with the shot,
+-- so a rotate ends up as one opening you can climb through instead of a web of slivers.
+local NECK = 0.24 -- plaster gone this far off on two opposite sides = too thin to stay
+local function dropWeak(data, u, v, reach, push)
+	local near = 0
+	for _, h in ipairs(data.holes) do
+		local x0, y0, x1, y1 = GEOM.bounds(h)
+		if u + reach > x0 and u - reach < x1 and v + reach > y0 and v - reach < y1 then near += 1 end
+	end
+	if near < 2 then return end -- a hole on its own keeps its torn edge
+	local U, V = data.SU / 2, data.SV / 2
+	for _, L in ipairs(data.layers) do
+		if L.kind == "skin" then
+			local close, weak = {}, {}
+			for _, p in ipairs(L.pieces) do
+				if p.x0 < u + reach and p.x1 > u - reach and p.y0 < v + reach and p.y1 > v - reach then table.insert(close, p) end
+			end
+			local function solid(x, y)
+				if x < -U or x > U or y < -V or y > V then return true end -- whatever the wall is fixed to
+				for _, p in ipairs(close) do
+					if x >= p.x0 and x <= p.x1 and y >= p.y0 and y <= p.y1 and GEOM.inside(p.poly, x, y) then return true end
+				end
+				return x < u - reach or x > u + reach or y < v - reach or y > v + reach
+			end
+			local n = 0
+			for _, p in ipairs(close) do
+				if p.x1 - p.x0 < 0.9 and p.y1 - p.y0 < 0.9 then
+					local x, y = 0, 0
+					for _, q in ipairs(p.poly) do x += q.X / #p.poly; y += q.Y / #p.poly end
+					for k = 0, 3 do
+						local dx, dy = math.cos(k * math.pi / 4) * NECK, math.sin(k * math.pi / 4) * NECK
+						if not solid(x + dx, y + dy) and not solid(x - dx, y - dy) then weak[p] = true; n += 1; break end
+					end
+				end
+			end
+			if n > 0 then
+				local keep, bits = {}, 0
+				for _, p in ipairs(L.pieces) do
+					if weak[p] then
+						data.removed += GEOM.area(p.poly)
+						if bits < 6 and p.parts[1] and GEOM.area(p.poly) > 0.01 then bits += 1; chunks(p.parts[1].CFrame, L.color, 1, push) end
+						for _, b in ipairs(p.parts) do b:Destroy() end
+					else table.insert(keep, p) end
+				end
+				L.pieces = keep
+				for i = #data.marks, 1, -1 do -- and what sat on them
+					local m = data.marks[i]
+					if (not m.side or m.side == L.side) and math.abs(m.u - u) < reach and math.abs(m.v - v) < reach and not onSkin(data, L.side, m.u, m.v) then
+						m.part:Destroy(); table.remove(data.marks, i)
+					end
+				end
+			end
+		end
+	end
+	-- lath sticking far out into the opening snaps off near the plaster too
+	local OUT, limit = 0.12, U
+	for _, L in ipairs(data.layers) do
+		if L.kind == "lath" then
+			for _, col in ipairs(L.cols) do
+				if math.abs(col.c - v) < reach then
+					for _, seg in ipairs(table.clone(col.segs)) do
+						for _, e in ipairs({{seg.a, 1}, {seg.b, -1}}) do -- each end, and the way back along the strip
+							if math.abs(e[1] - u) < reach and math.abs(e[1]) < limit - 0.05 then
+								local d = 0
+								while d < 1.5 and d < seg.b - seg.a and not onSkin(data, L.side, e[1] + e[2] * d, col.c) do d += 0.08 end
+								if d > OUT + 0.1 then
+									local to = e[1] + e[2] * (d - OUT)
+									cut(data, L, col, math.min(e[1], to), math.max(e[1], to), push, 1)
+									snapTip(data, L, col, to, -e[2], 0.05 + math.random() * 0.08)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	dropLoose(data, push)
+	setIntegrity(data)
+end
+
+local function blastHole(data, pos, r, push)
+	build(data)
+	local lp = data.cf:PointToObjectSpace(pos)
+	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
+	local color = data.floor and data.baseColor or D.WALL.Plaster
+	dust(sfx(pos, BULLET_HIT), color, 14, 0.5, 6)
+	dust(sfx(pos + push * data.thick), color, 12, 0.5, 9)
+	if data.floor then hole(data, pos, r, push); return end
+	if r >= STUD_HOLE then
+		for _, L in ipairs(data.layers) do
+			if L.kind == "stud" then cutStrips(data, L, GEOM.star(u, v, r, 11, 0.05, 0.05), push, r * 0.25, 2) end
+		end
+	end
+	punch(data, pos, r, push) -- after the studs: it also drops what the cut studs were holding
+	dropWeak(data, u, v, r * 1.6, push)
+end
+
+function D.EndShot()
+	local shot = D.Shot
+	D.Shot = nil
+	if not shot then return end
+	local g = shot.gun
+	local B, first = g.Blast, true
+	for data, list in pairs(shot.walls) do
+		-- the spot with the most pellets within a hole's reach of it
+		local best, bestK = nil, 0
+		for _, a in ipairs(list) do
+			local near, k = {}, 0
+			for _, b in ipairs(list) do
+				if (b.pos - a.pos).Magnitude <= B.Hole * 1.3 then table.insert(near, b); k += b.k end
+			end
+			if k > bestK then best, bestK = near, k end
+		end
+		local r, at = best and B.Hole * math.sqrt(bestK / (g.Pellets or 1)) or 0, nil
+		D.Quiet = not first or nil
+		if r >= MIN_HOLE then
+			local sum, push = Vector3.zero, Vector3.zero
+			for _, b in ipairs(best) do sum += b.pos; push += b.push end
+			at = sum / #best
+			blastHole(data, at, r, push.Unit)
+			first = false
+		end
+		-- pellets outside it leave their own marks and wear, like any bullet
+		for _, b in ipairs(list) do
+			if not at or (b.pos - at).Magnitude > r * 1.15 then
+				D.Quiet = not first or nil
+				D.Wear = g.Wear
+				softBullet(data, b.pos, b.push, b.seed)
+				D.Wear = nil
+				first = false
+			end
+		end
+	end
+	D.Quiet = nil
+end
+
 -- Reinforcing a damaged panel patches it: the layers go, the original panel comes back solid.
 function D.Repair(part)
 	local data = panels[part]
@@ -1308,6 +1508,7 @@ function D.Damage(part, pos, kind, dir, seed)
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then
+		if D.Shot and not D.Shot.gun.Pellets then part:SetAttribute("Hits", (part:GetAttribute("Hits") or 0) + 1) end -- a slug counts double
 		if kind == "bullet" then shootGlass(part, pos, push, seed) else breakGlass(part, pos, push, 12) end
 		return true
 	end
@@ -1321,9 +1522,11 @@ function D.Damage(part, pos, kind, dir, seed)
 		return true
 	end
 	if part:GetAttribute("Hatch") then
-		if kind == "melee" then
-			local hp = (part:GetAttribute("HP") or 3) - 1
+		if kind == "melee" or D.Shot then
+			local hp = (part:GetAttribute("HP") or 3) - (D.Shot and D.Shot.gun.Blast.Hatch * D.Shot.k or 1)
+			if D.Shot and D.Shot.k > 0.3 then debrisFrom(part, 1, push) end
 			if hp <= 0 then breakWhole(part, push) else part:SetAttribute("HP", hp) end
+			if D.Shot then return part.Parent == nil end -- once it's gone the rest of the shot goes on through
 		else D.spark(pos) end
 		return false
 	end
@@ -1355,39 +1558,14 @@ end
 
 -- lingering smoke
 local function smoke(pos, radius, n)
-	local a = sfx(pos)
-	Debris:AddItem(a, 6)
-	local pe = Instance.new("ParticleEmitter")
-	pe.Texture = "rbxasset://textures/particles/smoke_main.dds"; pe.LightEmission = 0
-	pe.Color = ColorSequence.new(Color3.fromRGB(70,66,62), Color3.fromRGB(140,134,126))
-	pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, radius * 0.3), NumberSequenceKeypoint.new(1, radius * 1.1)})
-	pe.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.4, 0.75), NumberSequenceKeypoint.new(1, 1)})
-	pe.Lifetime = NumberRange.new(1.2, 2.6); pe.Speed = NumberRange.new(1, radius * 2); pe.SpreadAngle = Vector2.new(180, 180)
-	pe.Drag = 3; pe.Acceleration = Vector3.new(0, 1, 0); pe.Rotation = NumberRange.new(0, 360); pe.Enabled = false; pe.Parent = a
-	pe:Emit(n)
+	show("smoke", pos, radius, n)
 end
 
--- slabs of plaster and snapped lath thrown out of a blasted wall; they stay on the floor for a while
+-- slabs of plaster, snapped lath and splinters thrown out of a blasted wall; they stay on the floor for a while
 local function rubble(data, c, r, push)
-	local W, R = D.WALL, D.RUBBLE
-	local function spot()
-		local a, d = math.random() * 6.28, math.sqrt(math.random()) * r * 0.85
-		local u = math.clamp(c.X + math.cos(a) * d, -data.SU / 2, data.SU / 2)
-		local v = math.clamp(c.Y + math.sin(a) * d, -data.SV / 2, data.SV / 2)
-		return data.cf * CFrame.new(data.uA * u + data.vA * v) * CFrame.Angles(math.random() * 6.28, math.random() * 6.28, math.random() * 6.28)
-	end
-	for i = 1, R.Shards do
-		local dir = math.random() < 0.75 and push or -push
-		local b = flyPart(Vector3.new(0.05, 0.15 + math.random() * 0.45, 0.2 + math.random() * 0.6), spot(),
-			W.Plaster:Lerp(D.SOOT.Color, math.random() * 0.45), W.SkinMat, dir, 12, 9, 4, "WedgePart")
-		landLater(b, 2, R.Stay)
-	end
-	for i = 1, R.Boards do
-		local dir = math.random() < 0.75 and push or -push
-		local b = flyPart(Vector3.new(0.4 + math.random() * 0.9, W.LathH * (0.5 + math.random() * 0.5), 0.06), spot(),
-			W.Lath:Lerp(Color3.fromRGB(225,195,150), math.random() * 0.6), Enum.Material.Wood, dir, 14, 9, 4)
-		landLater(b, 2, R.Stay)
-	end
+	local U, V = data.SU / 2, data.SV / 2 -- nothing starts past the wall's own edges
+	show("rubble", data.cf * CFrame.fromMatrix(data.uA * c.X + data.vA * c.Y, data.uA, data.vA), r, push,
+		{-U - c.X, U - c.X, -V - c.Y, V - c.Y}, D.RUBBLE, data.baseColor, D.WALL.Lath)
 end
 
 -- An explosion on a plaster wall: one jagged outline through both skins, broken lath and studs round it, soot
@@ -1404,27 +1582,30 @@ local function blastWall(data, pos, radius, normal, square)
 	local dt = math.max(0, math.abs(ct) - data.thick / 2)
 	local r = dt < radius and math.sqrt(radius * radius - dt * dt) or 0
 	if r < 0.3 then return end
+	steelWay = not square and D.SteelWay(data.panel) or nil
 	local pts = square and GEOM.square(c.X, c.Y, radius, 0.02)
-		or GEOM.star(c.X, c.Y, r, math.clamp(math.floor(2 * math.pi * r / 0.26), 14, 88), 0.09, 0.04)
+		or GEOM.torn(c.X, c.Y, r * 1.02, math.clamp(math.floor(2 * math.pi * r / 0.26), 14, 88), 0.3)
+	local far = GEOM.wider(pts, c, 0.12) -- the side it comes out of breaks a little further
 	-- the blast can be next to this panel rather than on it: is any of it actually inside the outline?
 	local before = data.removed
 	for _, L in ipairs(data.layers) do
-		if L.kind == "skin" then cutSkin(data, L, pts, c) end
+		if L.kind == "skin" then cutSkin(data, L, L.side == front and pts or far, c) end
 	end
-	dropMarks(data, pts)
+	dropMarks(data, pts, front); dropMarks(data, far, -front)
 	for _, L in ipairs(data.layers) do
-		if L.kind == "skin" then tornEdge(data, L, pts)
-		elseif L.kind == "lath" then cutStrips(data, L, pts, push, square and 0.12 or math.min(0.6, r * 0.2), 1)
-		elseif L.kind == "stud" then cutStrips(data, L, pts, push, square and 0.12 or math.min(0.9, r * 0.25), 1) end
+		if L.kind == "skin" then tornEdge(data, L, L.side == front and pts or far)
+		elseif L.kind == "lath" then cutStrips(data, L, pts, push, square and 0.12 or math.min(0.6, r * 0.2), 0)
+		elseif L.kind == "stud" then cutStrips(data, L, pts, push, square and 0.12 or math.min(0.9, r * 0.25), 0) end
 	end
-	table.insert(data.holes, pts)
-	clearSoot(data, pts)
+	table.insert(data.holes, far)
+	clearSoot(data, far)
 	sootWall(data, front, pts, c, r, D.SOOT.Front)
-	sootWall(data, -front, pts, c, r, D.SOOT.Back)
+	sootWall(data, -front, far, c, r, D.SOOT.Back)
 	dropLoose(data, push)
 	if data.removed - before > 0.5 then rubble(data, c, r, push) end
 	setIntegrity(data)
 	dust(sfx(pos), D.WALL.Plaster, 30, 1, 10)
+	steelWay = nil
 end
 
 -- scorched floor under an explosion (solid floors only: wooden planks can be blown away)
@@ -2103,20 +2284,26 @@ function D.BarricadeRemoveFinish(m, crow)
 end
 
 -- ===== Reinforcement =====
--- Our own design: dark ribbed steel sheet, red clamp plates with bolt discs,
--- and a hydraulic bar across the middle that extends and locks when the hold finishes.
-local TweenService = game:GetService("TweenService")
-local STEEL = Color3.fromRGB(44,48,52)
-local RED = Color3.fromRGB(150,38,34)
-local BRASS = Color3.fromRGB(196,140,52)
+-- The steel is made of plain parts by Guns/Plate, which also has the timeline; every client dresses them and moves them while
+-- it goes up (ReinforceClient). Here: where it goes, locking it in, what bullets and blasts do to it, and hard breaches.
+-- The wall keeps its own face on the far side, with the anchors opened on it. That face, its lath and studs still break
+-- from there and show the steel, which only gets marked. A hard breach charge is the one thing that goes through.
+local Plate = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Plate"))
+local plateOf = {} -- plate model -> its wall
+local onWall = {}  -- wall -> {m = plate model, frame, soot = {}, hits = {}}
 
 -- Where the plate goes. Returns final CFrame (local +Z points away from the wall, toward the reinforcer), width, height, isHatch
 function D.PlateFrame(part, fromPos)
 	local cf, s = part.CFrame, part.Size
 	if part:GetAttribute("Hatch") then
-		-- hatch: plate sits underneath, facing down
-		local pos = part.Position - Vector3.yAxis * (s.Y/2 + 0.05)
-		return CFrame.fromMatrix(pos, cf.RightVector, -cf.LookVector, -Vector3.yAxis), s.X, s.Z, true
+		-- hatch: flat on top of it, or underneath if that's where you are. It runs out away from you
+		local n = fromPos.Y >= part.Position.Y and Vector3.yAxis or -Vector3.yAxis
+		local away = (part.Position - fromPos) * Vector3.new(1, 0, 1)
+		local ax, az = cf.RightVector, cf.LookVector
+		local up, w, h = az, s.X, s.Z
+		if math.abs(away:Dot(ax)) > math.abs(away:Dot(az)) then up, w, h = ax, s.Z, s.X end
+		if away:Dot(up) < 0 then up = -up end
+		return CFrame.fromMatrix(part.Position + n * (s.Y / 2 + 0.05), up:Cross(n), up, n), w, h, true
 	end
 	-- walls are built with thickness on local Z
 	local n = cf.LookVector
@@ -2126,186 +2313,188 @@ function D.PlateFrame(part, fromPos)
 	return CFrame.fromMatrix(pos, right, Vector3.yAxis, n), s.X, s.Y, false
 end
 
-local function mk(model, name, size, cf, color, mat, shape)
-	local p = Instance.new("Part")
-	p.Name = name; p.Anchored = true; p.CanCollide = false; p.CastShadow = true
-	p.Size = size; p.CFrame = cf; p.Color = color; p.Material = mat or Enum.Material.Metal
-	if shape then p.Shape = shape end
-	p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
-	p:SetAttribute("Reinforced", true)
-	p.Parent = model
-	return p
-end
+-- t: how thick the wall is; seed: the same wall always gets the same clips and anchors
+function D.BuildPlate(w, h, t, seed) return Plate.Build(w, h, t, seed) end
+function D.PlateSeed(part) local p = part.Position; return math.floor(p.X * 7 + p.Y * 13 + p.Z * 17) end
 
--- Builds the plate at the origin. Every part stores its plate-local CFrame in attribute "L";
--- moving parts (lever, rod) carry a Role. D.Pose places everything for a hold progress k (0..1).
-local function piece(m, name, size, L, color, mat, shape, role)
-	local p = mk(m, name, size, L, color, mat, shape)
-	p:SetAttribute("L", L)
-	if role then p:SetAttribute("Role", role) end
-	return p
-end
--- tall parts are cut into <=1 stud pieces so the plate can slide up out of the floor cleanly
-local function vsplit(m, name, size, L, color, mat)
-	local n = math.max(1, math.ceil(size.Y / 0.5 - 1e-6))
-	local seg = size.Y / n
-	for i = 0, n - 1 do
-		piece(m, name, Vector3.new(size.X, seg, size.Z), L * CFrame.new(0, -size.Y/2 + seg*(i + 0.5), 0), color, mat)
-	end
-end
-local DISC = CFrame.Angles(0, math.rad(90), 0) -- cylinder facing the viewer
-
-function D.BuildPlate(w, h)
-	local m = Instance.new("Model"); m.Name = "Reinforcement"
-	vsplit(m, "Sheet", Vector3.new(w, h, 0.14), CFrame.new(0, 0, 0.07), STEEL, Enum.Material.DiamondPlate)
-	-- horizontal corrugation ribs
-	local ribs = math.floor(h / 0.5)
-	for i = 0, ribs - 1 do
-		local y = -h/2 + 0.25 + i * (h - 0.5) / math.max(1, ribs - 1)
-		piece(m, "Rib", Vector3.new(w - 0.08, 0.2, 0.14), CFrame.new(0, y, 0.18), Color3.fromRGB(82,88,94), Enum.Material.Metal)
-	end
-	-- red clamp plates with bolts, staggered; middle band left clear for the jack
-	local rows = math.max(2, math.floor(h / 1.6))
-	for r = 0, rows - 1 do
-		local y = -h/2 + 0.8 + r * (h - 1.6) / math.max(1, rows - 1)
-		if math.abs(y) > 0.9 then
-			local cols = math.max(2, math.floor(w / 2.2))
-			for c2 = 0, cols - 1 do
-				local x = -w/2 + 0.8 + c2 * (w - 1.6) / math.max(1, cols - 1) + ((r % 2 == 0) and 0.35 or -0.35)
-				x = math.clamp(x, -w/2 + 0.6, w/2 - 0.6)
-				piece(m, "Clamp", Vector3.new(1.0, 0.42, 0.1), CFrame.new(x, y, 0.33), RED, Enum.Material.Metal)
-				piece(m, "Clamp", Vector3.new(0.7, 0.3, 0.1), CFrame.new(x, y + 0.3, 0.33), RED, Enum.Material.Metal)
-				for _, bx in ipairs({-0.42, 0.42}) do
-					piece(m, "Bolt", Vector3.new(0.08, 0.16, 0.16), CFrame.new(x + bx, y, 0.42) * DISC, Color3.fromRGB(40,40,42), Enum.Material.Metal, Enum.PartType.Cylinder)
-				end
-			end
-		end
-	end
-	-- red edge rails
-	for _, x in ipairs({-w/2 + 0.12, w/2 - 0.12}) do
-		vsplit(m, "Rail", Vector3.new(0.24, h, 0.3), CFrame.new(x, 0, 0.22), RED, Enum.Material.Metal)
-	end
-	-- red top and bottom edges (the top edge is what you see rising first)
-	piece(m, "Rail", Vector3.new(w, 0.3, 0.3), CFrame.new(0, h/2 - 0.15, 0.22), RED, Enum.Material.Metal)
-	piece(m, "Rail", Vector3.new(w, 0.3, 0.3), CFrame.new(0, -h/2 + 0.15, 0.22), RED, Enum.Material.Metal)
-	-- hydraulic jack across the middle: left mount, housing, brass collar, hub with lever, rod extends right
-	local x0 = -w/2 + 0.4
-	local hubX = math.min(w/2 - 1.6, 0.55)
-	piece(m, "Mount", Vector3.new(0.14, 0.75, 0.75), CFrame.new(x0, 0, 0.5) * DISC, Color3.fromRGB(105,105,100), Enum.Material.Metal, Enum.PartType.Cylinder)
-	local hEnd = hubX - 0.75
-	piece(m, "Housing", Vector3.new(hEnd - x0, 0.42, 0.42), CFrame.new((x0 + hEnd)/2, 0, 0.55), Color3.fromRGB(165,160,145), Enum.Material.Metal, Enum.PartType.Cylinder)
-	piece(m, "Collar", Vector3.new(0.2, 0.52, 0.52), CFrame.new(hEnd, 0, 0.55), BRASS, Enum.Material.Metal, Enum.PartType.Cylinder)
-	piece(m, "Hub", Vector3.new(1.1, 0.62, 0.5), CFrame.new(hubX - 0.15, 0, 0.55), Color3.fromRGB(64,66,60), Enum.Material.Metal)
-	piece(m, "HubCap", Vector3.new(0.12, 0.5, 0.5), CFrame.new(hubX, 0, 0.86) * DISC, RED, Enum.Material.Metal, Enum.PartType.Cylinder)
-	-- lever (swings on the hub cap)
-	piece(m, "Lever", Vector3.new(2.6, 0.16, 0.16), CFrame.new(), RED, Enum.Material.Metal, nil, "Lever"):SetAttribute("Off", 1.35)
-	piece(m, "LeverSleeve", Vector3.new(0.8, 0.24, 0.24), CFrame.new(), BRASS, Enum.Material.Metal, Enum.PartType.Cylinder, "Lever"):SetAttribute("Off", 0.5)
-	-- rod + right mount
-	piece(m, "Rod", Vector3.new(0.3, 0.24, 0.24), CFrame.new(), Color3.fromRGB(195,195,200), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, "Rod")
-	piece(m, "RodTip", Vector3.new(0.14, 0.75, 0.75), CFrame.new(), Color3.fromRGB(105,105,100), Enum.Material.Metal, Enum.PartType.Cylinder, "RodTip")
-	m:SetAttribute("Pivot", Vector3.new(hubX, 0, 0.92))
-	m:SetAttribute("RodStart", hubX + 0.4)
-	m:SetAttribute("RodFull", (w/2 - 0.4) - (hubX + 0.4))
-	return m
-end
-
--- Timeline (5 s hold, seconds = k * 5), Siege-style and deliberate:
---   0.0-1.2s  carried in front of you, folded down (compressed), leaning back toward you, gentle sway
---   1.2-1.6s  pressed flat against the wall
---   1.6-2.6s  lifted into place: it extends up and down to full height (slow ease-out)
---   2.6-3.6s  hands work the jack
---   3.6-4.6s  lever pushed up from ~20 deg to vertical, rod extends to the far edge
---   4.6-5.0s  hold; locks on completion
--- The plate is visible the whole time. Model attribute "Carry" = how far from the wall it starts (studs).
-local FOLD = 0.3
-local function sm(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+-- everything in its place at hold progress k (0..1)
 function D.Pose(m, cf, w, h, isHatch, k)
-	local T = k * 5
-	local base, f = nil, 1
-	if isHatch then
-		local s = math.clamp((T - 1.2) / 1.4, 0, 1); s = 1 - (1 - s)^3
-		base = cf * CFrame.new(0, 0, 3 * (1 - s))
-	else
-		local carry = m:GetAttribute("Carry") or 2
-		local press = sm((T - 1.2) / 0.4)
-		local ext = math.clamp((T - 1.6) / 1.0, 0, 1); ext = 1 - (1 - ext)^3
-		f = FOLD + (1 - FOLD) * ext
-		local carried = 1 - press
-		local approach = sm(T / 1.2)
-		local dz = (carry + 0.6 - (carry + 0.1) * approach) * carried -- walks in to 0.5 from the wall, then pressed flat
-		local yOff = (-h/2 + 1.6) * (1 - ext) + math.sin(T * 7) * 0.06 * carried
-		local tilt = math.rad(10) * carried
-		base = cf * CFrame.new(0, yOff, dz) * CFrame.Angles(tilt, 0, 0)
-	end
-	local lv = math.clamp((k - 0.72) / 0.2, 0, 1); lv = lv * lv * (3 - 2 * lv)
-	local theta = math.rad(20 + 70 * lv)
-	local pivot = m:GetAttribute("Pivot")
-	local rodStart, rodFull = m:GetAttribute("RodStart"), m:GetAttribute("RodFull")
-	local rodLen = 0.3 + (rodFull - 0.3) * lv
-	local floorY = cf.Position.Y - h/2
+	local t = k * Plate.HOLD
+	local f, base = Plate.Height(t), cf * Plate.Base(h, t, m:GetAttribute("Carry"))
 	local parts, cfs = {}, {}
 	for _, p in ipairs(m:GetChildren()) do
-		if p:IsA("BasePart") then
-			local L = p:GetAttribute("L")
-			if f ~= 1 then L = CFrame.new(L.X, L.Y * f, L.Z) * L.Rotation end
-			local role = p:GetAttribute("Role")
-			if role == "Lever" then
-				L = CFrame.new(pivot) * CFrame.Angles(0, 0, theta) * CFrame.new(p:GetAttribute("Off"), 0, 0)
-			elseif role == "Rod" then
-				L = CFrame.new(rodStart + rodLen/2, 0, 0.55)
-				p.Size = Vector3.new(rodLen, p.Size.Y, p.Size.Z)
-			elseif role == "RodTip" then
-				L = CFrame.new(rodStart + rodLen, 0, 0.5) * DISC
-			end
-			local wcf = base * L
-			table.insert(parts, p); table.insert(cfs, wcf)
-			if not isHatch then p.Transparency = (wcf.Position.Y < floorY) and 1 or 0 end
+		local rec = p:IsA("BasePart") and Plate.Record(p)
+		if rec then
+			local L, size, clear = Plate.Place(rec, h, t, f)
+			if size then p.Size = size end
+			if p.Transparency ~= clear then p.Transparency = clear end
+			table.insert(parts, p); table.insert(cfs, base * L)
 		end
 	end
 	workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
--- Attacker side: pale plywood skin over the wall with a grid of four-point star bolt heads.
-local PLY = Color3.fromRGB(236,210,158)
-local BOLT = Color3.fromRGB(78,58,42)
-function D.BuildFarSide(m, part, cf, w, h)
-	local t = part:GetAttribute("Hatch") and part.Size.Y or part.Size.Z
-	local pos = cf.Position - cf.ZVector * (t + 0.1)
-	local far = CFrame.fromMatrix(pos, -cf.XVector, cf.YVector, -cf.ZVector)
-	local skin = mk(m, "Plywood", Vector3.new(w, h, 0.05), far * CFrame.new(0, 0, 0.025), PLY, Enum.Material.Wood)
-	skin.CanCollide = false
-	-- sparse, slightly irregular scatter (~2.3 studs apart), same pattern every time for the same wall
-	local p0 = part.Position
-	local rng = Random.new(math.floor(p0.X * 7 + p0.Y * 13 + p0.Z * 17))
-	local cols = math.max(2, math.floor(w / 2.3))
-	local rows = math.max(2, math.floor(h / 2.0))
-	for r = 0, rows - 1 do
-		for c = 0, cols - 1 do
-			local x = -w/2 + w * (c + 0.5) / cols + ((r % 2 == 0) and -0.45 or 0.45) + rng:NextNumber(-0.35, 0.35)
-			local y = -h/2 + h * (r + 0.5) / rows + rng:NextNumber(-0.4, 0.4)
-			if math.abs(x) < w/2 - 0.35 and math.abs(y) < h/2 - 0.35 then
-				local base = far * CFrame.new(x, y, 0.07)
-				-- four-point star: two thin crossed spikes + a small diamond centre
-				mk(m, "BoltStar", Vector3.new(0.5, 0.07, 0.04), base, BOLT, Enum.Material.Metal)
-				mk(m, "BoltStar", Vector3.new(0.07, 0.5, 0.04), base, BOLT, Enum.Material.Metal)
-				mk(m, "BoltStar", Vector3.new(0.16, 0.16, 0.05), base * CFrame.Angles(0, 0, math.rad(45)), BOLT, Enum.Material.Metal)
+-- Start an animated hold: the server leaves it in the first pose, the clients play the rest (by: who's doing it)
+function D.PlateStart(m, cf, w, h, isHatch, by)
+	D.Pose(m, cf, w, h, isHatch, 0)
+	m:SetAttribute("Frame", cf); m:SetAttribute("Hatch", isHatch or nil)
+	m:SetAttribute("By", by); m:SetAttribute("T0", workspace:GetServerTimeNow())
+	CS:AddTag(m, "Reinforcement")
+end
+
+-- Lock the plate in: final pose, solid.
+function D.LockPlate(m, cf, part, w, h)
+	D.Pose(m, cf, w, h, false, 1)
+	for _, p in ipairs(m:GetChildren()) do if p:IsA("BasePart") then p.CanCollide = p.Name == "Sheet" end end
+	m:SetAttribute("Frame", cf); m:SetAttribute("Locked", true)
+	if not CS:HasTag(m, "Reinforcement") then CS:AddTag(m, "Reinforcement") end
+end
+
+-- ----- what breaks in front of the steel -----
+local blastAt -- while a blast is being worked out: where it went off
+-- the wall behind a plate can be broken, except by a blast on the steel's own side
+function D.SoftFace(p)
+	local e = onWall[p]
+	return e ~= nil and isSoft(p) and not (blastAt and e.frame:PointToObjectSpace(blastAt).Z > -0.05)
+end
+function D.SteelWay(wall) return onWall[wall] and -onWall[wall].frame.ZVector end
+local function hitSteel(e, pos, dir) -- the steel a bullet going that way meets, or nil (a hard breach went through there)
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Include; rp.FilterDescendantsInstances = {e.m}
+	return workspace:Raycast(pos - dir * 0.05, dir * 4, rp)
+end
+local steelMarks = {}
+local function steelMark(part, pos, normal, dir, seed) -- a dent with a bright scrape; the clients paint it (ReinforceClient)
+	local folder = workspace:FindFirstChild("BulletHoles")
+	if not folder then folder = Instance.new("Folder"); folder.Name = "BulletHoles"; folder.Parent = workspace end
+	local p = Instance.new("Part")
+	p.Name = "SteelDent"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	p.Transparency = 1; p.Size = Vector3.new(0.24, 0.24, 0.01)
+	p.CFrame = Plate.Dent(pos, normal, dir)
+	p:SetAttribute("Shot", seed or math.random(1, 2 ^ 30))
+	p.Parent = folder
+	CS:AddTag(p, "SteelDent")
+	table.insert(steelMarks, p)
+	if #steelMarks > 120 then table.remove(steelMarks, 1):Destroy() end
+	part.Destroying:Once(function() p:Destroy() end)
+end
+local plainMark = D.HardMark
+function D.HardMark(part, pos, normal, dir, seed)
+	if plankOf[part] or onWall[part] or part.Name == "BoltStar" then return end -- the plaster over a plate has its own bullet holes
+	if plateOf[part.Parent] then steelMark(part, pos, normal, dir, seed) else plainMark(part, pos, normal, dir, seed) end
+end
+-- marks made on the steel through the plaster, shown once the plaster over them is gone
+local function showHits(wall, e)
+	local data = panels[wall]
+	if not data or not data.built then return end
+	local near = data.cf:VectorToWorldSpace(data.tA):Dot(e.frame.ZVector) > 0 and 1 or -1
+	for i = #e.hits, 1, -1 do
+		local x = e.hits[i]
+		local lp = data.cf:PointToObjectSpace(x[2])
+		if not onSkin(data, near, lp:Dot(data.uA), lp:Dot(data.vA)) and not onSkin(data, -near, lp:Dot(data.uA), lp:Dot(data.vA)) then
+			table.remove(e.hits, i)
+			if x[1].Parent then steelMark(x[1], x[2], x[3], x[4]) end
+		end
+	end
+end
+-- a hatch's own wood, knocked off the steel
+local function strip(wall, push)
+	if wall.Transparency >= 1 then return end
+	debrisFrom(wall, 6, push)
+	splinters(wall.CFrame, wall.Color, 10, push)
+	wall.Transparency = 1; wall.CanCollide = false; wall.CanQuery = false; wall.CanTouch = false
+end
+
+local damage = D.Damage
+function D.Damage(part, pos, kind, dir, seed)
+	if part and part.Name == "BoltStar" and plateOf[part.Parent] and dir and dir.Magnitude > 0 then -- an anchor's petals are thin: what's behind them gets it
+		local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {part.Parent}
+		local hit = workspace:Raycast(pos - dir.Unit * 0.02, dir.Unit * 2, rp)
+		if not hit then D.spark(pos); return false end
+		part, pos = hit.Instance, hit.Position
+	end
+	local info = part and plankOf[part]
+	local wall = info and info.data.panel or part
+	local e = wall and onWall[wall]
+	if not e then return damage(part, pos, kind, dir, seed) end
+	if wall:GetAttribute("Hatch") then
+		local hp = (wall:GetAttribute("HP") or 3) - (kind == "melee" and 3 or D.Shot and D.Shot.gun.Blast.Hatch * D.Shot.k or 0)
+		wall:SetAttribute("HP", hp)
+		if hp <= 0 then strip(wall, -(dir or Vector3.zero)) else D.spark(pos) end
+		return false
+	end
+	local steel = dir and dir.Magnitude > 0 and hitSteel(e, pos, dir.Unit)
+	steelWay = steel and -e.frame.ZVector or nil
+	local ok, soft = pcall(damage, part, pos, kind, dir, seed)
+	steelWay = nil
+	if not ok then warn("Destruction: " .. tostring(soft)) end
+	if not steel then return soft end
+	if kind == "bullet" then
+		table.insert(e.hits, {steel.Instance, steel.Position, steel.Normal, dir.Unit})
+		if #e.hits > 60 then table.remove(e.hits, 1) end
+	else D.spark(steel.Position, steel.Normal) end
+	showHits(wall, e)
+	return false -- it stops at the steel
+end
+-- a shotgun's hole in a wall with steel behind it: cut wall by wall, so only that one's splinters come back out
+local endShot = D.EndShot
+function D.EndShot()
+	local shot = D.Shot
+	for data, list in pairs(shot and shot.walls or {}) do
+		local e = onWall[data.panel]
+		if e then
+			shot.walls[data] = nil
+			D.Shot = {gun = shot.gun, k = shot.k, walls = {[data] = list}}
+			steelWay = -e.frame.ZVector
+			local ok, err = pcall(endShot)
+			steelWay, D.Shot = nil, nil
+			if not ok then D.Quiet, D.Wear = nil, nil; warn("Destruction: " .. tostring(err)) end
+			showHits(data.panel, e)
+		end
+	end
+	D.Shot = shot
+	endShot()
+end
+local blast = D.Blast
+function D.Blast(pos, radius, opts)
+	blastAt = pos
+	local ok, err = pcall(blast, pos, radius, opts)
+	blastAt, steelWay = nil, nil
+	if not ok then warn("Destruction: " .. tostring(err)) end
+	for wall, e in pairs(onWall) do
+		local at = e.frame:PointToObjectSpace(pos)
+		local s = e.size
+		local dx, dy = math.max(0, math.abs(at.X) - s.X / 2), math.max(0, math.abs(at.Y) - s.Y / 2)
+		if at.Z < -0.05 and dx * dx + dy * dy + at.Z * at.Z < radius * radius then
+			if wall:GetAttribute("Hatch") then
+				if not (opts and opts.noHatch) then strip(wall, -e.frame.ZVector) end
+			else
+				-- anchors in the blast are sheared off, and the bared steel is burnt
+				local r2 = radius * radius - at.Z * at.Z
+				for _, p in ipairs(e.m:GetChildren()) do
+					if p.Name == "BoltStar" then
+						local l = e.frame:PointToObjectSpace(p.Position)
+						if (l.X - at.X) ^ 2 + (l.Y - at.Y) ^ 2 < r2 then
+							local b = flyPart(Vector3.new(0.4, 0.09, 0.06), p.CFrame, p.Color, Enum.Material.Metal, -e.frame.ZVector, 18, 12, 4)
+							landLater(b, 2, D.RUBBLE.Stay)
+							p:Destroy()
+						end
+					end
+				end
+				local data = panels[wall]
+				if data and data.decor then
+					local sheet = sootSheet(e.frame * CFrame.new(0, 0, -0.045), -1, s.X, s.Y, at.X, at.Y, math.sqrt(r2) * 1.3, D.SOOT.Front, function() return 0.1 end, {}, data.decor)
+					if sheet then table.insert(e.soot, sheet.part) end
+					if #e.soot > 3 then table.remove(e.soot, 1):Destroy() end
+				end
+				showHits(wall, e)
 			end
 		end
 	end
 end
 
--- Lock the plate in: final pose, solid, bolts through to the other side.
-function D.LockPlate(m, cf, part, w, h)
-	local isHatch = part and part:GetAttribute("Hatch") or false
-	D.Pose(m, cf, w, h, isHatch, 1)
-	for _, p in ipairs(m:GetChildren()) do if p:IsA("BasePart") then p.Transparency = 0; p.CanCollide = (p.Name == "Sheet") end end
-	if part and w then D.BuildFarSide(m, part, cf, w, h) end
-	m:SetAttribute("Frame", cf)
-end
-
--- Hard breach: a square hole with rounded corners (r = half its width) through a reinforced wall, steel, plywood and all (a reinforced hatch goes completely).
+-- Hard breach: a square hole with rounded corners (r = half its width) through a reinforced wall, steel and all (a reinforced hatch goes completely).
 -- The rest of the wall stays reinforced. Returns true if there was a reinforced wall at pos.
-local plateOf = {} -- plate model -> its wall
+local BURNT = Color3.fromRGB(22, 19, 18)
 local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own frame
 	local frame = m:GetAttribute("Frame")
 	for _, p in ipairs(m:GetChildren()) do
@@ -2318,20 +2507,43 @@ local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own fram
 			local x, y = L.X - c.X, L.Y - c.Y
 			local dy = math.max(0, math.abs(y) - h / 2) -- its nearest line to the middle of the hole
 			if dy < r and math.abs(x) - w / 2 < GEOM.squareHalf(r, dy) then
-				local plain = math.max(math.abs(R.X), math.abs(R.Y)) > 0.99 and math.max(math.abs(U.X), math.abs(U.Y)) > 0.99 and p.Shape == Enum.PartType.Block
-				if plain and (w > 1.5 or h > 1.5 or p.Name == "Sheet") then -- long pieces keep their ends
-					local n = math.max(1, math.ceil(h / 0.17))
-					for i = 1, n do
-						local y0, hh = y - h / 2 + (i - 0.5) * h / n, h / n
-						local half = GEOM.squareHalf(r, y0)
-						if half > 0 then half += math.random() * 0.05 end
-						for _, side in ipairs(half > 0 and {{x - w / 2, math.min(x + w / 2, -half)}, {math.max(x - w / 2, half), x + w / 2}} or {{x - w / 2, x + w / 2}}) do
-							if side[2] - side[1] > 0.04 then
-								local q = p:Clone()
-								q.Size = Vector3.new(side[2] - side[1], hh, math.abs(Z.Z) * s.Z)
-								q.CFrame = frame * CFrame.new(c.X + (side[1] + side[2]) / 2, c.Y + y0, L.Z)
-								if half > 0 and p.Name == "Sheet" then q.Color = p.Color:Lerp(Color3.fromRGB(16, 14, 13), 0.45) end
-								q.Parent = m
+				local plain = math.max(math.abs(R.X), math.abs(R.Y)) > 0.99 and math.max(math.abs(U.X), math.abs(U.Y)) > 0.99
+				if plain and (w > 1.5 or h > 1.5 or p.Name == "Sheet" or p.Name == "Rail") then -- long pieces keep their ends
+					-- a slat is cut straight through; only where the corner curves across it is it cut in thinner strips
+					local steps = math.max(1, math.ceil(h / 0.3))
+					for i = 1, steps do
+						local y0, hh = y - h / 2 + (i - 0.5) * h / steps, h / steps
+						local a, b = GEOM.squareHalf(r, y0 - hh / 2), GEOM.squareHalf(r, y0 + hh / 2)
+						local fine = math.abs(a - b) > 0.1
+						-- what's left between `from` and `to` studs sideways of the hole's middle, on one side of it
+						local function piece(side, from, to, yy, hf, bare)
+							local lo = math.max(x - w / 2, side < 0 and -to or from)
+							local hi = math.min(x + w / 2, side < 0 and -from or to)
+							if hi - lo < 0.04 then return end
+							local q = p:Clone()
+							q.Size = Vector3.new(hi - lo, hf, math.abs(Z.Z) * s.Z)
+							q.CFrame = frame * CFrame.new(c.X + (lo + hi) / 2, c.Y + yy, L.Z)
+							if bare then q:SetAttribute("Mesh", nil) end
+							q.Parent = m
+							return true
+						end
+						local function slag(side, half, yy, hf) -- the melted, blackened end
+							local k = p:Clone()
+							k.Name = "Slag"; k:SetAttribute("Mesh", nil); k.CanCollide = false; k.CanQuery = false; k.Color = BURNT; k.Material = Enum.Material.Slate
+							local len = 0.05 + math.random() * 0.12
+							k.Size = Vector3.new(len, hf * (0.8 + math.random() * 0.35), 0.17)
+							k.CFrame = frame * CFrame.new(c.X + side * (half + len / 2 - 0.03), c.Y + yy, L.Z)
+							k.Parent = m
+						end
+						local whole = math.max(a, b) + (fine and 0.04 or math.random() * 0.06)
+						if whole < 0.1 then whole = 0 end
+						for _, side in ipairs({-1, 1}) do
+							local there = piece(side, whole, math.huge, y0, hh)
+							for j = 1, fine and 3 or 1 do
+								local yy, hf = fine and y0 - hh / 2 + (j - 0.5) * hh / 3 or y0, fine and hh / 3 or hh
+								local half = fine and GEOM.squareHalf(r, yy) or whole
+								if fine then there = piece(side, half, whole, yy, hf, true) or there end
+								if there and half > 0 and p.Name == "Sheet" then slag(side, half, yy, hf) end
 							end
 						end
 					end
@@ -2355,6 +2567,8 @@ function D.HardBreach(pos, normal, r)
 			elseif m:GetAttribute("Frame") then
 				local c = m:GetAttribute("Frame"):PointToObjectSpace(pos)
 				cutPlate(m, c, r)
+				local e = onWall[wall]
+				if e then for _, x in ipairs(e.soot) do x:Destroy() end; e.soot = {} end
 				if isSoft(wall) then blastWall(D.Prepare(wall), pos, r, normal, true) end
 				-- the cut edge stays hot for a moment
 				local at = m:GetAttribute("Frame") * CFrame.new(c.X, c.Y, 0.08)
@@ -2374,19 +2588,14 @@ function D.HardBreach(pos, normal, r)
 	return any
 end
 
--- Start pose for an animated hold.
-function D.PlateStart(m, cf, w, h, isHatch)
-	D.Pose(m, cf, w, h, isHatch, 0)
-end
-
 -- Instant reinforce (no animation), kept for scripts/tests.
 function D.Reinforce(part, fromPos)
 	if not part.Parent or part:GetAttribute("Reinforced") then return false end
 	local cf, w, h = D.PlateFrame(part, fromPos)
 	D.Repair(part)
-	local m = D.BuildPlate(w, h)
-	m.Parent = part.Parent
+	local m = D.BuildPlate(w, h, part:GetAttribute("Hatch") and part.Size.Y or part.Size.Z, D.PlateSeed(part))
 	D.LockPlate(m, cf, part, w, h)
+	m.Parent = part.Parent
 	D.Attach(part, m)
 	return true
 end
@@ -2394,7 +2603,8 @@ end
 function D.Attach(part, m)
 	part:SetAttribute("Reinforced", true)
 	plateOf[m] = part
-	part.AncestryChanged:Connect(function() if not part.Parent then plateOf[m] = nil; m:Destroy() end end)
+	onWall[part] = {m = m, frame = m:GetAttribute("Frame"), size = Vector3.new(m:GetAttribute("W"), m:GetAttribute("H"), 0), soot = {}, hits = {}}
+	part.AncestryChanged:Connect(function() if not part.Parent then plateOf[m] = nil; onWall[part] = nil; m:Destroy() end end)
 end
 
 return D

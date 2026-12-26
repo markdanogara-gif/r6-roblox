@@ -592,7 +592,7 @@ local function layerSpecs(data)
 		local c0, c1 = between(-T / 2, -T / 2 + T * 0.09)
 		return {
 			{kind = "plank", run = "v", t0 = b0, t1 = b1, w = PLANK, mat = data.mat, color = data.baseColor, vary = true},
-			{kind = "skin", side = -up, t0 = c0, t1 = c1, mat = W.SkinMat, color = W.Plaster},
+			{kind = "skin", side = -up, t0 = c0, t1 = c1, mat = W.SkinMat, color = data.ceilingColor},
 		}
 	end
 	-- proportions for the 0.6 stud wall: skin 0.1, lath 0.06, hollow 0.28 (scaled for other thicknesses)
@@ -720,7 +720,7 @@ function D.Prepare(part)
 		part.Material = D.WALL.SkinMat
 		part.Color = part:GetAttribute("PlasterColor") or D.WALL.Plaster
 	elseif floor then
-		part.Material = Enum.Material.Wood; part.Color = WOOD
+		part.Material = Enum.Material.Wood; part.Color = part:GetAttribute("BoardColor") or WOOD -- (a map can bring its own colours)
 	end
 	local s = part.Size
 	local dims = {X = s.X, Y = s.Y, Z = s.Z}
@@ -742,13 +742,14 @@ function D.Prepare(part)
 	data.total = data.SU * data.SV * 2
 	if floor then
 		data.up = cf:VectorToWorldSpace(data.tA).Y >= 0 and 1 or -1
+		data.ceilingColor = part:GetAttribute("CeilingColor") or D.WALL.Plaster
 		data.beams = {}
 		local n = math.max(1, math.round(data.SV / D.BEAM.Pitch))
 		for i = 1, n do table.insert(data.beams, data.SV * ((i - 0.5) / n - 0.5)) end
 		-- the ceiling, while it's whole
 		local c = Instance.new("Part")
 		c.Name = "Ceiling"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false; c.CastShadow = false
-		c.Color = D.WALL.Plaster; c.Material = D.WALL.SkinMat
+		c.Color = data.ceilingColor; c.Material = D.WALL.SkinMat
 		c.TopSurface = Enum.SurfaceType.Smooth; c.BottomSurface = Enum.SurfaceType.Smooth
 		c.Size = data.uA * data.SU + data.vA * data.SV + data.tA * 0.02
 		c.CFrame = cf * CFrame.new(data.tA * (-data.up * (data.thick / 2 + 0.008)))

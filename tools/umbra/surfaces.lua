@@ -90,7 +90,7 @@ function painters.boards(rest)
 		local nx, ny = (min(along, 1 - along) * 512 - 14), min(abs(across - 0.22), abs(across - 0.78)) * 102
 		local nail = if nx * nx + ny * ny < 7 then 1 else 0
 		light *= (1 - gap * 0.9) * (1 - nail * 0.6)
-		return 0.215 * light + warm[id] * light * 0.6, 0.172 * light, 0.138 * light, -gap * 0.9 + g * 0.16 - nail * 0.2 + (tone[id] - 0.9) * 0.2, 0.7 - worn * 0.05 + g * 0.2 + gap * 0.3
+		return 0.150 * light + warm[id] * light * 0.6, 0.122 * light, 0.108 * light, -gap * 0.9 + g * 0.16 - nail * 0.2 + (tone[id] - 0.9) * 0.2, 0.44 - worn * 0.05 + g * 0.2 + gap * 0.4
 	end
 end
 
@@ -116,7 +116,7 @@ function painters.softwall(rest)
 		local groove = 1 - step(0.8, 3.2, min(px, 1 - px) * N / 14)
 		local g, f = rf(grain, at), rf(fine, at)
 		local light = (0.96 + (i * 5 % 7) * 0.012 + g * 0.12 + f * 0.05) * (1 - groove * 0.6)
-		return 0.25 * light, 0.255 * light, 0.205 * light, -groove * 1.1 + g * 0.1, 0.66 + f * 0.1
+		return 0.21 * light, 0.215 * light, 0.17 * light, -groove * 1.1 + g * 0.1, 0.66 + f * 0.1
 	end
 end
 
@@ -228,7 +228,7 @@ function painters.concrete(rest)
 		local px, py = x * 2 / N % 1, y * 2 / N % 1
 		local joint = 1 - step(0.5, 1.6, min(min(px, 1 - px), min(py, 1 - py)) * N / 2)
 		local light = (0.92 + b * 0.12 + f * 0.13) * (1 - joint * 0.5)
-		return 0.315 * light, 0.31 * light, 0.295 * light, f * 0.2 + b * 0.15 - joint * 0.8, 0.72 + f * 0.1
+		return 0.21 * light, 0.21 * light, 0.215 * light, f * 0.2 + b * 0.15 - joint * 0.8, 0.72 + f * 0.1
 	end
 end
 
@@ -253,9 +253,9 @@ function painters.tiles(rest)
 		local streak = 1 - step(0.004, 0.05, abs((n + hx[id]) % 0.5 - 0.25))
 		local grime = step(0, 0.55, d)
 		local light = tone[id] * (0.94 + n * 0.2 + f * 0.06) * (1 - grime * 0.05)
-		local red, green, blue = 0.36, 0.35, 0.325
+		local red, green, blue = 0.27, 0.272, 0.28
 		if dark then
-			red, green, blue = 0.13 + streak * 0.035, 0.13 + streak * 0.033, 0.135 + streak * 0.03
+			red, green, blue = 0.075 + streak * 0.03, 0.078 + streak * 0.03, 0.09 + streak * 0.03
 		else
 			red, green, blue = red - streak * 0.035, green - streak * 0.035, blue - streak * 0.03
 		end

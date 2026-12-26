@@ -5,7 +5,7 @@ os.makedirs('/tmp/u',exist_ok=True)
 sys.path.insert(0,__file__.rsplit('/',1)[0])
 from layout_v4 import *
 CX,CY=C
-import art,aura
+import art,aura,inside
 from types import SimpleNamespace
 from shapely.geometry import MultiPolygon,Point,MultiLineString
 from shapely.ops import linemerge,unary_union
@@ -276,7 +276,7 @@ e=tuple(v*520 for v in EDIR);u=EDIR
 for i in range(26): # red haze round it, built from faint discs one behind the other
     cyl('Sky','EclipseHaze',tuple(v+u[k]*(8+3*i) for k,v in enumerate(e)),u,1,97+4*i+.3*i*i,(255,46,28),'Neon',Transparency=.965+.0008*i,CanCollide=False,CastShadow=False)
 cyl('Sky','EclipseRing',e,u,2,94,(255,92,60),'Neon',CanCollide=False,CastShadow=False);cyl('Sky','EclipseDisc',tuple(v-u[k]*4 for k,v in enumerate(e)),u,2,88.5,(14,4,8),'SmoothPlastic',CanCollide=False,CastShadow=False)
-art.dress(SimpleNamespace(**globals()));aura.dress(SimpleNamespace(**globals()))
+art.dress(SimpleNamespace(**globals()));aura.dress(SimpleNamespace(**globals()));inside.dress(SimpleNamespace(**globals()),art)
 # the back of a pillar or wall stub that no lamp reaches would be black and hide a player: give it a weak fill of its own
 _lit=[(p['pos'][0]+CX,CY-p['pos'][2],p['pos'][1]) for p in parts if {'light','glow'}&set(p['k'])];_n=0
 for f in FS:
@@ -299,7 +299,7 @@ for f in FS:
             if any(reach(l) for l in _lit):continue
             _n+=1;x_,y_=mx+nx*4.5,my+ny*4.5
             if not room.contains(Point(x_,y_)):x_,y_=mx+nx*3,my+ny*3
-            bx(f'{f}/Lamps','LampLight',x_-.1,y_-.1,x_+.1,y_+.1,FY[f]+6,FY[f]+6.2,(255,208,146),'SmoothPlastic',Transparency=1,CanCollide=False,CastShadow=False,light=((255,208,146),.27,13));_lit.append((x_,y_,FY[f]+6))
+            bx(f'{f}/Lamps','LampLight',x_-.1,y_-.1,x_+.1,y_+.1,FY[f]+6,FY[f]+6.2,(150,168,214),'SmoothPlastic',Transparency=1,CanCollide=False,CastShadow=False,light=((160,176,208),.42,14));_lit.append((x_,y_,FY[f]+6))
 print('extra fills',_n)
 json.dump(parts,open('/tmp/u/parts.json','w'))
 # ================================================================ XML
@@ -351,8 +351,8 @@ def meshdata(m):
     e=lambda a:''.join(ALPHA[i//N]+ALPHA[i%N] for i in a.ravel().tolist());t3=lambda a:'Vector3.new(%.4f, %.4f, %.4f)'%tuple(a)
     return f'return {{\n\tsize = {t3(hi-lo)},\n\tcentre = {t3((hi+lo)/2)},\n\tverts = "{e(q)}",\n\ttris = "{e(f)}",\n}}\n'
 _m=__file__.rsplit('/',1)[0]+'/models/';PROPS={**json.load(open(_m+'props.json')),**json.load(open(_m+'dressing.json')),**json.load(open(_m+'rocks.json')),**json.load(open(_m+'aura.json'))}
-# the great telescope is polished; brass elsewhere stays old and dull
-for _n in('Telescope','Mount'):PROPS[_n]={('gold' if k=='brass' else k):v for k,v in PROPS[_n].items()}
+# polished brass everywhere, like the great telescope
+for _n in PROPS:PROPS[_n]={('gold' if k=='brass' else k):v for k,v in PROPS[_n].items()}
 for _n in('ShelfA','ShelfB'):PROPS['Deck'+_n]={('blackwood' if k=='walnut' else k):v for k,v in PROPS[_n].items()}
 TEX={n:t for n,t in json.load(open(_m+'textures.json')).items() if any(c['tex']==n for c in CARDS)};FIN=json.load(open(_m+'finishes.json'))
 used={h['name'] for h in HERO};PROPS={n:v for n,v in PROPS.items() if n in used}

@@ -21,6 +21,7 @@ local SHINY = {Ridgeback = true, Hornet = true, Warden = true, M4 = true, R4C = 
 local POLISHED = 2 -- how many guns stay polished at once (a main gun and a sidearm): each keeps about 10 MB of pictures in the limited editable memory
 local ALWAYS = {Attach = true} -- polished once, straight after the simple look, and kept: every gun wears pieces of it
 local CLOTH = {Hands = 0.85, SleeveAttack = 0.95, SleeveDefense = 0.95} -- how rough: without this they shine like plastic up close
+local TINT = {SleeveAttack = Color3.fromRGB(165, 152, 134)} -- the sky turns its slate powder blue up close: darker and warmer brings back the jacket's colour
 
 local slice = os.clock()
 local me = game:GetService("Players").LocalPlayer
@@ -159,6 +160,7 @@ local function polish(name, parts, img)
 			end
 		end
 		local look = AssetService:CreateSurfaceAppearanceAsync(maps)
+		if TINT[name] then look.Color = TINT[name] end
 		local set = {}
 		for key, e in pairs(parts) do
 			local p = e.part:Clone(); look:Clone().Parent = p

@@ -144,7 +144,7 @@ end
 
 -- R15 legs don't collide, so the Humanoid would step up onto a low slat remnant (knee / waist high) as if it
 -- were a stair. The LegGuard is an invisible box from just above the floor up to the root, welded to the
--- root, in collision group "LegGuard", which collides with barricade slats ONLY (MechanicsServer sets the
+-- root, in collision group "LegGuard", which collides with barricade slats and window sills only (MechanicsServer sets the
 -- groups): never with floors, grenades or default raycasts. Client-side only: this client simulates its own
 -- character, so that's all the physics needs.
 local function setupBody(char)

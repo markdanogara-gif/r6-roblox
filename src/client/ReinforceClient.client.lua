@@ -133,6 +133,7 @@ local REACH = 2.9        -- the hands never go further than this from the should
 local function drop()
 	if not hold then return end
 	local h = hold; hold = nil
+	h.att.CFrame = h.attAt
 	if h.busy then _G.GadgetBusy = nil end
 	local v = h.view
 	if v then task.delay(0.12, function() v:Destroy() end) end
@@ -145,7 +146,7 @@ local function begin(pr)
 	local cam = workspace.CurrentCamera
 	if not root or not part or not part:IsA("BasePart") then return end
 	local view = Instance.new("Model"); view.Name = "ReinforceHands"; view.Parent = cam
-	hold = {t0 = os.clock(), part = part, view = view, rig = Arms.New(view), from = root.Position}
+	hold = {t0 = os.clock(), part = part, view = view, rig = Arms.New(view), from = root.Position, att = pr.Parent, attAt = pr.Parent.CFrame}
 	if not _G.GadgetBusy then hold.busy = true; _G.GadgetBusy = true end -- you stand still while you do it
 end
 PPS.PromptButtonHoldBegan:Connect(function(pr)
@@ -184,6 +185,8 @@ RunService:BindToRenderStep("ReinforceView", Enum.RenderPriority.Camera.Value - 
 	local h = hold
 	local o = h and h.o
 	local cam = workspace.CurrentCamera
+	-- a prompt that leaves the screen ends the hold, and looking down at the jack takes it off the top: keep it in view (only here)
+	if h then h.att.WorldPosition = cam.CFrame * V(0, -0.5, -1.5) end
 	if not o then return end
 	local t = os.clock() - h.t0
 	-- look at the pack, follow the top up, then the jack

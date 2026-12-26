@@ -31,7 +31,8 @@ def grad(f, g, p, e=None):
     e = e or f.cell; n = np.stack([sample(f, g, p + e * u) - sample(f, g, p - e * u) for u in np.eye(3)], 1)
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 def surface(f, level=0, tris=None):
-    d = np.pad(f.d, 1, constant_values=9.) if 0 else f.d
+    d = f.d
+    if d.min() >= level: raise ValueError('nothing there: ' + str((f.lo, d.min())))
     v, t, _, _ = arms.measure.marching_cubes(d, level, spacing=(f.cell,) * 3); v = v + f.lo
     if tris and len(t) > tris: v, t = fast_simplification.simplify(v.astype(np.float32), t.astype(np.int32), target_count=int(tris), agg=3)
     v = v.astype(float); vol = np.einsum('ij,ij->i', v[t[:, 0]], np.cross(v[t[:, 1]], v[t[:, 2]])).sum()
@@ -72,7 +73,7 @@ def crumple(f, tris=5000, long=1.12, wide=1.03, axis=Y, out=.075, tight=None, pi
             x = x + (inc @ (q * ((l - L) / np.maximum(l, 1e-6) * K * .5)[:, None])) * W[:, None]
         d0 = sample(f, f.d, x); nn = grad(f, f.d, x)
         near = (d0 < gap * 1.5)[:, None]; mv = x - old; x = x - near * rub * (mv - nn * (mv * nn).sum(1, keepdims=True)) # it rubs where it touches
-        x = x + nn * (np.maximum(gap * .5 - d0, 0) - np.maximum(d0 - far, 0) * .5)[:, None]
+        x = x + nn * (np.maximum(gap * .5 - d0, 0) - np.maximum(d0 - far, 0) * .85)[:, None]
         x[hold] = v[hold]; vel = np.clip(x - old, -.01, .01)
     for _ in range(1): x = x * .6 + (LL @ x) * .4
     return x, t
@@ -131,7 +132,7 @@ def paint(name, color, rough=.8, metal=0, shades=None, sscale=4, wear=.3, edge=N
     c = mix(e, c, hexrgb(edge) if edge else [min(1, x * 2.2 + .04) for x in base])
     if dust:
         sy = node('ShaderNodeSeparateXYZ'); L.new(co, sy.inputs[0]); f = ma('MULTIPLY', ma('MULTIPLY', ramp(sy.outputs[1], dust[2], dust[1]), ramp(noise(7, 5, .65, 5.5), .3, .62)), dust[3]); c = mix(f, c, hexrgb(dust[0]))
-    sh = ma('MULTIPLY', ma('ADD', 1 - dirt, ma('MULTIPLY', ma('POWER', wide, 1.2), dirt)), ma('ADD', .45, ma('MULTIPLY', near, .55)))
+    sh = ma('MULTIPLY', ma('ADD', 1 - dirt, ma('MULTIPLY', ma('POWER', wide, 1.2), dirt)), ma('ADD', .66, ma('MULTIPLY', near, .52)))
     sn = node('ShaderNodeSeparateXYZ'); L.new(geo.outputs['Normal'], sn.inputs[0]); sh = ma('MULTIPLY', sh, ma('ADD', 1, ma('MULTIPLY', sn.outputs[1], sky))) # a little light from above
     dk = node('ShaderNodeAttribute', attribute_name='dark'); sh = ma('MULTIPLY', sh, ma('SUBTRACT', 1, dk.outputs['Fac']))
     c = mix(1.0, c, grey(sh), 'MULTIPLY')

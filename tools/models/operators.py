@@ -23,6 +23,21 @@ class At: # shapes given relative to a joint
     def sdf(s, m, f, tris, **k): s.move(*shape(m, surface(f), tris, **k))
     def cloth(s, m, f, tris, fine=5000, more=None, dark=None, **k):
         v, t = crumple(f, fine, **k); v, t = refine(v, t); s.move(*shape(m, (v, t), tris, more=more, dark=dark))
+    def patch(s, m, f, top, at, out, up, w, h, nu=6, nv=3, r=.25): # a label or strap end lying on f, `top` above it; at = roughly where, out = which way it faces
+        N = A(*out) / np.linalg.norm(out); V = A(*up) - N * (A(*up) @ N); V /= np.linalg.norm(V); U = np.cross(V, N); q, tri = [], []
+        for i in range(nu + 1):
+            for j in range(nv + 1):
+                a, b = i / nu * 2 - 1, j / nv * 2 - 1; k = 1 - r * .5 * max(0, abs(a) + abs(b) - 1.5) # corners taken off
+                q.append(A(*at) + U * a * w * k + V * b * h * k)
+        q = np.array(q)
+        for _ in range(30): q = q - N * np.clip(sample(f, f.d, q) - top, -.03, .03)[:, None] * .8
+        n = len(q); q = np.concatenate([q, q - N * .03]); W = nv + 1
+        for i in range(nu):
+            for j in range(nv): a = i * W + j; tri += [(a, a + W, a + W + 1), (a, a + W + 1, a + 1)]
+        rim = [i * W for i in range(nu + 1)] + [nu * W + j for j in range(1, W)] + [i * W + nv for i in range(nu - 1, -1, -1)] + [j for j in range(nv - 1, 0, -1)]
+        for a, b in zip(rim, rim[1:] + rim[:1]): tri += [(b, a, a + n), (b, a + n, b + n)]
+        o = fromdata(q, tri, m); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free()
+        return s.one(o)
     def tube(s, m, pts, r, n=6): # a cable through points
         P = [Vector(p) for p in pts]; Q = []
         for i in range(len(P) - 1):
@@ -35,7 +50,8 @@ class At: # shapes given relative to a joint
         for i in range(len(Q) - 1):
             for j in range(n): a, b = i * n + j, i * n + (j + 1) % n; f.append((a, b, b + n, a + n))
         f += [tuple(range(n))[::-1], tuple(range((len(Q) - 1) * n, len(Q) * n))]; return s.one(fromdata(v, f, m))
-def shell(f, lo, th, mask, k=.012): return smax(np.abs(f.d - lo - th / 2) - th / 2, mask, k) # something th thick lying lo above f, where mask < 0
+def shell(f, lo, th, mask, k=.012): # (never thinner than the grid can show: it goes deeper, out of sight)
+    top = lo + th; th = max(th, f.cell * 2.3); lo = top - th; return smax(np.abs(f.d - lo - th / 2) - th / 2, mask, k) # something th thick lying lo above f, where mask < 0
 def rect(u, v, w, h, r=.03): # a rounded rectangle's distance on two coordinates
     q = np.maximum(np.stack([np.abs(u) - w + r, np.abs(v) - h + r]), -9); return np.linalg.norm(np.maximum(q, 0), axis=0) + np.minimum(q.max(0), 0) - r
 def new(f, d): g = Field.__new__(Field); g.lo, g.p, g.cell, g.d = f.lo, f.p, f.cell, d; return g
@@ -54,7 +70,7 @@ def looks(who):
         poly=paint('poly', '222428', .55, wear=.45, edge='5a5f66', weave=.05), rubber=paint('rubber', '1a1b1d', .75, wear=.25, edge='3c3e42', weave=.08),
         knit=paint('knit', '2b2e33' if a else '3a3429', .95, wear=0, weave=.12, ribs=(1, 30, .10)),
         skin=paint('skin', 'a9785a', .55, wear=0, weave=.03, shades=[('9c6a4f', .3)], sscale=7, dirt=.5, tone=.12),
-        lens=paint('lens', '1b2024' if a else '18242e', .12, wear=0, weave=0, tone=.1, dirt=.2, sky=.9), glint=paint('glint', '51616d', .12, wear=0, weave=0, dirt=0),
+        lens=paint('lens', '4a3520' if a else '1f3442', .12, wear=0, weave=0, tone=.1, dirt=.2, sky=.9),
         metal=paint('metal', '7b8087', .35, .9, edge='b9bec4', wear=.6), steel=paint('steel', '4a4e53', .4, .9, edge='a4a9ae', wear=.8),
         boot=paint('boot', '33302d' if a else '4a3a28', .75, wear=.5, edge='6c655b' if a else '847052', dust=('8a7d68', 1.68, 2.1, .6)), sole=paint('sole', '1b1a19', .9, edge='4b4945', dust=('8a7d68', 1.68, 1.95, .5)),
         team=paint('team', 'c4501b' if a else '2a66ae', .8, wear=.25, weave=.1, tone=.2, dirt=.35), pale=paint('pale', 'b9b9b2', .75, wear=.1, tone=.2), brass=paint('brass', '96331f', .55, wear=.2), cap=paint('cap', 'a88a4a', .4, .8, wear=.3))
@@ -92,44 +108,42 @@ def limbs(M, who):
     # ----- upper arm
     p = At('UpperArm'); f = field((-.36, -1.2, -.36), (.38, .4, .36), .022); x, y, z = xyz(f)
     f.join(f.capsule((0, .0, 0), (0, -.30, 0), .205, .195), 0); f.join(f.capsule((0, -.25, 0), (0, -UP, 0), .19, .152), .1); f.join(ell(f, (.03, -.12, 0), (.20, .30, .21)), .06)
-    p.cloth(M['jacket'], f, 900, 5200, long=lambda q: 1.09 + .16 * B(q[:, 1], -UP + .08, .22) + .05 * B(q[:, 1], -.1, .2), wide=1.05, out=lambda q: .062 - .045 * B(q[:, 1], -.40, .10) * (1 if a else 0),
+    p.cloth(M['jacket'], f, 1050, 5200, long=lambda q: 1.09 + .16 * B(q[:, 1], -UP + .08, .22) + .05 * B(q[:, 1], -.1, .2), wide=1.05, out=lambda q: .062 - .048 * B(q[:, 1], -.60, .055) * (1 if a else 0) - .03 * B(q[:, 1], -.30, .22),
             pin=lambda q: (q[:, 1] > .13) | (q[:, 1] < -UP - .10), seed=3)
     if a: # a zipped pocket with the side's colour, and a strap that marks friends
         g = new(f, shell(f, .034, .035, rect(z, y + .36, .115, .165, .03) + np.clip(-x, 0, 1) * 9)); groove(g, np.maximum(np.abs(z + .02 * (y + .36) - .055), np.abs(y + .36) - .13), .007, .012); p.sdf(M['pouch'], g, 170)
-        p.sdf(M['team'], new(f, shell(f, .066, .012, rect(z + .025, y + .33, .062, .075, .012) + np.clip(-x, 0, 1) * 9, .004)), 50); p.sdf(M['pale'], new(f, shell(f, .074, .008, rect(z + .025, y + .33, .036, .012, .003) + np.clip(-x, 0, 1) * 9, .003)), 24)
-        p.sdf(M['web'], new(f, shell(f, .022, .02, np.abs(y + .60) - .026, .005)), 150); p.box(M['poly'], (.03, .06, .07), (.205, -.60, 0), .008)
+        p.patch(M['team'], f, .078, (.3, -.33, -.025), X, Y, .062, .072, 5, 3); p.patch(M['pale'], f, .084, (.3, -.33, -.025), X, Y, .036, .011, 3, 1)
+        p.sdf(M['web'], new(f, shell(f, .02, .028, np.abs(y + .60) - .028, .005)), 150); p.box(M['poly'], (.03, .06, .07), (.205, -.60, 0), .008)
     else: # layered shoulder guard
-        for i, (y0, h, lo) in enumerate(((-.03, .17, .085), (-.20, .13, .066), (-.345, .11, .05))):
+        for i, (y0, h, lo) in enumerate(((-.075, .15, .072), (-.215, .12, .058), (-.345, .11, .046))):
             r = rect(np.arctan2(z, x + .05) * .24, y - y0, .30 - .025 * i, h, .07); g = new(f, shell(f, lo, .042, r + np.clip(-x - .06, 0, 1) * 9, .02)); groove(g, r + .035, .008, .010); p.sdf(M['vest' if i else 'pouch'], g, 330 - 60 * i)
-        p.sdf(M['team'], new(f, shell(f, .088, .012, rect(z, y + .37, .085, .035, .008) + np.clip(-x, 0, 1) * 9, .004)), 50); p.sdf(M['pale'], new(f, shell(f, .096, .008, rect(z, y + .37, .05, .009, .003) + np.clip(-x, 0, 1) * 9, .003)), 24)
+        p.patch(M['team'], f, .102, (.33, -.375, 0), X, Y, .085, .034, 5, 2); p.patch(M['pale'], f, .108, (.33, -.375, 0), X, Y, .05, .008, 3, 1)
     # ----- forearm (its back is what hangs under)
     p = At('Forearm'); f = field((-.33, -1.0, -.33), (.33, .32, .35), .021); x, y, z = xyz(f)
     f.join(f.capsule((0, 0, 0), (0, -.24, .01), .160, .164), 0); f.join(f.capsule((0, -.22, .01), (0, -FORE + .04, 0), .164, .108), .08)
-    p.cloth(M['jacket'], f, 760, 4400, long=lambda q: 1.09 + .14 * B(q[:, 1], .0, .2) + .10 * B(q[:, 1], -FORE + .12, .16), wide=1.05, out=lambda q: .05 - .038 * B(q[:, 1], -FORE + .06, .07), pin=lambda q: (q[:, 1] > .12) | (q[:, 1] < -FORE + .03), seed=5)
+    p.cloth(M['jacket'], f, 950, 4400, long=lambda q: 1.09 + .14 * B(q[:, 1], .0, .2) + .10 * B(q[:, 1], -FORE + .12, .16), wide=1.05, out=lambda q: .05 - .038 * B(q[:, 1], -FORE + .06, .07) - (0 if a else .034) * (B(q[:, 1], -.20, .05) + B(q[:, 1], .10, .05)), pin=lambda q: (q[:, 1] > .12) | (q[:, 1] < -FORE + .03), seed=5)
     g = new(f, shell(f, .008, .024, np.abs(y + FORE - .075) - .045, .008)); groove(g, y + FORE - .10, .006, .008); p.sdf(M['pouch'], g, 150) # cuff and its tab
     p.box(M['web'], (.10, .048, .022), (.045, -FORE + .075, -.150), .008, (0, 20, 0))
     r = np.sqrt((x / .125) ** 2 + ((y + .0) / .19) ** 2) - 1; g = new(f, shell(f, .035, .045 if a else .06, r * .125 + np.clip(-z, 0, 1) * 9, .025)); groove(g, r * .125 + .035, .008, .012); p.sdf(M['pouch' if a else 'shell'], g, 260) # elbow
-    if not a: p.sdf(M['web'], new(f, shell(f, .018, .02, np.minimum(np.abs(y + .20), np.abs(y - .10)) - .02, .005)), 240)
+    if not a: p.sdf(M['web'], new(f, shell(f, .018, .030, np.minimum(np.abs(y + .20), np.abs(y - .10)) - .02, .005)), 240)
     # ----- thigh
     p = At('Thigh'); f = field((-.42, -1.55, -.42), (.46, .32, .42), .025); x, y, z = xyz(f)
-    f.join(f.capsule((0, 0, .01), (0, -.5, 0), .262, .242), 0); f.join(f.capsule((0, -.45, 0), (0, -THIGH, 0), .240, .182), .1); f.join(ell(f, (.01, -.45, -.05), (.23, .42, .22)), .06)
-    band = -.30
-    p.cloth(M['trousers'], f, 1050, 5600, long=lambda q: 1.08 + .17 * B(q[:, 1], -THIGH + .05, .26) + .08 * B(q[:, 1], -.05, .25), wide=1.05, out=lambda q: .075 - .055 * B(q[:, 1], band, .06), pin=lambda q: (q[:, 1] > .14) | (q[:, 1] < -THIGH - .10), seed=7)
+    f.join(f.capsule((0, .02, .01), (0, -.5, 0), .275, .245), 0); f.join(f.capsule((0, -.45, 0), (0, -THIGH, 0), .240, .182), .1); f.join(ell(f, (.01, -.45, -.05), (.23, .42, .22)), .06)
+    p.cloth(M['trousers'], f, 1250, 5600, long=lambda q: 1.08 + .17 * B(q[:, 1], -THIGH + .05, .26) + .08 * B(q[:, 1], -.05, .25), wide=1.05, out=.07, pin=lambda q: (q[:, 1] > .14) | (q[:, 1] < -THIGH - .10), seed=7)
     side = np.arctan2(z, x) * .27; out_ = np.clip(-x, 0, 1) * 9 # cargo pocket with a pleat and a flap
     g = new(f, shell(f, .03, .055, rect(side, y + .68, .165, .20, .04) + out_, .025)); groove(g, np.maximum(np.abs(np.abs(side) - .055), np.abs(y + .72) - .15), .009, .014); p.sdf(M['trousers'], g, 260)
     g = new(f, shell(f, .062, .036, rect(side, y + .515, .178, .060, .02) + out_, .012)); groove(g, rect(side, y + .515, .155, .040, .02), .006, .006); p.sdf(M['trousers'], g, 130)
-    p.sdf(M['web'], new(f, shell(f, .024, .022, np.abs(y - band) - .030, .006)), 190); p.box(M['poly'], (.075, .085, .03), (.09, band, -.262), .010, (0, -20, 0))
     # ----- shin and knee
     p = At('Shin'); f = field((-.38, -1.12, -.40), (.38, .36, .40), .023); x, y, z = xyz(f)
     f.join(f.capsule((0, .02, 0), (0, -.20, .015), .192, .180), 0); f.join(f.capsule((0, -.22, .045), (0, -.45, .045), .178, .165), .08); f.join(f.capsule((0, -.45, .035), (0, -.90, .025), .165, .125), .1)
     low = -.56 if not a else -.2
-    p.cloth(M['trousers'], f, 900, 5200, long=lambda q: 1.08 + .12 * B(q[:, 1], .02, .18) + .24 * B(q[:, 1], -.76, .15), wide=lambda q: 1.05 + .08 * B(q[:, 1], -.76, .14), out=lambda q: (.052 + .05 * B(q[:, 1], -.76, .12) + .02 * (q[:, 2] > .05)) * np.where(q[:, 2] < -.05, np.clip((low + .02 - q[:, 1]) / .1, .35, 1), 1), pin=lambda q: (q[:, 1] > .17) | (q[:, 1] < -.93), seed=9)
+    p.cloth(M['trousers'], f, 1150, 5200, long=lambda q: 1.08 + .12 * B(q[:, 1], .02, .18) + .24 * B(q[:, 1], -.76, .15), wide=lambda q: 1.05 + .08 * B(q[:, 1], -.76, .14), out=lambda q: (.052 - .036 * (B(q[:, 1], .115, .05) + B(q[:, 1], -.155, .05) + (0 if a else 1) * B(q[:, 1], -.50, .05)) + .05 * B(q[:, 1], -.76, .12) + .02 * (q[:, 2] > .05)) * np.where(q[:, 2] < -.05, np.clip((low + .02 - q[:, 1]) / .1, .35, 1), 1), pin=lambda q: (q[:, 1] > .17) | (q[:, 1] < -.93), seed=9)
     fr = np.clip(z + .02, 0, 1) * 9; ang = np.arctan2(x, -z) * .22 # knee pad: soft edge, hard cap with a grip pattern
     r = rect(ang, y + .01, .185, .235, .09); g = new(f, shell(f, .02, .05, r + fr, .022)); groove(g, r + .028, .007, .010); p.sdf(M['pouch'], g, 260)
     r = rect(ang, y + .0, .135, .175, .075); g = new(f, shell(f, .06, .055, r + fr, .03)); groove(g, np.maximum(np.abs(np.mod(y + np.abs(ang) * .5 + .5, .085) - .0425), r + .035), .012, .014); p.sdf(M['shell'], g, 330)
-    p.sdf(M['web'], new(f, shell(f, .020, .02, np.maximum(np.minimum(np.abs(y - .115), np.abs(y + .155)) - .024, -(z + .06)), .005)), 230)
+    p.sdf(M['web'], new(f, shell(f, .020, .030, np.maximum(np.minimum(np.abs(y - .115), np.abs(y + .155)) - .024, -(z + .06)), .005)), 230)
     if not a: # shin guard below it
-        r = rect(ang, y + .46, .15 + .02 * np.clip(y + .5, -1, 1), .195, .06); g = new(f, shell(f, .03, .045, r + fr, .02)); groove(g, r + .03, .008, .010); groove(g, np.maximum(np.abs(ang), r + .05), .02, -.014); p.sdf(M['shell'], g, 300); p.sdf(M['web'], new(f, shell(f, .02, .02, np.maximum(np.abs(y + .50) - .022, -(z + .06)), .005)), 120)
+        r = rect(ang, y + .46, .15 + .02 * np.clip(y + .5, -1, 1), .195, .06); g = new(f, shell(f, .03, .045, r + fr, .02)); groove(g, r + .03, .008, .010); groove(g, np.maximum(np.abs(ang), r + .05), .02, -.014); p.sdf(M['shell'], g, 300); p.sdf(M['web'], new(f, shell(f, .02, .030, np.maximum(np.abs(y + .50) - .024, -(z + .06)), .005)), 120)
     # ----- boot; the ground is .30 under the ankle
     p = At('Boot'); f = field((-.24, -.33, -.66), (.24, .42, .30), .014); x, y, z = xyz(f)
     f.join(f.capsule((0, .30, .035), (0, .06, .035), .150, .142), 0); f.join(ell(f, (0, -.12, .085), (.138, .165, .145)), .08); f.join(f.capsule((0, -.04, -.02), (0, -.155, -.30), .135, .105), .10); f.join(ell(f, (.008, -.165, -.40), (.140, .105, .165)), .06)
@@ -146,8 +160,8 @@ def torso(M, who):
     a = who == 'Attacker'
     # ----- hips
     p = At('Pelvis'); f = field((-.66, -.52, -.5), (.66, .52, .5), .026); x, y, z = xyz(f)
-    f.join(f.box((0, .14, 0), X, Y, Z, (.385, .26, .255), .22), 0); f.join(f.capsule((-.22, -.08, .01), (.22, -.08, .01), .262, .262), .15); f.join(ell(f, (0, -.08, .10), (.36, .24, .22)), .08)
-    p.cloth(M['trousers'], f, 700, 4200, long=1.10, wide=1.05, out=.05, pin=lambda q: q[:, 1] > .2, seed=11)
+    f.join(f.box((0, .14, 0), X, Y, Z, (.385, .26, .255), .22), 0); f.join(f.capsule((-.20, -.05, .01), (.20, -.05, .01), .245, .245), .15); f.join(ell(f, (0, -.02, .10), (.35, .22, .22)), .08)
+    p.cloth(M['trousers'], f, 850, 4200, long=1.10, wide=1.05, out=.05, pin=lambda q: q[:, 1] > .2, seed=11)
     g = field((-.66, .05, -.5), (.66, .45, .5), .018); x, y, z = xyz(g); g.join(g.box((0, .24, 0), X, Y, Z, (.41, .3, .28), .22), 0); base = g
     b = new(g, shell(g, .012, .034, np.abs(y - .235) - .062, .010)); groove(b, np.abs(y - .235) - .045, .006, .006); p.sdf(M['web'], b, 330) # belt
     p.box(M['poly'], (.19, .115, .04), (0, .235, -.338), .018, seg=2); p.box(M['metal'], (.10, .07, .02), (0, .235, -.362), .010); p.box(M['poly'], (.04, .11, .03), (-.13, .235, -.345), .008)
@@ -168,11 +182,10 @@ def torso(M, who):
     # ----- chest: the jacket
     p = At('Chest'); f = field((-.92, -.36, -.5), (.92, 1.5, .5), .03); x, y, z = xyz(f)
     f.join(f.box((0, .60, 0), X, Y, Z, (.44, .62, .255), .24), 0); f.join(ell(f, (0, .78, -.01), (.50, .48, .29)), .08); f.join(f.capsule((-.50, 1.07, .02), (.50, 1.07, .02), .215, .215), .18); f.join(f.capsule((-.2, 1.2, .04), (.2, 1.2, .04), .13, .13), .15); f.join(f.capsule((0, 1.1, .03), (0, 1.36, .01), .185, .165), .10); body = f
-    p.cloth(M['jacket'], f, 1000, 7000, long=lambda q: 1.09 + .08 * B(q[:, 1], .0, .2), wide=1.06, out=.05, pin=lambda q: (q[:, 1] > 1.30) | (q[:, 1] < -.2), seed=13)
+    p.cloth(M['jacket'], f, 1300, 7000, long=lambda q: 1.09 + .08 * B(q[:, 1], .0, .2), wide=1.06, out=.05, pin=lambda q: (q[:, 1] > 1.30) | (q[:, 1] < -.2), seed=13)
     col = field((-.36, .98, -.36), (.36, 1.52, .38), .016); x, y, z = xyz(col)
     if a: # scarf round the neck
-        col.join(col.capsule((0, 1.18, .02), (0, 1.40, -.0), .235, .185), 0); clip(col, y - 1.43, .03); clip(col, 1.10 - y, .02); f = col
-        p.cloth(M['knit'], f, 420, 2600, long=1.28, wide=1.06, out=.05, seed=15)
+        col.join(col.capsule((0, 1.17, .02), (0, 1.40, -.0), .250, .205), 0); clip(col, y - 1.47, .03); clip(col, 1.10 - y, .02); an = np.arctan2(x, -z); col.d -= .016 * np.sin(y * 40 + 1.1 * np.sin(an * 1.0 + .6) + .9 * np.sin(an * 3) - 3 * np.abs(an / 3)) * np.clip((y - 1.12) * 10, 0, 1); p.sdf(M['knit'], col, 480)
     else: # tall padded collar, open in front
         col.join(col.capsule((0, 1.05, .04), (0, 1.52, .03), .255, .262), 0); an = np.arctan2(x, -z); top = 1.44 - .16 * np.clip(1 - np.abs(an) / .9, 0, 1) - .02 * np.cos(an * 2)
         g = new(col, shell(col, .0, .065, np.maximum(np.maximum(y - top, 1.06 - y), (.16 - np.abs(an)) * .25), .03)); groove(g, y - top + .05, .008, .012); groove(g, np.maximum(np.abs(np.mod(an + .3, .6) - .3) * .28, y - top + .05), .008, .010); p.sdf(M['vest'], g, 620)
@@ -184,7 +197,7 @@ def torso(M, who):
         plate = lambda s, th=.052: smax(np.abs(bend - s * .345) - th, out, .04)
         f.join(plate(-1), 0); f.join(plate(1), 0); f.p = P0
         strap = np.maximum(np.abs(np.abs(x) - .235) - .082, np.maximum(np.abs(f.box((0, .86, .01), X, Y, Z, (.6, .385, .315), .20)) - .034, 1.0 - y)); f.join(strap, .02)
-        g = f.box((0, .36, 0), X, Y, Z, (.50, .9, .335), .20); cb = smax(np.abs(g) - .030, np.abs(y - .37) - .20, .015); f.join(cb, .01)
+        g = f.box((0, .36, 0), X, Y, Z, (.462, .9, .325), .20); cb = smax(np.abs(g) - .028, np.abs(y - .37) - .17, .015); f.join(cb, .01)
         groove(f, np.maximum(np.maximum(np.abs(out + .035), np.abs(z) * -1 + .30), -9), .008, .010)
         p.sdf(M['vest'], f, 1500)
         h = field((-.42, .1, -.52), (.42, 1.1, -.30), .0105); hx, hy, hz = xyz(h); h.d = np.abs(hz + .30 * hx ** 2 * -1 + .345) - .052 ; h.d = -(hz + .345 - .0) * 1.0 - .052; h.d = (-(hz - .0) - .345 - .052) + .30 * hx ** 2 # height above the front plate
@@ -196,7 +209,7 @@ def torso(M, who):
         p.tube(M['rubber'], [(.24, .98, -.42), (.20, 1.06, -.42), (.26, 1.14, -.37), (.24, 1.25, -.24), (.20, 1.32, -.10)], .012) # its cable, up to the headset
         for s in (-1, 1):
             p.box(M['poly'], (.115, .06, .028), (s * .235, 1.015, -.375), .010, (20, 0, 0)); p.box(M['web'], (.10, .10, .014), (s * .235, 1.12, -.335), .004, (38, 0, 0))
-            pouch(p, M, (.17, .24, .09), (s * .545, .36, .02), yaw=-s * 90, tris=170) if s < 0 else p.box(M['web'], (.03, .30, .16), (s * .535, .37, .0), .008)
+            pouch(p, M, (.17, .24, .09), (s * .525, .36, .02), yaw=-s * 90, tris=170) if s < 0 else p.box(M['web'], (.03, .30, .16), (s * .495, .37, .0), .008)
         # pack, with bolt cutters strapped on
         f = field((-.36, .12, .30), (.36, 1.16, .72), .017); x, y, z = xyz(f); f.join(f.box((0, .62, .47), X, Y, Z, (.27, .43, .115), .09) - .02 * np.cos(x * 5), 0); f.join(f.box((0, .42, .575), X, Y, Z, (.205, .20, .065), .05), .015); groove(f, np.maximum(np.abs(y - .74 - .05 * np.cos(x * 7)), .5 - z), .008, .012); groove(f, z - .47, .008, .010); groove(f, np.maximum(np.abs(y - .53), .55 - z), .007, .010); f.d += .007 * np.sin(y * 24 + 4 * np.sin(x * 7)); p.sdf(M['pouch'], f, 620)
         for s in (-1, 1): p.tube(M['web'], [(s * .16, 1.03, .50), (s * .165, .82, .600), (s * .165, .64, .605)], .014, 4); p.box(M['poly'], (.05, .06, .03), (s * .165, .67, .615), .008)
@@ -219,7 +232,7 @@ def torso(M, who):
         h = field((-.45, .0, .30), (.45, 1.1, .56), .0115); hx, hy, hz = xyz(h); h.d = (hz - .345 - .062) + .30 * hx ** 2; stripes(p, M['web'], h, .014, [.20, .29, .38, .47], np.abs(hx) - .36, 300)
         pouch(p, M, (.34, .30, .13), (0, .33, .475), 'flap', yaw=180, tris=260)
         # pry bar across the back
-        A0, A1 = Vector((-.33, .42, .475)), Vector((.30, 1.13, .46)); D = (A1 - A0).normalized(); S = Vector((D.y, -D.x, 0))
+        A0, A1 = Vector((-.33, .42, .425)), Vector((.30, 1.13, .418)); D = (A1 - A0).normalized(); S = Vector((D.y, -D.x, 0))
         p.tube(M['steel'], [A0, A0.lerp(A1, .5), A1], .026, 8); p.tube(M['team'], [A0.lerp(A1, .56), A0.lerp(A1, .74)], .030, 8); p.tube(M['steel'], [A1, A1 + D * .05 - S * .01, A1 + D * .07 - S * .07, A1 + D * .03 - S * .13], .024, 8); p.box(M['steel'], (.10, .09, .022), A0 - D * .03, .006, (0, 0, math.degrees(math.atan2(D.y, D.x)) - 90))
         for t in (.22, .86): c = A0.lerp(A1, t); p.box(M['web'], (.13, .045, .075), c, .012, (0, 0, math.degrees(math.atan2(D.y, D.x)) - 90))
 
@@ -233,21 +246,21 @@ def head(M, who):
     f.join(f.capsule((0, y0 + .05, -.268), (0, y0 - .055, -.318), .020, .032), .035); f.join(ell(f, (0, y0 - .078, -.300), (.052, .028, .035)), .025) # nose
     face = f
     if a:
-        skin = lambda P, N: (P[:, 1] - JOINT['Head'][1] * 0 > y0 - .065 + .10 * np.abs(P[:, 0])) & (P[:, 2] < -.02) & (np.abs(P[:, 0]) < .23)
+        skin = lambda P, N: (P[:, 1] - JOINT['Head'][1] * 0 > y0 - .118 + .16 * np.abs(P[:, 0])) & (P[:, 2] < -.02) & (np.abs(P[:, 0]) < .23)
         for s in (-1, 1): f.join(f.box((s * .085, y0 + .088, -.270), X, Y, Z, (.045, .009, .012), .008), .012)
-        rows = np.clip((y0 - .055 + .10 * np.abs(x) - y) * 30, 0, 1); f.d -= .016 * rows; f.d += .009 * np.sin(y * 46 + 3 * np.sin(x * 9 + 1)) * rows # scarf over nose and mouth
+        rows = np.clip((y0 - .108 + .16 * np.abs(x) - y) * 30, 0, 1); f.d -= .016 * rows; f.d += .009 * np.sin(y * 46 + 3 * np.sin(x * 9 + 1)) * rows # scarf over nose and mouth
         p.sdf(M['knit'], f, 900, more=[(M['skin'], skin)], dark=lambda P: .55 * B(P[:, 1], y0 + .094, .013) * (np.abs(np.abs(P[:, 0]) - .085) < .055) * (P[:, 2] < -.2) + .25 * B(P[:, 1], y0 + .035, .03) * (np.abs(np.abs(P[:, 0]) - .083) < .05) * (P[:, 2] < -.2))
         # shooting glasses: one lens wrapped round, a frame over it
         g = field((-.28, .28, -.46), (.28, .74, .06), .0085); gx, gy, gz = xyz(g); g.join(g.box((0, y0 + .03, -.09), X, Y, Z, (.232, .3, .232), .19), 0); L = rect(gx, gy - y0 - .036 + .018 * np.clip(1 - np.abs(gx) / .05, 0, 1), .30, .062, .045); L = np.maximum(L, gz + .10); L = smax(L, -np.sqrt((gx / .055) ** 2 + ((gy - y0 + .035) / .05) ** 2) * .05 + .05, .02)
-        p.sdf(M['lens'], new(g, shell(g, .0, .012, L, .004)), 260, more=[(M['glint'], lambda P, N: (np.abs(P[:, 1] - y0 - .058 - P[:, 0] * .10) < .009) & (np.abs(P[:, 0] + .10) < .055))])
+        p.sdf(M['lens'], new(g, shell(g, .0, .012, L, .004)), 260)
         p.sdf(M['poly'], new(g, shell(g, -.006, .026, np.maximum(np.abs(gy - y0 - .098) - .011, gz + .02), .005)), 170)
         for s in (-1, 1): p.box(M['poly'], (.012, .022, .22), (s * .232, y0 + .085, .01), .004)
         # helmet, cut high over the ears
         g = field((-.42, .38, -.50), (.42, 1.02, .50), .014); x, y, z = xyz(g); g.join(ell(g, (0, y0 + .115, .03), (.305, .325, .355)), 0); lim = y0 + .135 + .035 * np.clip(1 - np.abs(z + .05) / .25, 0, 1) - .24 * np.clip((z - .08) / .22, 0, 1) - .015 * np.clip(-z - .2, 0, 1); dome = g.d.copy()
         h = new(g, smax(np.maximum(dome, -(dome + .045)), lim - y, .02)); h.join(smax(np.abs(dome - .004) - .016, np.abs(y - lim - .012) - .014, .008), .004) # rim
         groove(h, np.maximum(np.abs(np.abs(x) - .115 - .04 * (z)), y0 + .20 - y), .008, .008); groove(h, np.maximum(np.abs(z - .13), np.minimum(np.abs(x) - .115, y0 + .24 - y) * 0 + .115 - np.abs(x)), .007, .007); p.sdf(M['shell'], h, 900)
-        for zc, w, l in ((-.06, .075, .09), (.17, .075, .08)): p.sdf(M['web'], new(g, shell(g, .0, .012, np.maximum(rect(x, z - zc, w, l, .02), y0 + .3 - y), .004)), 60)
-        p.sdf(M['pouch'], new(g, shell(g, .0, .05, np.maximum(rect(x, y - y0 - .16, .10, .085, .025), .1 - z), .015)), 110); p.sdf(M['team'], new(g, shell(g, .05, .010, np.maximum(rect(x, y - y0 - .17, .062, .030, .006), .1 - z), .003)), 40)
+        for zc, l in ((-.06, .085), (.15, .075)): p.patch(M['web'], g, .010, (0, y0 + .46, zc), Y, Z, .075, l, 4, 4)
+        p.sdf(M['pouch'], new(g, shell(g, .0, .05, np.maximum(rect(x, y - y0 - .16, .10, .085, .025), .1 - z), .015)), 110); p.patch(M['team'], g, .060, (0, y0 + .165, .42), Z, Y, .062, .030, 4, 2)
         p.box(M['poly'], (.105, .115, .03), (0, y0 + .275, -.318), .014, (-26, 0, 0), 2); p.box(M['poly'], (.05, .06, .035), (0, y0 + .275, -.335), .010, (-26, 0, 0)) # mount
         for s in (-1, 1):
             p.sdf(M['poly'], new(g, shell(g, .0, .030, np.maximum(rect(z - .02, y - y0 - .205 + .12 * z, .165, .026, .012), .05 - s * x), .006)), 110); p.sdf(M['poly'], new(g, shell(g, .028, .014, np.maximum(rect(z - .02, y - y0 - .205 + .12 * z, .15, .010, .004), .05 - s * x), .003)), 50) # rails
@@ -260,8 +273,8 @@ def head(M, who):
     else:
         f.d += .005 * np.sin(y * 50 + 3 * np.sin(x * 9)); p.sdf(M['knit'], f, 420)
         g = field((-.32, .24, -.50), (.32, .76, .10), .0095); x, y, z = xyz(g) # goggles
-        g.join(g.box((0, y0 + .045, -.12), X, Y, Z, (.225, .3, .215), .15), 0); r = rect(x, y - y0 - .045 + .03 * np.clip(1 - np.abs(x) / .06, 0, 1), .19, .088, .065) + np.clip(z + .1, 0, 1) * 9
-        h = new(g, smax(np.abs(g.d - .02) - .050, np.abs(r + .012) - .026, .014)); groove(h, np.maximum(np.abs(g.d - .03), -r), .008, .008); p.sdf(M['rubber'], h, 520); p.sdf(M['lens'], new(g, shell(g, .022, .016, r + .01, .006)), 170, more=[(M['glint'], lambda P, N: (np.abs(P[:, 1] - y0 - .085 - P[:, 0] * .12) < .012) & (np.abs(P[:, 0] + .07) < .07))])
+        g.join(g.box((0, y0 + .045, -.12), X, Y, Z, (.225, .3, .215), .15), 0); r = smax(rect(x, y - y0 - .045, .19, .088, .065), .055 - np.sqrt(x ** 2 + (y - y0 + .055) ** 2), .03) + np.clip(z + .1, 0, 1) * 9
+        h = new(g, smax(np.abs(g.d - .02) - .050, np.abs(r + .012) - .026, .014)); groove(h, np.maximum(np.abs(g.d - .03), -r), .008, .008); p.sdf(M['rubber'], h, 520); p.sdf(M['lens'], new(g, shell(g, .022, .016, r + .01, .006)), 170)
         b = field((-.34, .36, -.40), (.34, .64, .42), .014); bx, by, bz = xyz(b); b.join(ell(b, (0, y0 + .10, .035), (.232, .285, .285)), 0); p.sdf(M['web'], new(b, shell(b, .0, .022, np.maximum(np.abs(by - y0 - .05 + .05 * bz) - .032, -bz - .20), .005)), 150)
         # half mask with two flat filters
         h = field((-.36, .10, -.54), (.36, .60, -.02), .0105); x, y, z = xyz(h); h.join(ell(h, (0, y0 - .165, -.225), (.142, .150, .150)), 0); h.join(f_ := h.capsule((0, y0 - .06, -.32), (0, y0 - .15, -.355), .042, .062), .05); h.join(h.capsule((-.09, y0 - .17, -.30), (.09, y0 - .17, -.30), .062, .062), .05); clip(h, z + .13, .02); groove(h, np.maximum(np.abs(z + .20 + .15 * (y - y0)), -9), .009, .012); groove(h, np.maximum(np.abs(np.abs(x) - .06), y - y0 + .10), .007, .007); p.sdf(M['rubber'], h, 560)
@@ -275,8 +288,8 @@ def head(M, who):
         h = new(g, smax(np.maximum(dome, -(dome + .05)), lim - y, .02)); h.join(np.maximum(smax(np.abs(dome - .012) - .020, np.abs(y - lim - .012) - .018, .01), -9), .006); h.d += .006 * np.sin(18 * x + 9 * y + 3 * np.sin(z * 13)) * np.clip((y - lim) * 8, 0, 1) + .005 * np.sin(31 * z - 14 * y + 2 * np.sin(x * 17)) * np.clip((y - lim) * 8, 0, 1)
         groove(h, np.maximum(np.abs(x), y0 + .15 - y), .008, .010); p.sdf(M['cover'], h, 1200, more=[(M['poly'], lambda P, N: P[:, 1] < y0 + .165 - .285 * np.clip((P[:, 2] + .14) / .16, 0, 1) - .05 * np.clip((P[:, 2] - .1) / .2, 0, 1) + .012)])
         bd = np.abs(y - y0 - .235 + .10 * z) - .019; p.sdf(M['web'], new(g, shell(g, .004, .016, bd, .004)), 230)
-        p.sdf(M['team'], new(g, shell(g, .014, .012, np.maximum(rect(x, y - y0 - .235 + .10 * z, .055, .024, .004), .0 - z), .003)), 40)
-        for s in (-1, 1): p.sdf(M['team'], new(g, shell(g, .014, .012, np.maximum(rect(z - .02, y - y0 - .235 + .10 * z, .045, .024, .004), .0 - s * x), .003)), 40); p.tube(M['web'], [(s * .285, y0 - .10, .03), (s * .20, y0 - .24, -.06), (s * .08, y0 - .315, -.15), (0, y0 - .325, -.16)], .014, 5)
+        p.patch(M['team'], g, .030, (0, y0 + .20, .42), Z, Y, .055, .022, 4, 2)
+        for s in (-1, 1): p.patch(M['team'], g, .030, (s * .36, y0 + .233, .02), (s, 0, 0), Y, .045, .022, 4, 2); p.tube(M['web'], [(s * .285, y0 - .10, .03), (s * .20, y0 - .24, -.06), (s * .08, y0 - .315, -.15), (0, y0 - .325, -.16)], .014, 5)
         g = field((-.34, -.02, .02), (.34, .42, .42), .016); x, y, z = xyz(g); g.join(g.capsule((0, .0, .06), (0, .36, .08), .27, .285), 0); an = np.abs(np.arctan2(x, z)); k = new(g, shell(g, -.012, .035, np.maximum(np.maximum(y - .38, .10 + .06 * (an / 1.5) ** 2 - y), (an - 1.45) * .27), .015)); groove(k, np.maximum(np.abs(np.mod(y + .02, .085) - .0425), (an - 1.35) * .27), .010, .010); p.sdf(M['pouch'], k, 330) # neck guard
 
 OPS = ('Attacker', 'Defender')

@@ -83,7 +83,6 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 			break
 		end
 		endPos = res.Position
-		D.spark(res.Position, res.Normal)
 		D.Wear = g.Wear
 		if D.Shot then D.Shot.k = C.RangeMult(g, travelled) * mult * mult end -- how hard it still hits a wall
 		local soft = D.Damage(res.Instance, res.Position, "bullet", dir, seed)

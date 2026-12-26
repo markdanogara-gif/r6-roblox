@@ -43,7 +43,7 @@ M.Specs = {
 			{"Dot", V(.018,.018,.005), V(0,.65,-.47), 0, "dot", NEO},
 		},
 		Sight = V(0,.65,-.46), Muzzle = V(0,.28,-2.75), LeftPose = "Support", LeftHand = CFrame.new(-.02,.15,-1.45), Mag = "Mag",
-		Keep = {SightLens = true, Dot = true},
+		Keep = {SightLens = true, Dot = true}, Port = V(.14,.3,-.45), Finish = {how = "Catch", pose = "Hold", hand = CFrame.new(-.2,.24,-.42)},
 	},
 	-- SMG 11: compact boxy machine pistol, mag through the grip, short threaded barrel,
 	-- front hand strap, wire stock, top rail with a Holo A style sight (open hood, ring + dot).
@@ -84,6 +84,7 @@ M.Specs = {
 			{"Reticle", V(.14,.14,.005), V(0,.69,-.44), 0, "glow", PLA, 1},
 		},
 		Sight = V(0,.69,-.33), Muzzle = V(0,.3,-1.15), LeftPose = "Grip", LeftHand = CFrame.new(0,.02,-.88), Mag = "Mag",
+		Finish = {how = "Pull", d = V(0,0,.16), pose = "Hold", hand = CFrame.new(-.06,.52,-.78)}, Port = V(.12,.31,-.36),
 		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)},
 		Keep = {HoloLens = true, Reticle = true},
 	},
@@ -118,7 +119,7 @@ M.Specs = {
 		Sight = V(0,.692,-.46), Muzzle = V(0,.322,-1.75), LeftPose = "Support", LeftHand = CFrame.new(-.02,.21,-1.02), Mag = "Mag",
 		Reticle = {part = "Reticle", color = Color3.fromRGB(255, 60, 50)}, Keep = {Lens = true, Reticle = true},
 		Moves = {Bolt = {d = V(0,0,.3), lock = true}, Charge = {d = V(0,0,.3)}, Trigger = {pivot = V(0,.11,-.16), turn = 14}},
-		Finish = {how = "Catch", pose = "Hold", hand = CFrame.new(-.2,.24,-.36)}, Port = V(.1,.35,-.43),
+		Finish = {how = "Pull", part = "Charge", pose = "Hold", hand = CFrame.new(-.1,.5,.02)}, Port = V(.1,.35,-.43),
 	},
 	AK12 = {
 		parts = {
@@ -156,7 +157,7 @@ M.Specs = {
 		Sight = V(0,.435,-.32), Muzzle = V(0,.265,-3.08), LeftPose = "Support", LeftHand = CFrame.new(-.02,.0,-1.5),
 		RightHand = CFrame.new(0,.1,.2) * CFrame.Angles(math.rad(-42),0,0) * CFrame.new(0,.1,-.08),
 		Moves = {Bolt = {d = V(0,0,.32)}, Pump = {d = V(0,0,.42)}, Trigger = {pivot = V(0,.08,-.17), turn = 14}},
-		Port = V(.12,.26,-.6), Feed = CFrame.new(0,.05,-.58) * CFrame.Angles(math.rad(8),0,0), FeedPush = .3, FeedHand = CFrame.new(-.02,.02,.1) * CFrame.Angles(math.rad(-60),0,0),
+		Port = V(.12,.26,-.6), Feed = CFrame.new(0,.05,-.58) * CFrame.Angles(math.rad(8),0,0), FeedPush = .3, FeedHand = CFrame.new(-.03,.0,.02) * CFrame.Angles(math.rad(-38),0,math.rad(12)),
 	},
 	TCSG12 = {
 		parts = {
@@ -185,7 +186,8 @@ M.Specs = {
 			{"FrontDot", V(.012,.012,.005), V(0,.43,-.696), 0, "glow", NEO},
 		},
 		Sight = V(0,.43,.08), Muzzle = V(0,.3,-.8), LeftPose = "Hold", LeftHand = CFrame.new(-.05,-.04,-.05), Mag = "Mag",
-		Keep = {FrontDot = true},
+		Keep = {FrontDot = true}, Port = V(.08,.36,-.28), Finish = {how = "Catch", pose = "Hold", hand = CFrame.new(-.09,.06,-.09)},
+		Moves = {Slide = {d = V(0,0,.19), lock = true}, FrontDot = {d = V(0,0,.19), lock = true}, Front = {d = V(0,0,.19), lock = true}, RearL = {d = V(0,0,.19), lock = true}, RearR = {d = V(0,0,.19), lock = true}},
 	},
 }
 
@@ -195,10 +197,15 @@ for _, spec in pairs(M.Specs) do -- the firing hand goes round the Grip part
 	end
 end
 
--- how a long gun is turned while its magazine is changed; the F2's sits behind the grip, so that gun is held further out
-local PRESENT = CFrame.new(-.2, .2, -.2) * CFrame.Angles(math.rad(26), math.rad(8), math.rad(-34))
+-- how a gun is held while its magazine is changed: near its ready position, tipped just far enough to see the well.
+-- PresentBolt = the same while the bolt is worked at the end (left out: about half of Present)
+local PRESENT = CFrame.new(-.05, .07, -.04) * CFrame.Angles(math.rad(15), math.rad(5), math.rad(-17))
 for _, id in ipairs({"Ridgeback", "M4", "R4C", "AK12", "TCSG12"}) do M.Specs[id].Present = PRESENT end
-M.Specs.F2.Present = CFrame.new(-.3, .62, -1.35) * CFrame.Angles(math.rad(30), math.rad(10), math.rad(-38))
+M.Specs.F2.Present = CFrame.new(-.10, .42, -.88) * CFrame.Angles(math.rad(23), math.rad(10), math.rad(-27)) -- its magazine is behind the grip
+M.Specs.Hornet.Present = CFrame.new(-.05, .20, -.10) * CFrame.Angles(math.rad(17), math.rad(7), math.rad(-18))
+M.Specs.Warden.Present = CFrame.new(-.06, .16, -.08) * CFrame.Angles(math.rad(20), math.rad(8), math.rad(-16))
+M.Specs.M590A1.Present = CFrame.new(-.05, .12, -.06) * CFrame.Angles(math.rad(14), math.rad(6), math.rad(-26))
+M.Specs.M590A1.PresentPort = CFrame.new(-.05, .10, -.10) * CFrame.Angles(math.rad(18), math.rad(3), math.rad(12)) -- first shell in through the port
 
 -- Optics are shrunk about their foot on the rail (so they stay mounted) to block less of the screen.
 -- The Sight point moves with them, so ADS still lines the reticle up with the crosshair.

@@ -79,13 +79,19 @@ local function dust(at, color, n, size, speed)
 end
 local function isProtected(p) return p:GetAttribute("Reinforced") == true and not D.SoftFace(p) end -- the wall in front of the steel still breaks (Reinforcement)
 
-function D.spark(pos, normal)
+function D.spark(pos, normal) -- a few specks thrown off (bullets make their own on each screen: Guns/ShotFx)
 	local a = Instance.new("Part")
 	a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false; a.CastShadow = false
-	a.Size = Vector3.new(0.25,0.25,0.25); a.Material = Enum.Material.Neon; a.Color = Color3.fromRGB(255,200,120)
-	a.CFrame = CFrame.new(pos + (normal or Vector3.zero)*0.05)
+	a.Size = Vector3.new(0.05,0.05,0.05); a.Transparency = 1
+	a.CFrame = normal and normal.Magnitude > 0.5 and CFrame.lookAt(pos + normal * 0.05, pos + normal) or CFrame.new(pos)
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"; pe.LightEmission = 1; pe.LightInfluence = 0
+	pe.Color = ColorSequence.new(Color3.fromRGB(255, 214, 150)); pe.Size = NumberSequence.new(0.07, 0)
+	pe.Lifetime = NumberRange.new(0.08, 0.22); pe.Speed = NumberRange.new(6, 16); pe.SpreadAngle = Vector2.new(60, 60)
+	pe.Acceleration = Vector3.new(0, -60, 0); pe.EmissionDirection = Enum.NormalId.Front; pe.Rate = 90; pe.Parent = a
 	a.Parent = workspace
-	Debris:AddItem(a, 0.08)
+	task.delay(0.08, function() pe.Enabled = false end)
+	Debris:AddItem(a, 0.4)
 end
 
 -- Collision groups. Barricade slats are their own colliders (no invisible Blocker): a slat collides only

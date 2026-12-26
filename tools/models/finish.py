@@ -49,11 +49,12 @@ class Art:
         if kind == 'slot': c, q = math.cos(math.radians(ang)) * r * .8, math.sin(math.radians(ang)) * r * .8; s.line(side, [(z - c, y - q), (z + c, y + q)], .008, -.9, None, x)
         else: s.poly(side, [(z + r * .55 * math.cos(math.radians(60 * i + ang)), y + r * .55 * math.sin(math.radians(60 * i + ang))) for i in range(6)], -1, None, x)
     def text(s, side, t, z, y, h=.03, d=-.5, paint=None, x=0, ang=0): # centred, reads the right way round from that side
+        h = max(h, .025); d *= .55 # smaller than this the picture can't hold it
         f = ImageFont.truetype(FONT, max(6, int(h * PPU * 1.35)))
         def fn(dr, m, row):
             b = f.getbbox(t); i = Image.new('L', (b[2] - b[0] + 4, b[3] - b[1] + 4)); ImageDraw.Draw(i).text((2 - b[0], 2 - b[1]), t, 255, f)
             if row == 'R': i = i.transpose(Image.FLIP_LEFT_RIGHT)
-            if row == 'T': i = i.transpose(Image.ROTATE_90).transpose(Image.FLIP_LEFT_RIGHT)
+            if row == 'T': i = i.transpose(Image.ROTATE_270).transpose(Image.FLIP_LEFT_RIGHT)
             if ang: i = i.rotate(ang if row != 'R' else -ang, expand=True)
             a, c = s._px(row, z, y); m.paste(i, (int(a - i.width / 2), int(c - i.height / 2)))
         s._do(side, fn, d, paint, x)
@@ -116,12 +117,14 @@ def mat(name, color, rough=.5, metal=0, wear=.5, edge=None, camo=None, cscale=2.
     row = op('ADD', op('MULTIPLY', ys, op('SUBTRACT', 1, top)), op('MULTIPLY', yt, top))
     uv = node('ShaderNodeCombineXYZ'); L.new(op('MULTIPLY', op('SUBTRACT', z, ZR[0]), PPU / W), uv.inputs[0]); L.new(op('SUBTRACT', 1, op('DIVIDE', row, H)), uv.inputs[1])
     def art(f):
+        if not os.path.exists(f'{WORK}/{f}'): Image.new('RGB', (W, H)).save(f'{WORK}/{f}') # nothing drawn
         t = node('ShaderNodeTexImage', extension='CLIP', interpolation='Linear'); t.image = bpy.data.images.get(f) or bpy.data.images.load(f'{WORK}/{f}'); L.new(uv.outputs[0], t.inputs[0])
         if f == 'art-m.png': t.image.colorspace_settings.name = 'Non-Color'
         return t
     am = node('ShaderNodeSeparateColor'); L.new(art('art-m.png').outputs[0], am.inputs[0]); ink = art('art-p.png').outputs[0]
     out_ = op('ADD', op('MULTIPLY', op('MULTIPLY', op('ABSOLUTE', x), 2), op('SUBTRACT', 1, top)), op('MULTIPLY', y, top))
     use = op('MULTIPLY', use, op('GREATER_THAN', op('ADD', out_, .012), am.outputs[2]))
+    use = op('MULTIPLY', use, op('MAXIMUM', op('SUBTRACT', 1, top), op('LESS_THAN', y, op('ADD', am.outputs[2], .03)))) # what's drawn on top is for that height only
     painted = op('MULTIPLY', am.outputs[0], use)
     cutin = op('MULTIPLY', op('SUBTRACT', am.outputs[1], .502), op('MULTIPLY', use, 2)) # -1..1
     # --- colour
@@ -225,7 +228,7 @@ def cull(o, groups, name=None):
     bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); n0 = sum(len(f.verts) - 2 for f in bm.faces)
     bmesh.ops.delete(bm, geom=[bm.faces[j] for j in dead], context='FACES'); n1 = sum(len(f.verts) - 2 for f in bm.faces); bm.to_mesh(me); bm.free(); me.update()
     print(f'  hidden faces gone: {n0} -> {n1} triangles')
-def unwrap(o, eyes, margin=.0022, ang=62):
+def unwrap(o, eyes, margin=.0016, ang=62):
     """eyes = where the first-person camera is, in the gun's own space. Faces it sees close up get up to three times the pixels."""
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.context.scene.tool_settings.use_uv_select_sync = False
     bpy.ops.uv.smart_project(angle_limit=math.radians(ang), island_margin=0, area_weight=.0, correct_aspect=True, scale_to_bounds=False)

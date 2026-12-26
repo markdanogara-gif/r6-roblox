@@ -7,7 +7,7 @@
 -- Glass cracks on the first bullets and breaks after a few (D.GLASS); one punch, vault or blast breaks it at once.
 -- Hatch: charges and melee only.
 -- Barricades: 12 horizontal planks; each plank breaks on its own (see BARRICADE below).
--- Anything with attribute Reinforced = true never breaks. Frames / Brick / Floor never break.
+-- Steel plates (attribute Reinforced = true) never break; the wall they're on still does, from its open side. Frames / Brick / Floor never break.
 local Debris = game:GetService("Debris")
 local CS = game:GetService("CollectionService")
 local D = {}
@@ -69,7 +69,7 @@ local function dust(at, color, n, size, speed)
 	pe.Drag = 4; pe.Enabled = false; pe.Parent = at
 	pe:Emit(n)
 end
-local function isProtected(p) return p:GetAttribute("Reinforced") == true end
+local function isProtected(p) return p:GetAttribute("Reinforced") == true and not D.SoftFace(p) end -- the wall in front of the steel still breaks (Reinforcement)
 
 function D.spark(pos, normal)
 	local a = Instance.new("Part")
@@ -1401,6 +1401,7 @@ local function blastWall(data, pos, radius, normal, square)
 	local front = ct >= 0 and 1 or -1
 	if normal and math.abs(normal:Dot(tW)) > 0.5 then front = normal:Dot(tW) > 0 and 1 or -1 end
 	local push = tW * -front
+	if data.panel:GetAttribute("Reinforced") and not square then push = -push end -- steel behind it: everything comes back out
 	local dt = math.max(0, math.abs(ct) - data.thick / 2)
 	local r = dt < radius and math.sqrt(radius * radius - dt * dt) or 0
 	if r < 0.3 then return end
@@ -2103,20 +2104,26 @@ function D.BarricadeRemoveFinish(m, crow)
 end
 
 -- ===== Reinforcement =====
--- Our own design: dark ribbed steel sheet, red clamp plates with bolt discs,
--- and a hydraulic bar across the middle that extends and locks when the hold finishes.
-local TweenService = game:GetService("TweenService")
-local STEEL = Color3.fromRGB(44,48,52)
-local RED = Color3.fromRGB(150,38,34)
-local BRASS = Color3.fromRGB(196,140,52)
+-- The steel is made of plain parts by Guns/Plate, which also has the timeline; every client dresses them and moves them while
+-- it goes up (ReinforceClient). Here: where it goes, locking it in, what bullets and blasts do to it, and hard breaches.
+-- The wall keeps its own face on the far side, with the anchors opened on it. That face, its lath and studs still break
+-- from there and show the steel, which only gets marked. A hard breach charge is the one thing that goes through.
+local Plate = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Plate"))
+local plateOf = {} -- plate model -> its wall
+local onWall = {}  -- wall -> {m = plate model, frame, soot = {}, hits = {}}
 
 -- Where the plate goes. Returns final CFrame (local +Z points away from the wall, toward the reinforcer), width, height, isHatch
 function D.PlateFrame(part, fromPos)
 	local cf, s = part.CFrame, part.Size
 	if part:GetAttribute("Hatch") then
-		-- hatch: plate sits underneath, facing down
-		local pos = part.Position - Vector3.yAxis * (s.Y/2 + 0.05)
-		return CFrame.fromMatrix(pos, cf.RightVector, -cf.LookVector, -Vector3.yAxis), s.X, s.Z, true
+		-- hatch: flat on top of it, or underneath if that's where you are. It runs out away from you
+		local n = fromPos.Y >= part.Position.Y and Vector3.yAxis or -Vector3.yAxis
+		local away = (part.Position - fromPos) * Vector3.new(1, 0, 1)
+		local ax, az = cf.RightVector, cf.LookVector
+		local up, w, h = az, s.X, s.Z
+		if math.abs(away:Dot(ax)) > math.abs(away:Dot(az)) then up, w, h = ax, s.Z, s.X end
+		if away:Dot(up) < 0 then up = -up end
+		return CFrame.fromMatrix(part.Position + n * (s.Y / 2 + 0.05), up:Cross(n), up, n), w, h, true
 	end
 	-- walls are built with thickness on local Z
 	local n = cf.LookVector
@@ -2126,186 +2133,163 @@ function D.PlateFrame(part, fromPos)
 	return CFrame.fromMatrix(pos, right, Vector3.yAxis, n), s.X, s.Y, false
 end
 
-local function mk(model, name, size, cf, color, mat, shape)
-	local p = Instance.new("Part")
-	p.Name = name; p.Anchored = true; p.CanCollide = false; p.CastShadow = true
-	p.Size = size; p.CFrame = cf; p.Color = color; p.Material = mat or Enum.Material.Metal
-	if shape then p.Shape = shape end
-	p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
-	p:SetAttribute("Reinforced", true)
-	p.Parent = model
-	return p
-end
+-- t: how thick the wall is; seed: the same wall always gets the same clips and anchors
+function D.BuildPlate(w, h, t, seed) return Plate.Build(w, h, t, seed) end
+function D.PlateSeed(part) local p = part.Position; return math.floor(p.X * 7 + p.Y * 13 + p.Z * 17) end
 
--- Builds the plate at the origin. Every part stores its plate-local CFrame in attribute "L";
--- moving parts (lever, rod) carry a Role. D.Pose places everything for a hold progress k (0..1).
-local function piece(m, name, size, L, color, mat, shape, role)
-	local p = mk(m, name, size, L, color, mat, shape)
-	p:SetAttribute("L", L)
-	if role then p:SetAttribute("Role", role) end
-	return p
-end
--- tall parts are cut into <=1 stud pieces so the plate can slide up out of the floor cleanly
-local function vsplit(m, name, size, L, color, mat)
-	local n = math.max(1, math.ceil(size.Y / 0.5 - 1e-6))
-	local seg = size.Y / n
-	for i = 0, n - 1 do
-		piece(m, name, Vector3.new(size.X, seg, size.Z), L * CFrame.new(0, -size.Y/2 + seg*(i + 0.5), 0), color, mat)
-	end
-end
-local DISC = CFrame.Angles(0, math.rad(90), 0) -- cylinder facing the viewer
-
-function D.BuildPlate(w, h)
-	local m = Instance.new("Model"); m.Name = "Reinforcement"
-	vsplit(m, "Sheet", Vector3.new(w, h, 0.14), CFrame.new(0, 0, 0.07), STEEL, Enum.Material.DiamondPlate)
-	-- horizontal corrugation ribs
-	local ribs = math.floor(h / 0.5)
-	for i = 0, ribs - 1 do
-		local y = -h/2 + 0.25 + i * (h - 0.5) / math.max(1, ribs - 1)
-		piece(m, "Rib", Vector3.new(w - 0.08, 0.2, 0.14), CFrame.new(0, y, 0.18), Color3.fromRGB(82,88,94), Enum.Material.Metal)
-	end
-	-- red clamp plates with bolts, staggered; middle band left clear for the jack
-	local rows = math.max(2, math.floor(h / 1.6))
-	for r = 0, rows - 1 do
-		local y = -h/2 + 0.8 + r * (h - 1.6) / math.max(1, rows - 1)
-		if math.abs(y) > 0.9 then
-			local cols = math.max(2, math.floor(w / 2.2))
-			for c2 = 0, cols - 1 do
-				local x = -w/2 + 0.8 + c2 * (w - 1.6) / math.max(1, cols - 1) + ((r % 2 == 0) and 0.35 or -0.35)
-				x = math.clamp(x, -w/2 + 0.6, w/2 - 0.6)
-				piece(m, "Clamp", Vector3.new(1.0, 0.42, 0.1), CFrame.new(x, y, 0.33), RED, Enum.Material.Metal)
-				piece(m, "Clamp", Vector3.new(0.7, 0.3, 0.1), CFrame.new(x, y + 0.3, 0.33), RED, Enum.Material.Metal)
-				for _, bx in ipairs({-0.42, 0.42}) do
-					piece(m, "Bolt", Vector3.new(0.08, 0.16, 0.16), CFrame.new(x + bx, y, 0.42) * DISC, Color3.fromRGB(40,40,42), Enum.Material.Metal, Enum.PartType.Cylinder)
-				end
-			end
-		end
-	end
-	-- red edge rails
-	for _, x in ipairs({-w/2 + 0.12, w/2 - 0.12}) do
-		vsplit(m, "Rail", Vector3.new(0.24, h, 0.3), CFrame.new(x, 0, 0.22), RED, Enum.Material.Metal)
-	end
-	-- red top and bottom edges (the top edge is what you see rising first)
-	piece(m, "Rail", Vector3.new(w, 0.3, 0.3), CFrame.new(0, h/2 - 0.15, 0.22), RED, Enum.Material.Metal)
-	piece(m, "Rail", Vector3.new(w, 0.3, 0.3), CFrame.new(0, -h/2 + 0.15, 0.22), RED, Enum.Material.Metal)
-	-- hydraulic jack across the middle: left mount, housing, brass collar, hub with lever, rod extends right
-	local x0 = -w/2 + 0.4
-	local hubX = math.min(w/2 - 1.6, 0.55)
-	piece(m, "Mount", Vector3.new(0.14, 0.75, 0.75), CFrame.new(x0, 0, 0.5) * DISC, Color3.fromRGB(105,105,100), Enum.Material.Metal, Enum.PartType.Cylinder)
-	local hEnd = hubX - 0.75
-	piece(m, "Housing", Vector3.new(hEnd - x0, 0.42, 0.42), CFrame.new((x0 + hEnd)/2, 0, 0.55), Color3.fromRGB(165,160,145), Enum.Material.Metal, Enum.PartType.Cylinder)
-	piece(m, "Collar", Vector3.new(0.2, 0.52, 0.52), CFrame.new(hEnd, 0, 0.55), BRASS, Enum.Material.Metal, Enum.PartType.Cylinder)
-	piece(m, "Hub", Vector3.new(1.1, 0.62, 0.5), CFrame.new(hubX - 0.15, 0, 0.55), Color3.fromRGB(64,66,60), Enum.Material.Metal)
-	piece(m, "HubCap", Vector3.new(0.12, 0.5, 0.5), CFrame.new(hubX, 0, 0.86) * DISC, RED, Enum.Material.Metal, Enum.PartType.Cylinder)
-	-- lever (swings on the hub cap)
-	piece(m, "Lever", Vector3.new(2.6, 0.16, 0.16), CFrame.new(), RED, Enum.Material.Metal, nil, "Lever"):SetAttribute("Off", 1.35)
-	piece(m, "LeverSleeve", Vector3.new(0.8, 0.24, 0.24), CFrame.new(), BRASS, Enum.Material.Metal, Enum.PartType.Cylinder, "Lever"):SetAttribute("Off", 0.5)
-	-- rod + right mount
-	piece(m, "Rod", Vector3.new(0.3, 0.24, 0.24), CFrame.new(), Color3.fromRGB(195,195,200), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, "Rod")
-	piece(m, "RodTip", Vector3.new(0.14, 0.75, 0.75), CFrame.new(), Color3.fromRGB(105,105,100), Enum.Material.Metal, Enum.PartType.Cylinder, "RodTip")
-	m:SetAttribute("Pivot", Vector3.new(hubX, 0, 0.92))
-	m:SetAttribute("RodStart", hubX + 0.4)
-	m:SetAttribute("RodFull", (w/2 - 0.4) - (hubX + 0.4))
-	return m
-end
-
--- Timeline (5 s hold, seconds = k * 5), Siege-style and deliberate:
---   0.0-1.2s  carried in front of you, folded down (compressed), leaning back toward you, gentle sway
---   1.2-1.6s  pressed flat against the wall
---   1.6-2.6s  lifted into place: it extends up and down to full height (slow ease-out)
---   2.6-3.6s  hands work the jack
---   3.6-4.6s  lever pushed up from ~20 deg to vertical, rod extends to the far edge
---   4.6-5.0s  hold; locks on completion
--- The plate is visible the whole time. Model attribute "Carry" = how far from the wall it starts (studs).
-local FOLD = 0.3
-local function sm(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
+-- everything in its place at hold progress k (0..1)
 function D.Pose(m, cf, w, h, isHatch, k)
-	local T = k * 5
-	local base, f = nil, 1
-	if isHatch then
-		local s = math.clamp((T - 1.2) / 1.4, 0, 1); s = 1 - (1 - s)^3
-		base = cf * CFrame.new(0, 0, 3 * (1 - s))
-	else
-		local carry = m:GetAttribute("Carry") or 2
-		local press = sm((T - 1.2) / 0.4)
-		local ext = math.clamp((T - 1.6) / 1.0, 0, 1); ext = 1 - (1 - ext)^3
-		f = FOLD + (1 - FOLD) * ext
-		local carried = 1 - press
-		local approach = sm(T / 1.2)
-		local dz = (carry + 0.6 - (carry + 0.1) * approach) * carried -- walks in to 0.5 from the wall, then pressed flat
-		local yOff = (-h/2 + 1.6) * (1 - ext) + math.sin(T * 7) * 0.06 * carried
-		local tilt = math.rad(10) * carried
-		base = cf * CFrame.new(0, yOff, dz) * CFrame.Angles(tilt, 0, 0)
-	end
-	local lv = math.clamp((k - 0.72) / 0.2, 0, 1); lv = lv * lv * (3 - 2 * lv)
-	local theta = math.rad(20 + 70 * lv)
-	local pivot = m:GetAttribute("Pivot")
-	local rodStart, rodFull = m:GetAttribute("RodStart"), m:GetAttribute("RodFull")
-	local rodLen = 0.3 + (rodFull - 0.3) * lv
-	local floorY = cf.Position.Y - h/2
+	local t = k * Plate.HOLD
+	local f, base = Plate.Height(t), cf * Plate.Base(h, t, m:GetAttribute("Carry"))
 	local parts, cfs = {}, {}
 	for _, p in ipairs(m:GetChildren()) do
-		if p:IsA("BasePart") then
-			local L = p:GetAttribute("L")
-			if f ~= 1 then L = CFrame.new(L.X, L.Y * f, L.Z) * L.Rotation end
-			local role = p:GetAttribute("Role")
-			if role == "Lever" then
-				L = CFrame.new(pivot) * CFrame.Angles(0, 0, theta) * CFrame.new(p:GetAttribute("Off"), 0, 0)
-			elseif role == "Rod" then
-				L = CFrame.new(rodStart + rodLen/2, 0, 0.55)
-				p.Size = Vector3.new(rodLen, p.Size.Y, p.Size.Z)
-			elseif role == "RodTip" then
-				L = CFrame.new(rodStart + rodLen, 0, 0.5) * DISC
-			end
-			local wcf = base * L
-			table.insert(parts, p); table.insert(cfs, wcf)
-			if not isHatch then p.Transparency = (wcf.Position.Y < floorY) and 1 or 0 end
+		local rec = p:IsA("BasePart") and Plate.Record(p)
+		if rec then
+			local L, size, clear = Plate.Place(rec, h, t, f)
+			if size then p.Size = size end
+			if p.Transparency ~= clear then p.Transparency = clear end
+			table.insert(parts, p); table.insert(cfs, base * L)
 		end
 	end
 	workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
--- Attacker side: pale plywood skin over the wall with a grid of four-point star bolt heads.
-local PLY = Color3.fromRGB(236,210,158)
-local BOLT = Color3.fromRGB(78,58,42)
-function D.BuildFarSide(m, part, cf, w, h)
-	local t = part:GetAttribute("Hatch") and part.Size.Y or part.Size.Z
-	local pos = cf.Position - cf.ZVector * (t + 0.1)
-	local far = CFrame.fromMatrix(pos, -cf.XVector, cf.YVector, -cf.ZVector)
-	local skin = mk(m, "Plywood", Vector3.new(w, h, 0.05), far * CFrame.new(0, 0, 0.025), PLY, Enum.Material.Wood)
-	skin.CanCollide = false
-	-- sparse, slightly irregular scatter (~2.3 studs apart), same pattern every time for the same wall
-	local p0 = part.Position
-	local rng = Random.new(math.floor(p0.X * 7 + p0.Y * 13 + p0.Z * 17))
-	local cols = math.max(2, math.floor(w / 2.3))
-	local rows = math.max(2, math.floor(h / 2.0))
-	for r = 0, rows - 1 do
-		for c = 0, cols - 1 do
-			local x = -w/2 + w * (c + 0.5) / cols + ((r % 2 == 0) and -0.45 or 0.45) + rng:NextNumber(-0.35, 0.35)
-			local y = -h/2 + h * (r + 0.5) / rows + rng:NextNumber(-0.4, 0.4)
-			if math.abs(x) < w/2 - 0.35 and math.abs(y) < h/2 - 0.35 then
-				local base = far * CFrame.new(x, y, 0.07)
-				-- four-point star: two thin crossed spikes + a small diamond centre
-				mk(m, "BoltStar", Vector3.new(0.5, 0.07, 0.04), base, BOLT, Enum.Material.Metal)
-				mk(m, "BoltStar", Vector3.new(0.07, 0.5, 0.04), base, BOLT, Enum.Material.Metal)
-				mk(m, "BoltStar", Vector3.new(0.16, 0.16, 0.05), base * CFrame.Angles(0, 0, math.rad(45)), BOLT, Enum.Material.Metal)
+-- Start an animated hold: the server leaves it in the first pose, the clients play the rest (by: who's doing it)
+function D.PlateStart(m, cf, w, h, isHatch, by)
+	D.Pose(m, cf, w, h, isHatch, 0)
+	m:SetAttribute("Frame", cf); m:SetAttribute("Hatch", isHatch or nil)
+	m:SetAttribute("By", by); m:SetAttribute("T0", workspace:GetServerTimeNow())
+	CS:AddTag(m, "Reinforcement")
+end
+
+-- Lock the plate in: final pose, solid.
+function D.LockPlate(m, cf, part, w, h)
+	D.Pose(m, cf, w, h, false, 1)
+	for _, p in ipairs(m:GetChildren()) do if p:IsA("BasePart") then p.CanCollide = p.Name == "Sheet" end end
+	m:SetAttribute("Frame", cf); m:SetAttribute("Locked", true)
+	if not CS:HasTag(m, "Reinforcement") then CS:AddTag(m, "Reinforcement") end
+end
+
+-- ----- what breaks in front of the steel -----
+local blastAt -- while a blast is being worked out: where it went off
+-- the wall behind a plate can be broken, except by a blast on the steel's own side
+function D.SoftFace(p)
+	local e = onWall[p]
+	return e ~= nil and isSoft(p) and not (blastAt and e.frame:PointToObjectSpace(blastAt).Z > -0.05)
+end
+local function hitSteel(e, pos, dir) -- the steel a bullet going that way meets, or nil (a hard breach went through there)
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Include; rp.FilterDescendantsInstances = {e.m}
+	return workspace:Raycast(pos - dir * 0.05, dir * 4, rp)
+end
+local steelMarks = {}
+local function steelMark(part, pos, normal, dir, seed) -- a dent with a bright scrape; the clients paint it (ReinforceClient)
+	local folder = workspace:FindFirstChild("BulletHoles")
+	if not folder then folder = Instance.new("Folder"); folder.Name = "BulletHoles"; folder.Parent = workspace end
+	local p = Instance.new("Part")
+	p.Name = "SteelDent"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	p.Transparency = 1; p.Size = Vector3.new(0.24, 0.24, 0.01)
+	p.CFrame = Plate.Dent(pos, normal, dir)
+	p:SetAttribute("Shot", seed or math.random(1, 2 ^ 30))
+	p.Parent = folder
+	CS:AddTag(p, "SteelDent")
+	table.insert(steelMarks, p)
+	if #steelMarks > 120 then table.remove(steelMarks, 1):Destroy() end
+	part.Destroying:Once(function() p:Destroy() end)
+end
+local plainMark = D.HardMark
+function D.HardMark(part, pos, normal, dir, seed)
+	if plankOf[part] or onWall[part] or part.Name == "BoltStar" then return end -- the plaster over a plate has its own bullet holes
+	if plateOf[part.Parent] then steelMark(part, pos, normal, dir, seed) else plainMark(part, pos, normal, dir, seed) end
+end
+-- marks made on the steel through the plaster, shown once the plaster over them is gone
+local function showHits(wall, e)
+	local data = panels[wall]
+	if not data or not data.built then return end
+	local near = data.cf:VectorToWorldSpace(data.tA):Dot(e.frame.ZVector) > 0 and 1 or -1
+	for i = #e.hits, 1, -1 do
+		local x = e.hits[i]
+		local lp = data.cf:PointToObjectSpace(x[2])
+		if not onSkin(data, near, lp:Dot(data.uA), lp:Dot(data.vA)) and not onSkin(data, -near, lp:Dot(data.uA), lp:Dot(data.vA)) then
+			table.remove(e.hits, i)
+			if x[1].Parent then steelMark(x[1], x[2], x[3], x[4]) end
+		end
+	end
+end
+-- a hatch's own wood, knocked off the steel
+local function strip(wall, push)
+	if wall.Transparency >= 1 then return end
+	debrisFrom(wall, 6, push)
+	splinters(wall.CFrame, wall.Color, 10, push)
+	wall.Transparency = 1; wall.CanCollide = false; wall.CanQuery = false; wall.CanTouch = false
+end
+
+local damage = D.Damage
+function D.Damage(part, pos, kind, dir, seed)
+	if part and part.Name == "BoltStar" and plateOf[part.Parent] and dir and dir.Magnitude > 0 then -- an anchor's petals are thin: what's behind them gets it
+		local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {part.Parent}
+		local hit = workspace:Raycast(pos - dir.Unit * 0.02, dir.Unit * 2, rp)
+		if not hit then D.spark(pos); return false end
+		part, pos = hit.Instance, hit.Position
+	end
+	local info = part and plankOf[part]
+	local wall = info and info.data.panel or part
+	local e = wall and onWall[wall]
+	if not e then return damage(part, pos, kind, dir, seed) end
+	if wall:GetAttribute("Hatch") then
+		if kind == "melee" then strip(wall, -(dir or Vector3.zero)) else D.spark(pos) end
+		return false
+	end
+	local steel = dir and dir.Magnitude > 0 and hitSteel(e, pos, dir.Unit)
+	local soft = damage(part, pos, kind, dir, seed)
+	if not steel then return soft end
+	if kind == "bullet" then
+		table.insert(e.hits, {steel.Instance, steel.Position, steel.Normal, dir.Unit})
+		if #e.hits > 60 then table.remove(e.hits, 1) end
+	else D.spark(steel.Position, steel.Normal) end
+	showHits(wall, e)
+	return false -- it stops at the steel
+end
+local blast = D.Blast
+function D.Blast(pos, radius, opts)
+	blastAt = pos
+	local ok, err = pcall(blast, pos, radius, opts)
+	blastAt = nil
+	if not ok then warn("Destruction: " .. tostring(err)) end
+	for wall, e in pairs(onWall) do
+		local at = e.frame:PointToObjectSpace(pos)
+		local s = e.size
+		local dx, dy = math.max(0, math.abs(at.X) - s.X / 2), math.max(0, math.abs(at.Y) - s.Y / 2)
+		if at.Z < -0.05 and dx * dx + dy * dy + at.Z * at.Z < radius * radius then
+			if wall:GetAttribute("Hatch") then
+				if not (opts and opts.noHatch) then strip(wall, -e.frame.ZVector) end
+			else
+				-- anchors in the blast are sheared off, and the bared steel is burnt
+				local r2 = radius * radius - at.Z * at.Z
+				for _, p in ipairs(e.m:GetChildren()) do
+					if p.Name == "BoltStar" then
+						local l = e.frame:PointToObjectSpace(p.Position)
+						if (l.X - at.X) ^ 2 + (l.Y - at.Y) ^ 2 < r2 then
+							local b = flyPart(Vector3.new(0.4, 0.09, 0.06), p.CFrame, p.Color, Enum.Material.Metal, -e.frame.ZVector, 18, 12, 4)
+							landLater(b, 2, D.RUBBLE.Stay)
+							p:Destroy()
+						end
+					end
+				end
+				local data = panels[wall]
+				if data and data.decor then
+					local sheet = sootSheet(e.frame * CFrame.new(0, 0, -0.045), -1, s.X, s.Y, at.X, at.Y, math.sqrt(r2) * 1.15, D.SOOT.Back, function() return 0.1 end, {}, data.decor)
+					if sheet then table.insert(e.soot, sheet.part) end
+					if #e.soot > 3 then table.remove(e.soot, 1):Destroy() end
+				end
+				showHits(wall, e)
 			end
 		end
 	end
 end
 
--- Lock the plate in: final pose, solid, bolts through to the other side.
-function D.LockPlate(m, cf, part, w, h)
-	local isHatch = part and part:GetAttribute("Hatch") or false
-	D.Pose(m, cf, w, h, isHatch, 1)
-	for _, p in ipairs(m:GetChildren()) do if p:IsA("BasePart") then p.Transparency = 0; p.CanCollide = (p.Name == "Sheet") end end
-	if part and w then D.BuildFarSide(m, part, cf, w, h) end
-	m:SetAttribute("Frame", cf)
-end
-
--- Hard breach: a square hole with rounded corners (r = half its width) through a reinforced wall, steel, plywood and all (a reinforced hatch goes completely).
+-- Hard breach: a square hole with rounded corners (r = half its width) through a reinforced wall, steel and all (a reinforced hatch goes completely).
 -- The rest of the wall stays reinforced. Returns true if there was a reinforced wall at pos.
-local plateOf = {} -- plate model -> its wall
+local BURNT = Color3.fromRGB(22, 19, 18)
 local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own frame
 	local frame = m:GetAttribute("Frame")
 	for _, p in ipairs(m:GetChildren()) do
@@ -2318,20 +2302,34 @@ local function cutPlate(m, c, r) -- c: the hole's middle in the plate's own fram
 			local x, y = L.X - c.X, L.Y - c.Y
 			local dy = math.max(0, math.abs(y) - h / 2) -- its nearest line to the middle of the hole
 			if dy < r and math.abs(x) - w / 2 < GEOM.squareHalf(r, dy) then
-				local plain = math.max(math.abs(R.X), math.abs(R.Y)) > 0.99 and math.max(math.abs(U.X), math.abs(U.Y)) > 0.99 and p.Shape == Enum.PartType.Block
-				if plain and (w > 1.5 or h > 1.5 or p.Name == "Sheet") then -- long pieces keep their ends
-					local n = math.max(1, math.ceil(h / 0.17))
-					for i = 1, n do
-						local y0, hh = y - h / 2 + (i - 0.5) * h / n, h / n
-						local half = GEOM.squareHalf(r, y0)
-						if half > 0 then half += math.random() * 0.05 end
-						for _, side in ipairs(half > 0 and {{x - w / 2, math.min(x + w / 2, -half)}, {math.max(x - w / 2, half), x + w / 2}} or {{x - w / 2, x + w / 2}}) do
-							if side[2] - side[1] > 0.04 then
-								local q = p:Clone()
-								q.Size = Vector3.new(side[2] - side[1], hh, math.abs(Z.Z) * s.Z)
-								q.CFrame = frame * CFrame.new(c.X + (side[1] + side[2]) / 2, c.Y + y0, L.Z)
-								if half > 0 and p.Name == "Sheet" then q.Color = p.Color:Lerp(Color3.fromRGB(16, 14, 13), 0.45) end
-								q.Parent = m
+				local plain = math.max(math.abs(R.X), math.abs(R.Y)) > 0.99 and math.max(math.abs(U.X), math.abs(U.Y)) > 0.99
+				if plain and (w > 1.5 or h > 1.5 or p.Name == "Sheet" or p.Name == "Rail") then -- long pieces keep their ends
+					-- a slat is cut straight through; only where the corner curves across it is it cut in thinner strips
+					local steps = math.max(1, math.ceil(h / 0.3))
+					for i = 1, steps do
+						local y0, hh = y - h / 2 + (i - 0.5) * h / steps, h / steps
+						local a, b = GEOM.squareHalf(r, y0 - hh / 2), GEOM.squareHalf(r, y0 + hh / 2)
+						local fine = math.abs(a - b) > 0.1 and 3 or 1
+						for j = 1, fine do
+							local yy, hf = y0 - hh / 2 + (j - 0.5) * hh / fine, hh / fine
+							local half = GEOM.squareHalf(r, yy)
+							if half > 0 then half += math.random() * 0.06 end
+							for side, e in ipairs(half > 0 and {{x - w / 2, math.min(x + w / 2, -half)}, {math.max(x - w / 2, half), x + w / 2}} or {{x - w / 2, x + w / 2}}) do
+								if e[2] - e[1] > 0.04 then
+									local q = p:Clone()
+									q.Size = Vector3.new(e[2] - e[1], hf, math.abs(Z.Z) * s.Z)
+									q.CFrame = frame * CFrame.new(c.X + (e[1] + e[2]) / 2, c.Y + yy, L.Z)
+									if fine > 1 then q:SetAttribute("Mesh", nil) end
+									q.Parent = m
+									if half > 0 and p.Name == "Sheet" and math.abs(e[side == 1 and 2 or 1]) < half + 0.01 then -- melted, blackened end
+										local k = q:Clone()
+										k.Name = "Slag"; k:SetAttribute("Mesh", nil); k.CanCollide = false; k.CanQuery = false; k.Color = BURNT; k.Material = Enum.Material.Slate
+										local len = 0.05 + math.random() * 0.12
+										k.Size = Vector3.new(len, hf * (0.8 + math.random() * 0.35), 0.17)
+										k.CFrame = frame * CFrame.new(c.X + (side == 1 and -half - len / 2 + 0.03 or half + len / 2 - 0.03), c.Y + yy, L.Z)
+										k.Parent = m
+									end
+								end
 							end
 						end
 					end
@@ -2355,6 +2353,8 @@ function D.HardBreach(pos, normal, r)
 			elseif m:GetAttribute("Frame") then
 				local c = m:GetAttribute("Frame"):PointToObjectSpace(pos)
 				cutPlate(m, c, r)
+				local e = onWall[wall]
+				if e then for _, x in ipairs(e.soot) do x:Destroy() end; e.soot = {} end
 				if isSoft(wall) then blastWall(D.Prepare(wall), pos, r, normal, true) end
 				-- the cut edge stays hot for a moment
 				local at = m:GetAttribute("Frame") * CFrame.new(c.X, c.Y, 0.08)
@@ -2374,19 +2374,14 @@ function D.HardBreach(pos, normal, r)
 	return any
 end
 
--- Start pose for an animated hold.
-function D.PlateStart(m, cf, w, h, isHatch)
-	D.Pose(m, cf, w, h, isHatch, 0)
-end
-
 -- Instant reinforce (no animation), kept for scripts/tests.
 function D.Reinforce(part, fromPos)
 	if not part.Parent or part:GetAttribute("Reinforced") then return false end
 	local cf, w, h = D.PlateFrame(part, fromPos)
 	D.Repair(part)
-	local m = D.BuildPlate(w, h)
-	m.Parent = part.Parent
+	local m = D.BuildPlate(w, h, part:GetAttribute("Hatch") and part.Size.Y or part.Size.Z, D.PlateSeed(part))
 	D.LockPlate(m, cf, part, w, h)
+	m.Parent = part.Parent
 	D.Attach(part, m)
 	return true
 end
@@ -2394,7 +2389,8 @@ end
 function D.Attach(part, m)
 	part:SetAttribute("Reinforced", true)
 	plateOf[m] = part
-	part.AncestryChanged:Connect(function() if not part.Parent then plateOf[m] = nil; m:Destroy() end end)
+	onWall[part] = {m = m, frame = m:GetAttribute("Frame"), size = Vector3.new(m:GetAttribute("W"), m:GetAttribute("H"), 0), soot = {}, hits = {}}
+	part.AncestryChanged:Connect(function() if not part.Parent then plateOf[m] = nil; onWall[part] = nil; m:Destroy() end end)
 end
 
 return D

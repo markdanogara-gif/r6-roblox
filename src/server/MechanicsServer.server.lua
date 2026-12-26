@@ -7,17 +7,19 @@ local INFINITE_REINFORCEMENTS = true -- test map: Mark asked for unlimited
 local MIN_INTEGRITY = 0.5 -- a soft wall with more than half its cells gone can't be reinforced
 
 -- Reinforcement sound: original soundalike of Mark's reference clip, built from free
--- Creator Store SFX (ProSoundEffects), timed to the same beats as the 5s hold animation.
+-- Creator Store SFX (ProSoundEffects), timed to the stages of the 4.5 s hold (Guns/Plate TIME).
 -- t = seconds into the hold; start skips the silent lead-in of each file.
 local REINFORCE_CUES = {
-	{t = 0.15, id = 9116785204, vol = 0.5, pitch = 1.0, start = 0.08}, -- unclip / pick up
-	{t = 1.30, id = 9116673944, vol = 0.6, pitch = 0.75, start = 0.0}, -- pressed against the wall
-	{t = 1.60, id = 9113451892, vol = 0.8, pitch = 0.6, start = 0.10}, -- extends up and down
-	{t = 2.60, id = 9116673944, vol = 0.9, pitch = 0.9, start = 0.0},  -- seats, clamps bite
-	{t = 2.80, id = 9118047781, vol = 0.6, pitch = 1.3, start = 0.08}, -- hands crank the jack
-	{t = 3.60, id = 9114854551, vol = 0.7, pitch = 1.0, start = 0.15}, -- lever pushed, rod extends
+	{t = 0.10, id = 9116785204, vol = 0.5, pitch = 1.0, start = 0.08},  -- picked up
+	{t = 0.80, id = 9116673944, vol = 0.7, pitch = 0.75, start = 0.0},  -- set against the wall
+	{t = 1.00, id = 9113451892, vol = 0.8, pitch = 0.6, start = 0.10},  -- springs up
+	{t = 1.62, id = 9113451892, vol = 0.8, pitch = 0.7, start = 0.10},  -- and on to the top
+	{t = 2.05, id = 9116673944, vol = 1.0, pitch = 0.9, start = 0.0},   -- hits the top
+	{t = 2.55, id = 9118047781, vol = 0.6, pitch = 1.3, start = 0.08},  -- first stroke of the lever
+	{t = 3.15, id = 9118047781, vol = 0.7, pitch = 1.4, start = 0.08},  -- second stroke
+	{t = 3.70, id = 9116673771, vol = 1.0, pitch = 0.85, start = 0.0},  -- the anchors fire through the wall
 }
-local REINFORCE_LOCK_CUE = {id = 9116673771, vol = 1.0, pitch = 0.85, start = 0.0} -- locked
+local REINFORCE_LOCK_CUE = {id = 9116673944, vol = 0.45, pitch = 1.2, start = 0.0} -- done
 
 local function playCue(parent, c)
 	local s = Instance.new("Sound")
@@ -29,6 +31,7 @@ local function playCue(parent, c)
 	s.Ended:Connect(function() s:Destroy() end)
 end
 local D = require(script.Parent.Destruction)
+local Plate = require(RS:WaitForChild("Guns"):WaitForChild("Plate"))
 local Sfx = require(RS:WaitForChild("Sfx")) -- event-driven sound cues (preloaded on every client)
 local remotes = RS:WaitForChild("MechRemotes")
 local MatchState = RS:WaitForChild("HUD"):WaitForChild("MatchState")
@@ -246,7 +249,7 @@ local function setupMap(map)
 	end
 	for _, p in ipairs(map:GetDescendants()) do
 		if p:IsA("BasePart") and p:GetAttribute("Reinforceable") then
-			local pr = addPrompt(p, "Reinforce", p:GetAttribute("Hatch") and "Hatch" or "Wall", 5) -- 5s, timed from Mark's reference clip
+			local pr = addPrompt(p, "Reinforce", p:GetAttribute("Hatch") and "Hatch" or "Wall", Plate.HOLD)
 			pr.Name = "ReinforcePrompt"
 			-- damaged walls can still be reinforced, unless more than half the panel is gone
 			p:GetAttributeChangedSignal("Integrity"):Connect(function()
@@ -259,22 +262,21 @@ local function setupMap(map)
 				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 				if not root then return end
 				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
-				local m = D.BuildPlate(w, h)
-				-- starts carried in front of the player (about 1.2 studs from them), then walked to the wall
-				m:SetAttribute("Carry", math.clamp((root.Position - cf.Position):Dot(cf.ZVector) - 1.8, 0.5, 3.5))
+				local m = D.BuildPlate(w, h, isHatch and p.Size.Y or p.Size.Z, D.PlateSeed(p))
+				-- starts carried in front of the player, then goes to the wall (on a hatch: down onto the floor)
+				m:SetAttribute("Carry", math.clamp((root.Position - cf.Position):Dot(cf.ZVector) - 1.3, 0.8, 3.5))
+				D.PlateStart(m, cf, w, h, isHatch, plr.UserId)
 				m.Parent = p.Parent
-				D.PlateStart(m, cf, w, h, isHatch)
 				local anchor = Instance.new("Part")
 				anchor.Name = "SoundAnchor"; anchor.Anchored = true; anchor.CanCollide = false; anchor.CanQuery = false
 				anchor.Transparency = 1; anchor.Size = Vector3.new(0.2, 0.2, 0.2); anchor.CFrame = cf
-				-- kept OUTSIDE the plate model: Pose/LockPlate expect every part in it to be a plate piece
+				-- kept outside the plate model, which is only plate pieces
 				anchor.Parent = workspace
 				m.Destroying:Connect(function() anchor:Destroy() end)
-				local t0, dur = os.clock(), pr.HoldDuration
+				local t0 = os.clock()
 				local cue = 1
 				local conn = RunService.Heartbeat:Connect(function()
 					local el = os.clock() - t0
-					D.Pose(m, cf, w, h, isHatch, math.clamp(el / dur, 0, 1))
 					while REINFORCE_CUES[cue] and el >= REINFORCE_CUES[cue].t do
 						playCue(anchor, REINFORCE_CUES[cue]); cue += 1
 					end

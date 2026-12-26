@@ -65,7 +65,7 @@ _G.BulletHole = function(res, dir, seed)
 	if m and m:FindFirstChildOfClass("Humanoid") then return end
 	local soft = part.Name == "Wallskin" or part:GetAttribute("SoftPanel")
 	if not soft and (part:GetAttribute("Plank") or part:GetAttribute("SoftFloor")) then return end -- bare laths, floorboards: the server's own marks
-	if part:GetAttribute("Reinforced") then soft = false end
+	if part:GetAttribute("Reinforced") and not part:GetAttribute("SoftPanel") then return end -- steel: ReinforceClient draws the dent
 	if soft then -- only the flat face of a wall, not the edge of a hole
 		local s, l = part.Size, part.CFrame:VectorToObjectSpace(n)
 		local thin = math.min(s.X, s.Y, s.Z)

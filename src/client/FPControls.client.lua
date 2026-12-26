@@ -397,7 +397,7 @@ end
 plr.CharacterAdded:Connect(noJump)
 if plr.Character then noJump(plr.Character) end
 
--- ===== REINFORCE HANDS + "(2 left)" text =====
+-- ===== BARRICADE HANDS + "(2 left)" text (reinforcing is in ReinforceClient) =====
 local PPS = game:GetService("ProximityPromptService")
 local function leftText(pr)
 	if pr.Name == "ReinforcePrompt" then
@@ -418,16 +418,13 @@ local function pressHand(side, pos)
 	Arms.Pose(handRig, side, "Press", cam.CFrame * CFrame.new(pos + Vector3.new(0, -0.25, -0.35)) * CFrame.Angles(0, side * math.rad(-10), side * math.rad(-8)),
 		Arms.Shoulder(cam.CFrame, side))
 end
-local holdT0, holdDur, handMode, stapler
+local holdT0, holdDur, stapler
 PPS.PromptButtonHoldBegan:Connect(function(pr)
-	local bar = pr.Name == "BarricadePrompt"
-	if not bar and (pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0) then return end
+	if pr.Name ~= "BarricadePrompt" then return end
 	if hands then hands:Destroy() end
-	hands = Instance.new("Model"); hands.Name = "ReinforceHands"; hands.Parent = cam
+	hands = Instance.new("Model"); hands.Name = "BarricadeHands"; hands.Parent = cam
 	handRig = Arms.New(hands)
-	handMode = bar and "Barricade" or "Reinforce"
-	stapler = nil
-	if bar then -- placeholder staple gun: dark body, grip and orange nose
+	do -- placeholder staple gun: dark body, grip and orange nose
 		stapler = {}
 		local function sp(n, size, color, off)
 			local p = Instance.new("Part"); p.Name = n; p.Size = size; p.Color = color; p.Anchored = true
@@ -444,12 +441,12 @@ local function dropHands()
 	if hands then local h = hands; hands = nil; task.delay(0.25, function() h:Destroy() end) end
 end
 PPS.PromptButtonHoldEnded:Connect(function() dropHands() end)
-PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt" then dropHands() end end)
+PPS.PromptTriggered:Connect(function(pr) if pr.Name == "BarricadePrompt" then dropHands() end end)
 RunService.RenderStepped:Connect(function()
 	if not hands or not handRig then return end
 	local k = math.clamp((os.clock() - holdT0) / holdDur, 0, 1)
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
-	if handMode == "Barricade" then
+	do
 		-- same timeline (seconds) as Destruction D.BARRICADE_TIME (timed to the trimmed BarricadeBuild clip):
 		-- roll up 0-0.25, pull down to 0.55, then the right hand brings up the staple gun and fires once per
 		-- 4 staples: top-left, top-right, bottom-left, bottom-right
@@ -485,32 +482,7 @@ RunService.RenderStepped:Connect(function()
 				e[1].CFrame = cam.CFrame * CFrame.new(R) * e[2]
 			end
 		end
-		return
 	end
-	-- same timeline (seconds) as the plate (see Destruction.Pose):
-	-- 0-0.3 hands come up gripping the folded plate's sides; 0.3-1.2 carry it in (gentle sway);
-	-- 1.2-1.6 press it to the wall; 1.6-2.6 lift as it extends; 2.6-3.6 work the jack;
-	-- 3.6-4.6 right hand pushes the lever up
-	local T = k * holdDur
-	local sway = math.sin(T * 7) * 0.04 * (1 - ease((T - 1.2) / 0.4))
-	local grab = ease(T / 0.3)
-	local L = Vector3.new(-0.8, -2.2, -1.3):Lerp(Vector3.new(-0.85, -0.95 + sway, -1.45), grab)
-	local R = Vector3.new(0.8, -2.2, -1.3):Lerp(Vector3.new(0.85, -0.95 + sway, -1.45), grab)
-	local press = ease((T - 1.2) / 0.4)
-	L = L:Lerp(Vector3.new(-0.75, -0.9, -1.85), press); R = R:Lerp(Vector3.new(0.75, -0.9, -1.85), press)
-	local up = ease((T - 1.6) / 1.0)
-	L = L:Lerp(Vector3.new(-0.5, -0.4, -1.8), up); R = R:Lerp(Vector3.new(0.5, -0.4, -1.8), up)
-	local mid = ease((T - 2.6) / 0.3)
-	local crank = math.sin(math.clamp(T - 2.9, 0, 0.7) * 18) * 0.06
-	L = L:Lerp(Vector3.new(-0.35, -0.35, -1.75), mid); R = R:Lerp(Vector3.new(0.6, -0.3 + crank, -1.75), mid)
-	local lever = ease((T - 3.6) / 1.0)
-	local th = math.rad(20 + 70 * lever)
-	R = R:Lerp(Vector3.new(0.25 + math.cos(th) * 0.9, -0.3 + math.sin(th) * 0.9, -1.75), ease((T - 3.4) / 0.3))
-	pressHand(-1, L)
-	if T > 3.5 then -- fist round the lever
-		Arms.Pose(handRig, 1, "Hold", cam.CFrame * CFrame.new(R + Vector3.new(0, 0, -0.35)) * CFrame.Angles(0, 0, th - math.pi / 2)
-			* CFrame.new(0, 0.1, -0.08), Arms.Shoulder(cam.CFrame, 1))
-	else pressHand(1, R) end
 end)
 -- ===== VAULT =====
 -- Space vaults over anything in front of you whose top is MIN_H..MAX_H above your feet: low cover, half walls,

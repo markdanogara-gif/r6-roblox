@@ -49,6 +49,7 @@
         "BombMeshC": { "$path": "src/shared/Guns/BombMeshC.lua" },
         "Melee": { "$path": "src/shared/Guns/Melee.lua" },
         "Gadgets": { "$path": "src/shared/Guns/Gadgets.lua" },
+        "Plate": { "$path": "src/shared/Guns/Plate.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
       }
     },
@@ -75,6 +76,7 @@
         "MainMenu": { "$path": "src/client/MainMenu.client.lua" },
         "TestMenu": { "$path": "src/client/TestMenu.client.lua" },
         "TestGroundClient": { "$path": "src/client/TestGroundClient.client.lua" },
+        "ReinforceClient": { "$path": "src/client/ReinforceClient.client.lua" },
         "SfxClient": { "$path": "src/client/SfxClient.client.lua" }
       }
     },

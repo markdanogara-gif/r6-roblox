@@ -52,7 +52,7 @@ function O.New(who, parent, gunId, kit)
 		table.insert(o.parts, p); o.at[key] = {i = #o.parts, off = CF(e.c * scale)}
 	end
 	for key, e in pairs(set) do add(key, e, THICK[key:gsub("^L(%u)", "%1"):gsub("%d+$", "")] or V(TALL, TALL, TALL)) end
-	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do add("Hand" .. key, hands[key], V(HAND, HAND, HAND)) end
+	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold", "LOpen"}) do add("Hand" .. key, hands[key], V(HAND, HAND, HAND)) end
 	o.hands = hands
 	O.SetGun(o, gunId, kit)
 	o.model.Parent = parent
@@ -74,7 +74,7 @@ end
 function O.Remove(o) o.model:Destroy() end
 
 -- ===== a body nobody sees: only its joints (Guns/Hitbox, on the server) =====
-local WRISTS = {Grip = V(0.115, -0.16, 0.4), Support = V(0.14, -0.15, 0.28), LSupport = V(-0.14, -0.15, 0.28), LHold = V(-0.115, -0.16, 0.4)} -- as in Guns/Arms
+local WRISTS = {Grip = V(0.115, -0.16, 0.4), Support = V(0.14, -0.15, 0.28), LSupport = V(-0.14, -0.15, 0.28), LHold = V(-0.115, -0.16, 0.4), LOpen = V(0,0,.04)} -- as in Guns/Arms
 function O.Bare()
 	local hands = {}
 	for key, w in pairs(WRISTS) do hands[key] = {w = w} end
@@ -382,6 +382,7 @@ function O.Pose(o, ground, s)
 		-- it's held by moving shoulders: it sinks and rolls a little with every step, and crawling it's pulled along from elbow to elbow
 		if sneak > 0 then g = g * CF(-0.03 * cos * sneak, (-0.05 - 0.035 * (0.5 - cos * cos)) * sneak, 0.03 * sin * sneak) * ANG((-0.05 + 0.02 * math.sin(2 * s.phase)) * sneak, 0.035 * sin * sneak, 0.05 * cos * sneak) end
 		if crawl > 0 then g = g * CF(-0.05 * sin * crawl, 0.03 * cos * cos * crawl, 0.16 * sin * ahead * crawl) * ANG(-0.03 * crawl, -0.2 * sin * crawl, (0.3 + 0.16 * cos) * crawl) end
+		local neutral = g
 		local turned = s.flip or 0
 		local rise = s.rise or 0
 		if rise > 0 then
@@ -399,7 +400,12 @@ function O.Pose(o, ground, s)
 		local function on(cf) return g * CF(cf.Position * GUN) * cf.Rotation end
 		hands[1] = {"Grip", on(hold.right or spec.RightHand)}
 		hands[-1] = {hold.pose, on(hold.left or spec.LeftHand)}
-		if turned > 0 or rise > 0.32 then hands[-1] = {"Hold", hands[-1][2]:Lerp(chest * CF(-0.75, 0.75, -1.15) * ANG(math.rad(35), math.rad(-25), 0), math.clamp(math.max(turned*2,(rise-0.32)/0.38),0,1))} end
+		if turned > 0 or rise > .24 then
+			local support = hold.left or spec.LeftHand
+			local rest = neutral * CF(support.Position*GUN) * support.Rotation
+			local hand,opened = Config.SupportSlip(hands[-1][2],rest,rise,turned,GUN)
+			hands[-1] = {opened and "Open" or hold.pose,hand}
+		end
 	elseif s.held then -- both hands on a gadget (GadgetBodies)
 		for _, side in ipairs(SIDES) do hands[side] = {"Hold", s.held[side]} end
 	else
@@ -416,7 +422,7 @@ function O.Pose(o, ground, s)
 		local w = ss((rope.heel - 0.12) / 0.2) * (1 - ss((rope.heel - 0.72) / 0.16))
 		if w > 0 then hands[-1] = {"Hold", hands[-1][2]:Lerp(O.EdgeHand(rope.edge, rope.n), w)} end
 	end
-	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do put(o, "Hand" .. key, nil) end
+	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold", "LOpen"}) do put(o, "Hand" .. key, nil) end
 	for _, side in ipairs(SIDES) do
 		local pose, cf = hands[side][1], hands[side][2]
 		if side > 0 and pose == "Hold" then pose = "Grip" end
@@ -464,7 +470,7 @@ function O.FallStep(o, dt, params)
 	local front, out = pelvis.LookVector, chest.LookVector
 	putAll(o, "Pelvis", pelvis); putAll(o, "Chest", chest)
 	putAll(o, "Head", Ragdoll.Frame(p.neck, chest.RightVector, p.head - p.neck))
-	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do put(o, "Hand" .. key, nil) end
+	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold", "LOpen"}) do put(o, "Hand" .. key, nil) end
 	for _, s in ipairs(SIDES) do
 		local k = FLIP[s]
 		local hip, knee, ankle = pelvis * (LEG * V(s, 1, 1)), p["kn" .. s], p["an" .. s]

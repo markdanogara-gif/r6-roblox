@@ -238,6 +238,17 @@ function C.FlipPhase(g, elapsed)
 	return t * (0.55 + 0.45 * t)
 end
 
+-- The support hand loses contact before the gun rolls over. Work from the
+-- unturned grip so the palm can't be dragged around the firing wrist.
+function C.SupportSlip(contact, rest, rise, phase, scale)
+	local slide = math.clamp((rise-0.24)/0.58,0,1)
+	local loose = slide*slide*(3-2*slide)
+	local drop = math.sqrt(phase)
+	local offset = Vector3.new(-.13*slide-.42*drop, -.10*slide-.46*phase, .29*slide+.16*drop)
+	local wrist = rest * CFrame.new(offset*scale) * CFrame.Angles(-.22*slide,-.34*drop,-.8*slide-.52*drop)
+	return contact:Lerp(wrist,loose), slide > .62
+end
+
 function C.Loss(b, g, aim, now)
 	local pitch = math.deg(math.asin(math.clamp(aim.Y,-1,1)))
 	if not b.t or now-b.t > 0.22 then b.rise, b.pitch = 0, pitch end

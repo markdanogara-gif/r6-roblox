@@ -207,6 +207,7 @@ local function vmRoot()
 	local swing = Melee.Gun()
 	off = CFrame.new(swing.Position) * CFrame.new(off.Position) * swing.Rotation * off.Rotation
 	-- the F2 getting away from you: it tips back about the hand on the grip, then goes right over until you're looking down the barrel
+	local neutral = off
 	if climb.show > 0.01 or flipT then
 		local grip = CFrame.new(spec.RightHand.Position)
 		local k = flipT and C.FlipPhase(g,workspace:GetServerTimeNow()-flipT) or 0
@@ -221,7 +222,9 @@ local function vmRoot()
 		off = CFrame.new(anchor) * hand.Rotation:Lerp(CFrame.identity,k) * CFrame.Angles(0,0,-0.31*snap) * CFrame.Angles(turn,0,0) * grip:Inverse()
 	end
 	local body = (_G.MechBodySway or CFrame.identity):Lerp(CFrame.identity, adsK * 0.8) -- crouching and going prone (FPControls)
-	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * (_G.RopePose or CFrame.identity) * off
+	local base = cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * (_G.RopePose or CFrame.identity)
+	climb.rest = g.Flip and base * neutral or nil
+	return base * off
 end
 
 local function poseViewmodel(root)
@@ -249,10 +252,11 @@ local function poseViewmodel(root)
 	if Melee.Knife() or _G.VaultHand then Arms.Hide(arms, -1) -- that arm is stabbing (MeleeClient) or on a ledge (FPControls)
 	else
 		local left = root * lHand
-		if flipT or climb.show > 0.32 then
-			local k = flipT and 1 or ease((climb.show-0.32)/0.38)
-			left = left:Lerp(view * CFrame.new(-0.82,-0.74,-1.14) * CFrame.Angles(math.rad(-15),math.rad(-46),math.rad(-58)), k)
-			if k > 0.3 then pose = "Hold" end
+		if climb.rest and not rl and (flipT or climb.show > .24) then
+			local phase = flipT and C.FlipPhase(g,workspace:GetServerTimeNow()-flipT) or 0
+			local opened
+			left,opened = C.SupportSlip(left,climb.rest*lHand,flipT and 1 or climb.show,phase,1)
+			if opened then pose = "Open" end
 		end
 		Arms.Pose(arms, -1, pose, left, Arms.Shoulder(view, -1))
 	end

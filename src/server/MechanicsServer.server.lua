@@ -839,9 +839,10 @@ grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 		acc = math.min(acc + dt, 0.25)
 		while acc >= Grenade.DT do
 			acc -= Grenade.DT
-			local contact, bounced, hit
+			local contact, bounced, hit, pane
 			local before = vel.Magnitude
-			pos, vel, bounced, contact, hit = Grenade.Step(pos, vel, params)
+			pos, vel, bounced, contact, hit, pane = Grenade.Step(pos, vel, params)
+			if pane then D.Damage(pane.Instance, pane.Position, "melee", vel.Unit) end
 			local first = contact and not touched
 			if bounced or first then playClank(pos, before, false, first) -- a soft first landing still makes a sound
 			elseif contact and vel.Magnitude > 1.5 then playClank(pos, vel.Magnitude, true) end

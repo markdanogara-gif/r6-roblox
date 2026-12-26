@@ -101,12 +101,13 @@ S.CUES = {
 	ClaymoreArm    = {files = {"claymore-arm"}, vol = 1.0, roll = MID, fallback = {94132381437254}},
 	ClaymoreTrip   = {vol = 1.0, roll = MID, fallback = {94132381437254}},
 	ClaymoreBlast  = {vol = 1.2, roll = FAR, loud = true, fallback = {125152248226078}},
-	-- (no borrowed sounds here: Mark doesn't want grenade sounds on the drone, so it's quiet until its own are in)
-	DroneReady = {files = {"drone-ready"}, vol = 1.0, roll = NEAR, client = true},
-	DroneThrow = {files = {"drone-throw"}, vol = 1.0, roll = MID, client = true},
-	DroneLand  = {synth = {"drone-land"}, vol = 0.8, roll = MID, pv = 0.06},
-	DroneHop   = {synth = {"drone-hop"}, vol = 0.6, roll = MID, client = true},
-	DroneMotor = {synth = {"drone-motor"}, vol = 0.35, roll = NEAR}, -- looped by GadgetClient while a drone rolls
+	-- drone: small electric motors, plastic on the floor. Never a grenade's sounds (Mark). Sounds from Roblox's own library
+	-- (ProSoundEffects) until the recordings are imported
+	DroneReady = {files = {"drone-ready"}, vol = 0.7, roll = NEAR, client = true, fallback = {9119291341}},
+	DroneThrow = {files = {"drone-throw"}, vol = 0.6, roll = MID, client = true, fallback = {9120718279}},
+	DroneLand  = {synth = {"drone-land"}, vol = 0.8, roll = MID, client = true, pv = 0.06, fallback = {9117556114, 9117558803}},
+	DroneHop   = {synth = {"drone-hop"}, vol = 0.6, roll = MID, client = true, pv = 0.05, fallback = {9119281360}},
+	DroneMotor = {synth = {"drone-motor"}, vol = 0.35, roll = NEAR, fallback = {9119281546}}, -- looped by GadgetClient while a drone rolls
 	EMPEquip = {vol = 1.0, roll = NEAR, client = true, fallback = {104905198314698}}, EMPThrow = {vol = 0.9, roll = NEAR, client = true, fallback = {117040995559862}},
 	EMPImpact = {vol = 0.8, roll = MID, fallback = {81580232018657}},
 	EMPBurst = {vol = 1.0, roll = FAR, fallback = {101724816726500}},
@@ -131,7 +132,7 @@ S.CUES = {
 	GadgetPickup = {vol = 1.0, roll = NEAR, fallback = {104905198314698}}, GadgetBreak = {vol = 0.9, roll = MID, pv = 0.06, pitch = 1.3, fallback = {139826391278483}},
 	GadgetDud = {vol = 0.7, roll = NEAR, pitch = 0.6, fallback = {94132381437254}},
 	CamOpen = {vol = 0.6, fallback = {94132381437254}}, CamClose = {vol = 0.6, pitch = 1.0, fallback = {94132381437254}},
-	CamSwitch = {vol = 0.5, fallback = {94132381437254}}, ScanDone = {vol = 0.7, fallback = {94132381437254}},
+	CamSwitch = {vol = 0.5, fallback = {94132381437254}},
 	RappelHook = {vol = 1.0, roll = MID, client = true, fallback = {84721635015280}}, RappelClimb = {vol = 0.8, roll = MID, client = true, fallback = {117040995559862}},
 	RappelSwing = {vol = 0.9, roll = MID, client = true, pitch = 0.8, fallback = {117040995559862}}, RappelTurn = {vol = 0.7, roll = NEAR, client = true, pitch = 0.9, fallback = {117040995559862}},
 	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05, -- the swoosh

@@ -226,6 +226,10 @@ end
 
 -- One fixed step. Returns new position, velocity, whether it bounced off something this step, whether it touched
 -- something, and what it hit (RaycastResult). radius: for things that aren't grenade-sized (drones).
+-- Window glass gives way to anything thrown hard enough (G.SMASH studs/s straight into it): it goes on through, a little slower, and
+-- the pane comes back as the sixth result for the server to break.
+G.SMASH, G.SMASH_KEEP = 14, 0.8
+function G.Smashes(part, v, n) return part:GetAttribute("Glass") ~= nil and -v:Dot(n) >= G.SMASH end
 function G.Step(p, v, params, radius)
 	local dt = G.DT
 	local nv = v + Vector3.new(0, -workspace.Gravity, 0) * dt
@@ -234,6 +238,10 @@ function G.Step(p, v, params, radius)
 	local hit = workspace:Spherecast(p, radius or G.RADIUS, delta, params)
 	if not hit then return p + delta, nv, false, false end
 	local n = hit.Normal
+	if G.Smashes(hit.Instance, nv, n) then
+		params:AddToFilter(hit.Instance)
+		return p + delta, nv * G.SMASH_KEEP, false, false, nil, hit
+	end
 	p = p + delta.Unit * hit.Distance + n * 0.02
 	local into = -nv:Dot(n)
 	local vt = nv + n * into

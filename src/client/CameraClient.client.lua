@@ -2,7 +2,7 @@
 --   Drone (5): open / close. LeanLeft / LeanRight (Q / E): previous / next. Mouse: look round.
 --   Attackers see their side's drones; defenders see the wall cameras and their bulletproof cameras.
 --   Your own drone: WASD drives, hold Sprint (Shift) to boost, Vault (Space) hops, every INFO.Drone.JumpWait seconds. Ping (Z) works from any view.
---   Grenade (X) scans: every opponent in the picture gets a red ping where they stand, for everyone on your side.
+--   Hold Grenade (X) for a second to scan: every opponent in the picture gets a red ping where they stand, for everyone on your side.
 -- A camera that's been shot or hit by an EMP shows static. _G.CamsOpen = true while watching.
 -- Views are the models tagged ObsCam (GadgetServer): attributes Side, Label, Eye (CFrame), Turn (degrees each way).
 local Players = game:GetService("Players")
@@ -58,7 +58,7 @@ local LEFT, MIDDLE, RIGHT = Enum.TextXAlignment.Left, Enum.TextXAlignment.Center
 local edges, hurtAt = {}, -9 -- they flash red when you're hit
 for _, v in ipairs({{UDim2.fromScale(1, 0.2), UDim2.fromScale(0, 0), 90}, {UDim2.fromScale(1, 0.2), UDim2.fromScale(0, 0.8), -90}, {UDim2.fromScale(0.16, 1), UDim2.fromScale(0, 0), 0}, {UDim2.fromScale(0.16, 1), UDim2.fromScale(0.84, 0), 180}}) do
 	local f = box(gui, v[1], v[2], Color3.new(0, 0, 0)); local g = Instance.new("UIGradient"); g.Rotation = v[3]
-	g.Transparency = NumberSequence.new(0.45, 1); g.Parent = f; table.insert(edges, f) -- darker towards the edges
+	g.Transparency = NumberSequence.new(0.45, 1); g.Parent = f; f.Visible = false; table.insert(edges, f)
 end
 for _, c in ipairs({{0, 0}, {1, 0}, {0, 1}, {1, 1}}) do -- corner brackets
 	local x, y = c[1], c[2]
@@ -74,8 +74,9 @@ local help = text(gui, "", 13, UDim2.new(0.5, 0, 1, -44), MIDDLE, Vector2.new(0.
 local strip = box(gui, UDim2.fromOffset(0, 40), UDim2.new(0.5, 0, 1, -76), Color3.new(0, 0, 0), 1, Vector2.new(0.5, 1))
 local row = Instance.new("UIListLayout"); row.FillDirection = Enum.FillDirection.Horizontal; row.Padding = UDim.new(0, 6); row.HorizontalAlignment = Enum.HorizontalAlignment.Center; row.VerticalAlignment = Enum.VerticalAlignment.Center; row.Parent = strip
 for _, d in ipairs({{0, -11, 1, 8}, {0, 11, 1, 8}, {-11, 0, 8, 1}, {11, 0, 8, 1}}) do box(gui, UDim2.fromOffset(d[3] == 1 and 2 or 8, d[4] == 1 and 2 or 8), UDim2.new(0.5, d[1], 0.5, d[2]), WHITE, 0.2, Vector2.new(0.5, 0.5)) end
-local scanText = text(gui, "", 13, UDim2.new(0.5, 0, 0.5, 26), MIDDLE, Vector2.new(0.5, 0))
-local scanLine = box(gui, UDim2.new(1, 0, 0, 2), UDim2.new(), RED, 0.35); scanLine.Visible = false -- sweeps down the picture
+local scanText = text(gui, "", 13, UDim2.new(0.5, 0, 0.5, 34), MIDDLE, Vector2.new(0.5, 0))
+local scanBar = box(gui, UDim2.fromOffset(120, 4), UDim2.new(0.5, 0, 0.5, 24), Color3.new(0, 0, 0), 0.5, Vector2.new(0.5, 0)); scanBar.Visible = false -- fills while you hold the scan key
+local scanFill = box(scanBar, UDim2.fromScale(0, 1), UDim2.new(), WHITE)
 local jumpBar = box(gui, UDim2.fromOffset(90, 3), UDim2.new(0.5, 0, 1, -128), Color3.new(0, 0, 0), 0.5, Vector2.new(0.5, 1))
 local jumpFill = box(jumpBar, UDim2.fromScale(1, 1), UDim2.new(), WHITE)
 -- static: a grid of grey squares that changes every frame
@@ -83,7 +84,6 @@ local static = box(gui, UDim2.fromScale(1, 1), UDim2.new(), Color3.fromRGB(14, 1
 local specks = {}
 for _ = 1, 150 do table.insert(specks, box(static, UDim2.new(), UDim2.new(), WHITE, 0.5)) end
 local noSignal = text(static, "NO SIGNAL", 26, UDim2.fromScale(0.5, 0.5), MIDDLE, Vector2.new(0.5, 0.5)); noSignal.ZIndex = 3
-local grade = Instance.new("ColorCorrectionEffect"); grade.Name = "CameraGrade"; grade.Saturation = -0.55; grade.Contrast = 0.12; grade.TintColor = Color3.fromRGB(224, 238, 240); grade.Enabled = false; grade.Parent = Lighting
 
 local function icon(m, on) -- one square in the strip along the bottom
 	local kind, bad = m:GetAttribute("Gadget"), m:GetAttribute("Dead") or m:GetAttribute("Disabled")
@@ -104,7 +104,6 @@ local open, cur = false, nil
 local scan -- set below
 local look = {} -- view -> {yaw, pitch}
 local saved = {}
-local burst = 0
 local drive -- {model, pos, vel, sent, ground}
 local coast = {} -- drones you've let go of that are still rolling or in the air: model -> drive
 local idx = 1 -- where the current view is in the strip
@@ -136,11 +135,11 @@ end
 local function helpText()
 	local l = Binds.label
 	local mine = cur and cur:GetAttribute("Gadget") == "Drone" and cur:GetAttribute("Owner") == plr.UserId
-	help.Text = (mine and ("WASD drive   ·   hold " .. l("Sprint") .. " boost   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   " .. l("Grenade") .. " scan   ·   " .. l("Ping") .. " ping   ·   " .. l("Drone") .. " leave"
+	help.Text = (mine and ("WASD drive   ·   hold " .. l("Sprint") .. " boost   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   " .. "hold " .. l("Grenade") .. " scan   ·   " .. l("Ping") .. " ping   ·   " .. l("Drone") .. " leave"
 	jumpBar.Visible = mine == true
 end
 local function watch(m)
-	if cur and cur ~= m then burst = os.clock() + 0.16; Sfx.Play("CamSwitch") end
+	if cur and cur ~= m then Sfx.Play("CamSwitch") end
 	if drive and drive.model.Parent then coast[drive.model] = drive; drive.t0 = os.clock() end
 	for _, p in ipairs(parts) do p.LocalTransparencyModifier = 0 end
 	parts = {}
@@ -163,7 +162,7 @@ local function leave()
 	open = false; _G.CamsOpen = nil; _G.MechMenuOpen = _G.TestMenuOpen == true
 	saved.last = cur
 	watch(nil); smokeHidden(false)
-	gui.Enabled = false; grade.Enabled = false; Lighting.ExposureCompensation = saved.exposure
+	gui.Enabled = false; 
 	for m in pairs(look) do if not m.Parent then look[m] = nil end end
 	for g, on in pairs(saved.guis) do
 		if g.Name == "TestGroundHUD" then on = MS:GetAttribute("Mode") ~= "Match" and not plr:GetAttribute("InMenu") and MS:GetAttribute("HouseFloor") ~= nil end -- (may have changed since)
@@ -204,13 +203,13 @@ local function enter()
 	end
 	open = true
 	local last = saved.last
-	saved = {cf = cam.CFrame, fov = cam.FieldOfView, hum = hum, turn = hum.AutoRotate, exposure = Lighting.ExposureCompensation, tool = char:FindFirstChildOfClass("Tool") or _G.GadgetStow and _G.GadgetStow() or nil, guis = {}}
+	saved = {cf = cam.CFrame, fov = cam.FieldOfView, hum = hum, turn = hum.AutoRotate, tool = char:FindFirstChildOfClass("Tool") or _G.GadgetStow and _G.GadgetStow() or nil, guis = {}}
 	hum:UnequipTools(); hum.AutoRotate = false -- or the body turns with the camera you're watching
 	bodyParts()
 	for _, n in ipairs(HIDE) do local g = plr.PlayerGui:FindFirstChild(n); if g and g:IsA("ScreenGui") then saved.guis[g] = g.Enabled; g.Enabled = false end end
 	_G.CamsOpen = true; _G.MechMenuOpen = true -- the game's keys rest; FPControls keeps the mouse locked
 	cam.CameraType = Enum.CameraType.Scriptable
-	gui.Enabled = true; grade.Enabled = true
+	gui.Enabled = true
 	Sfx.Play("CamOpen")
 	if not table.find(list, last) or last:GetAttribute("Dead") then
 		last = list[1]
@@ -266,6 +265,47 @@ local function slowed(pos)
 	return 1
 end
 local function boosting(d) return Binds.down("Sprint") and not d.model:GetAttribute("Disabled") end
+-- the floor under a drone, and the ramp it makes of a stair: each step's edge joined to the next
+local CLIMB = 1.2 -- the tallest step it takes
+local LONG, GAP = 1.2, 0.15 -- half the straight edge's length, and how often the floor is felt along it
+local function drop(p, from) -- how high the floor is under p, looking down from that height, or nil (a wall, or nothing)
+	local hit = workspace:Raycast(V(p.X, from, p.Z), V(0, -2 * CLIMB, 0), params)
+	return hit and hit.Normal.Y > 0.6 and hit.Position.Y or nil
+end
+local function floorAt(p, dir, g) -- g = the floor right under p
+	local best = g
+	local behind, front = {}, {}
+	for side, list in pairs({[-1] = behind, [1] = front}) do
+		local last = g
+		for i = 1, LONG / GAP do
+			local at = p + dir * side * i * GAP
+			local h = drop(at, last + CLIMB)
+			if h and h > last + 0.08 then -- a step up has a front to it; if you can see under, it's a shelf or a slat to drive beneath
+				local before = at - dir * side * GAP
+				if not workspace:Raycast(V(before.X, last + R, before.Z), dir * side * (GAP + 0.1), params) and not workspace:Raycast(V(before.X, last + 0.06, before.Z), dir * side * (GAP + 0.1), params) then h = drop(at, last + R) end
+			end
+			if not h or math.abs(h - last) > CLIMB then break end
+			if math.abs(h - last) > 0.04 then -- a step: where exactly its edge is
+				local up = h > last
+				local from = up and at - dir * side * GAP or at
+				local face = workspace:Raycast(V(from.X, (h + last) / 2, from.Z), dir * (up and side or -side) * (GAP + 0.05), params)
+				if face then table.insert(list, {math.max((i - 1) * GAP + 0.001, up and (i - 1) * GAP + face.Distance or i * GAP - face.Distance), math.max(h, last)}) end
+			end
+			last = h
+			table.insert(list, {i * GAP, h})
+		end
+	end
+	for _, a in ipairs(behind) do
+		for _, b in ipairs(front) do best = math.max(best, a[2] + (b[2] - a[2]) * a[1] / (a[1] + b[1])) end
+	end
+	return best
+end
+local function smash(d, hit, vel) -- fast enough at a window: straight through it
+	if not Grenade.Smashes(hit.Instance, vel, hit.Normal) then return false end
+	d.broke = d.broke or {}; table.insert(d.broke, hit.Instance); params:AddToFilter(hit.Instance)
+	droneRemote:FireServer("Smash", d.model, hit.Instance)
+	return true
+end
 local function step(d, dt, live) -- live = you're at the controls
 	local from = d.pos
 	local l = look[d.model]
@@ -276,21 +316,62 @@ local function step(d, dt, live) -- live = you're at the controls
 	flat += (want - flat) * math.min(1, dt * (d.ground and 9 or 2.5))
 	local vy = d.vel.Y - GRAV * dt
 	if d.jump then vy = math.sqrt(2 * GRAV * I.Jump); d.jump = nil end
-	-- a stair or kerb in the way: hop up it
-	if d.ground and want.Magnitude > 0 then
-		local dir = want.Unit
-		if workspace:Raycast(d.pos - V(0, R * 0.5, 0), dir * (R + 0.35), params) then
-			local top = workspace:Raycast(d.pos + V(0, 1.25, 0) + dir * (R + 0.45), V(0, -1.6, 0), params)
-			local h = top and top.Position.Y - (d.pos.Y - R)
-			if h and h > 0.05 and h < 1.2 and not workspace:Raycast(d.pos, V(0, h + R + 0.1, 0), params) then vy = math.max(vy, math.sqrt(2 * GRAV * (h + 0.12))) end
+	-- parked: nothing moves at all, as long as the floor's still there
+	local here = d.ground and not d.jump and vy <= 0 and drop(d.pos, d.pos.Y) or nil
+	d.still = here and want.Magnitude == 0 and flat.Magnitude < 0.3 and (d.still or 0) + dt or 0
+	if d.still > 0.3 then
+		d.parked = d.parked or here
+		if math.abs(here - d.parked) < 0.02 then d.vel = Vector3.zero; return end
+	end
+	d.parked = nil
+	-- rolling: stairs and kerbs are ramps. A straight edge laid along the floor under it is what the wheels follow
+	local vel = V(flat.X, vy, flat.Z)
+	if here then
+		local dir = flat.Magnitude > 0.2 and flat.Unit or face.LookVector
+		local n = flat * dt
+		local ahead = d.pos + n
+		if n.Magnitude > 1e-5 then
+			local g = drop(ahead, d.pos.Y + 0.15)
+			local lift = g and math.max(0, floorAt(ahead, dir, g) + R + 0.02 - d.pos.Y) or 0 -- at the height the ramp will have it
+			if lift > 0 and workspace:Raycast(d.pos, V(0, lift + R, 0), params) then lift = 0 end
+			local up = V(0, lift + R * 0.5, 0) -- (the chassis: the wheels take the step's edge)
+			local hit = workspace:Spherecast(d.pos + up, R * 0.9, n, params)
+			if hit and smash(d, hit, flat) then hit = nil end
+			if hit then
+				local out = V(hit.Normal.X, 0, hit.Normal.Z)
+				out = out.Magnitude > 0.01 and out.Unit or -dir
+				ahead = d.pos + n.Unit * math.max(0, hit.Distance - 0.01)
+				local slide = (n - n.Unit * hit.Distance); slide -= out * math.min(0, slide:Dot(out))
+				if slide.Magnitude > 1e-4 and not workspace:Spherecast(ahead + up, R * 0.9, slide, params) then ahead += slide end
+				vel -= out * math.min(0, vel:Dot(out))
+			end
+		end
+		local g = drop(ahead, d.pos.Y + 0.15)
+		if g and math.abs(g - here) < CLIMB then
+			local y = floorAt(ahead, dir, g)
+			local now = d.floor or d.pos.Y - R - 0.02
+			y = now + (y - now) * (1 - math.exp(-110 * dt)) -- soft wheels
+			local up = y + R + 0.02 - d.pos.Y
+			if up <= 0 or not workspace:Raycast(d.pos, V(0, up + R, 0), params) then
+				d.floor = y
+local f, r = drop(ahead + dir * 0.3, d.pos.Y + 0.3), drop(ahead - dir * 0.3, d.pos.Y + 0.3)
+				d.pitch = f and r and math.atan2(floorAt(ahead + dir * 0.3, dir, f) - floorAt(ahead - dir * 0.3, dir, r), 0.6) * dir:Dot(face.LookVector) or 0
+				d.pos = V(ahead.X, y + R + 0.02, ahead.Z); d.vel = V(vel.X, 0, vel.Z)
+				if d.pos.Y > -60 then d.safe = d.pos end
+				if not workspace:Raycast(from, d.pos - from, params) then return end
+				d.pos = from
+			end
 		end
 	end
-	local vel = V(flat.X, vy, flat.Z)
+	-- in the air (or somewhere awkward): a ball that slides along whatever it touches
+	d.floor = nil; d.pitch = 0
 	local left = vel * dt
+	local wasUp, fell = not d.ground, vel.Y
 	d.ground = false
 	for _ = 1, 4 do
 		if left.Magnitude < 1e-4 then break end
 		local hit = workspace:Spherecast(d.pos, R, left, params)
+		if hit and smash(d, hit, vel) then hit = workspace:Spherecast(d.pos, R, left, params) end
 		if not hit then d.pos += left; break end
 		local go = left.Unit * math.max(0, hit.Distance - 0.01)
 		d.pos += go; left -= go
@@ -299,7 +380,8 @@ local function step(d, dt, live) -- live = you're at the controls
 		left -= n * math.min(0, left:Dot(n)); vel -= n * math.min(0, vel:Dot(n))
 		d.pos += n * 0.004
 	end
-	if not d.ground and workspace:Spherecast(d.pos, R * 0.9, V(0, -0.09, 0), params) then d.ground = true end
+	if not d.ground and vel.Y <= 0 and workspace:Spherecast(d.pos, R * 0.9, V(0, -0.09, 0), params) then d.ground = true end
+	if d.ground and wasUp and fell < -5 then Sfx.Play("DroneLand", d.model.PrimaryPart, math.clamp(-fell / 18, 0.35, 1)) end
 	if workspace:Raycast(from, d.pos - from, params) then -- something went up right where it was: never through it
 		d.pos = from; vel = Vector3.zero
 		for _, n in ipairs(SIDES) do
@@ -314,13 +396,15 @@ end
 local function move(d, dt, live)
 	local ignore = {d.model, cam}
 	for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(ignore, p.Character) end end
+	for _, p in ipairs(d.broke or {}) do table.insert(ignore, p) end -- (glass it has just gone through)
 	params.FilterDescendantsInstances = ignore
 	local back = d.model:GetAttribute("SnapBack") -- the server didn't take the last move: carry on from where it has it
 	if back ~= d.back then d.back = back; d.pos = back.Position; d.vel = Vector3.zero; d.last = nil end
 	dt = math.min(dt, 0.1)
 	local n = math.max(1, math.ceil(dt * 60 - 0.01))
 	for _ = 1, n do step(d, dt / n, live) end
-	local cf = CF(d.pos) * ANG(0, look[d.model][1], 0)
+	d.tip = (d.tip or 0) + ((d.pitch or 0) - (d.tip or 0)) * (1 - math.exp(-14 * dt))
+	local cf = CF(d.pos) * ANG(0, look[d.model][1], 0) * ANG(d.tip, 0, 0)
 	d.model.PrimaryPart.CFrame = cf
 	if os.clock() - d.sent > 0.05 and (not d.last or (d.last.Position - cf.Position).Magnitude > 0.005 or d.last.LookVector:Dot(cf.LookVector) < 0.99999) then
 		d.sent = os.clock(); d.last = cf; droneRemote:FireServer("Drive", d.model, cf)
@@ -356,9 +440,13 @@ local function inView(p) -- inside the picture
 	local tall = math.tan(rad(cam.FieldOfView) / 2) * -at.Z
 	return at.Z < 0 and math.abs(at.Y) < tall and math.abs(at.X) < tall * cam.ViewportSize.X / cam.ViewportSize.Y
 end
-local SCAN_WAIT = 1
+local SCAN_TIME = 1 -- held this long, as in Siege; letting go or changing view stops it
+local scanning -- {t0, view}
 scan = function()
-	if not cur or cur:GetAttribute("Dead") or cur:GetAttribute("Disabled") or os.clock() - scanned < SCAN_WAIT then return end
+	if not cur or cur:GetAttribute("Dead") or cur:GetAttribute("Disabled") or scanning then return end
+	scanning = {t0 = os.clock(), view = cur}; scanned = -9
+end
+local function scanDone()
 	scanned = os.clock()
 	local t = {}
 	for _, m in ipairs(enemies()) do
@@ -383,7 +471,6 @@ scanRemote.OnClientEvent:Connect(function(target, secs) -- a marker where they w
 	local d = box(bb, UDim2.fromOffset(20, 20), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(235, 40, 34), 0, Vector2.new(0.5, 0.5)); d.Rotation = 45
 	local s = Instance.new("UIStroke"); s.Color = Color3.new(0, 0, 0); s.Transparency = 0.4; s.Thickness = 2; s.Parent = d
 	box(bb, UDim2.fromOffset(3, 8), UDim2.fromScale(0.5, 0.45), Color3.new(0, 0, 0), 0, Vector2.new(0.5, 0.5)); box(bb, UDim2.fromOffset(3, 3), UDim2.fromScale(0.5, 0.64), Color3.new(0, 0, 0), 0, Vector2.new(0.5, 0.5))
-	Sfx.Play("ScanDone")
 	local gone
 	gone = function() if pings[target] == gone then pings[target] = nil end; bb:Destroy(); a:Destroy() end
 	pings[target] = gone
@@ -391,17 +478,6 @@ scanRemote.OnClientEvent:Connect(function(target, secs) -- a marker where they w
 end)
 
 local lastList, wide = 0, 80
-local nightVision = RaycastParams.new() -- the lens opens up under a roof, so dark rooms can be read
-local lens, lensNext = 0, 0
-local function expose(dt)
-	if os.clock() > lensNext then
-		lensNext = os.clock() + 0.2
-		nightVision.FilterDescendantsInstances = {workspace:FindFirstChild("Gadgets")}
-		lens = workspace:Raycast(cam.CFrame.Position, Vector3.yAxis * 14, nightVision) and 1.5 or 0
-	end
-	local want, now = saved.exposure + lens, Lighting.ExposureCompensation
-	Lighting.ExposureCompensation = now + (want - now) * math.min(1, dt * 8)
-end
 RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, function(dt)
 	for m, d in pairs(coast) do
 		if not m.Parent then coast[m] = nil
@@ -411,13 +487,12 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 		end
 	end
 	if not open then return end
-	if not cur or not cur.Parent then cycle(0); burst = os.clock() + 0.4; if not open or not cur then return end end
-	expose(dt)
+	if not cur or not cur.Parent then cycle(0); if not open or not cur then return end end
 	local kind, l = cur:GetAttribute("Gadget"), look[cur]
 	local bad = cur:GetAttribute("Dead") or cur:GetAttribute("Disabled")
 	if drive then
 		local cf = move(drive, dt, not bad) -- an EMP cuts the controls, it still falls
-		cam.CFrame = cf * CF(0, 0.1, 0) * ANG(l[2], 0, 0)
+		cam.CFrame = cf * CF(0, 0.1, 0) * ANG(l[2] - (drive.tip or 0) * 0.6, 0, 0) -- (the lens takes out most of the slope)
 		jumpFill.Size = UDim2.fromScale(math.clamp((os.clock() - (l.hop or -9)) / I.JumpWait, 0, 1), 1)
 	elseif kind == "Drone" then cam.CFrame = cur.PrimaryPart.CFrame * CF(0, 0.1, -0.22)
 	else
@@ -436,11 +511,11 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 	if tool then saved.tool = tool; saved.hum:UnequipTools() end
 	for g in pairs(saved.guis) do if g.Enabled then g.Enabled = false; saved.guis[g] = true end end
 	local red = math.clamp(1 - (os.clock() - hurtAt) / 0.7, 0, 1)
-	for _, f in ipairs(edges) do f.BackgroundColor3 = Color3.new(red * 0.8, 0, 0) end
+	for _, f in ipairs(edges) do f.Visible = red > 0; f.BackgroundColor3 = Color3.new(0.8, 0, 0); f.BackgroundTransparency = 1 - red end
 	-- static
-	local snow = bad or os.clock() < burst
+	local snow = bad -- (the picture itself is as clear as your own eyes: no tint, no static, no dark edges)
 	static.Visible = snow == true
-	static.BackgroundTransparency = bad and 0 or 0.35
+	static.BackgroundTransparency = 0
 	noSignal.Text = cur:GetAttribute("Dead") and "CAMERA DESTROYED" or bad and "SIGNAL JAMMED" or ""
 	if snow then
 		for _, s in ipairs(specks) do
@@ -454,8 +529,11 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 	local secs = MS:GetAttribute("Mode") == "Match" and MS:GetAttribute("TimeLeft")
 	left.Text = secs and string.format("%s%d:%02d", MS:GetAttribute("Phase") == "Prep" and "PREP  " or "", math.ceil(secs) // 60, math.ceil(secs) % 60) or ""
 	-- scan
+	if scanning and (scanning.view ~= cur or bad or not Binds.down("Grenade")) then scanning = nil end
+	local k = scanning and (os.clock() - scanning.t0) / SCAN_TIME or 0
+	scanBar.Visible = scanning ~= nil; scanFill.Size = UDim2.fromScale(math.min(k, 1), 1)
+	if k >= 1 then scanning = nil; scanDone() end
 	local since = os.clock() - scanned
-	scanLine.Visible = since < 0.35 and not bad; scanLine.Position = UDim2.fromScale(0, since / 0.35)
 	scanText.Text = since < 1.2 and not bad and scanNote or ""
 	if os.clock() - lastList > 0.5 then lastList = os.clock(); strip2(); bodyParts(); if smoked then smokeHidden(true) end end
 end)

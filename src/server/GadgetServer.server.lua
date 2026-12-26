@@ -619,7 +619,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if it.loose > 1 then it.loose = 0; fall(it); continue end -- twice running: a wall being cut can be gone for a moment
 		elseif check and it.kind == "Drone" and it.ready and now - it.driven > 1 then
 			local at = it.pos()
-			if not workspace:Raycast(at, V(0, -0.6, 0), solid) then
+			if not workspace:Raycast(at, V(0, -1.1, 0), solid) then -- (it bridges the steps of a stair)
 				local hit = workspace:Raycast(at, V(0, -60, 0), solid)
 				if hit then it.model.PrimaryPart.CFrame += V(0, hit.Position.Y + INFO.Drone.Size - at.Y, 0); Sfx.Play("DroneLand", hit.Position) else remove(it) end
 			end
@@ -716,8 +716,9 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 			local still = false
 			while steps * Grenade.DT < os.clock() - t0 do
 				steps += 1
-				local _, bounced, contact
-				pos, vel, bounced, contact = Grenade.Step(pos, vel, params, I.Size)
+				local bounced, contact, _, pane
+				pos, vel, bounced, contact, _, pane = Grenade.Step(pos, vel, params, I.Size)
+				if pane then D.Damage(pane.Instance, pane.Position, "melee", vel.Unit) end
 				if bounced and os.clock() - lastHit > 0.12 then lastHit = os.clock(); Sfx.Play("DroneLand", pos) end
 				if contact and vel.Magnitude < 1.5 then still = true end
 				if contact then spin *= 0.8 else spin += Grenade.DT * 9 end
@@ -732,6 +733,14 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 				CS:AddTag(model, "ObsCam")
 			end
 		end)
+	elseif what == "Smash" and typeof(a) == "Instance" and typeof(b) == "Instance" then -- driven through a window
+		local it = items[a]
+		if not it or it.kind ~= "Drone" or it.owner ~= plr or not it.ready or not b:IsA("BasePart") or not b:GetAttribute("Glass") or not b:IsDescendantOf(workspace) then return end
+		local at = a.PrimaryPart.Position
+		local l, h = b.CFrame:PointToObjectSpace(at), b.Size / 2
+		local near = b.CFrame:PointToWorldSpace(V(math.clamp(l.X, -h.X, h.X), math.clamp(l.Y, -h.Y, h.Y), math.clamp(l.Z, -h.Z, h.Z)))
+		if (near - at).Magnitude > 4 then return end
+		D.Damage(b, near, "melee", (near - at).Magnitude > 0.01 and (near - at).Unit or a.PrimaryPart.CFrame.LookVector)
 	elseif what == "Drive" and typeof(a) == "Instance" and typeof(b) == "CFrame" then
 		local it = items[a]
 		if not it or it.kind ~= "Drone" or it.owner ~= plr or not it.ready or sideOf(plr) ~= it.side or b ~= b or not finite(b.Position) then return end

@@ -232,6 +232,44 @@ local function fitWindows(map)
 	end
 end
 
+-- The upstairs floor is all soft (boards on steel beams, ceiling below) apart from its hatches, and hatches are a bit bigger than
+-- the 4 studs the map was built with. The floor around a hatch is cut back to make room.
+local HATCH = 4.6 -- studs, about 1.4 m (estimate)
+local function fitFloors(map)
+	local house = map:FindFirstChild("TestHouse")
+	local upstairs = house and house:FindFirstChild("FloorSlab2F")
+	for _, p in ipairs(upstairs and upstairs:GetChildren() or {}) do
+		if p:IsA("BasePart") and p.Name == "Floor" then p.Name = "SoftFloor"; p:SetAttribute("SoftFloor", true) end
+	end
+	for _, p in ipairs(map:GetDescendants()) do
+		if p:IsA("BasePart") and p:GetAttribute("SoftFloor") then p:SetAttribute("Boards", "X") end
+	end
+	for _, h in ipairs(map:GetDescendants()) do
+		if h:IsA("BasePart") and h:GetAttribute("Hatch") and h.Size.X < HATCH and h.Size.Z < HATCH then
+			h.Size = Vector3.new(HATCH, h.Size.Y, HATCH)
+			local a = HATCH / 2
+			for _, q in ipairs(h.Parent:GetChildren()) do
+				if q ~= h and q:IsA("BasePart") and (q.Name == "Floor" or q.Name == "SoftFloor") then
+					local l, s = h.CFrame:ToObjectSpace(q.CFrame), q.Size
+					local x0, x1, z0, z1 = l.X - s.X / 2, l.X + s.X / 2, l.Z - s.Z / 2, l.Z + s.Z / 2
+					if math.abs(l.Y) < 0.5 and l.Rotation == CFrame.identity and x0 < a - 0.01 and x1 > -a + 0.01 and z0 < a - 0.01 and z1 > -a + 0.01 then
+						local function keep(u0, u1, v0, v1) -- what's left of it on one side of the hatch
+							if u1 - u0 < 0.01 or v1 - v0 < 0.01 then return end
+							local k = q:Clone()
+							k.Size = Vector3.new(u1 - u0, s.Y, v1 - v0); k.CFrame = h.CFrame * CFrame.new((u0 + u1) / 2, l.Y, (v0 + v1) / 2)
+							k.Parent = q.Parent
+						end
+						keep(x0, math.min(x1, -a), z0, z1); keep(math.max(x0, a), x1, z0, z1)
+						local m0, m1 = math.max(x0, -a), math.min(x1, a)
+						keep(m0, m1, z0, math.min(z1, -a)); keep(m0, m1, math.max(z0, a), z1)
+						q:Destroy()
+					end
+				end
+			end
+		end
+	end
+end
+
 local function setupMap(map)
 	-- every window gets an invisible barricade slot over its glass (the glass itself can shatter)
 	for _, g in ipairs(map:GetDescendants()) do
@@ -260,9 +298,9 @@ local function setupMap(map)
 				if pend or p:GetAttribute("Reinforced") or (p:GetAttribute("Integrity") or 1) < MIN_INTEGRITY then return end
 				if (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end -- below 0 = unlimited (training)
 				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-				if not root then return end
+				if not root or p:GetAttribute("Hatch") and root.Position.Y < p.Position.Y then return end -- hatches from above only
 				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
-				local m = D.BuildPlate(w, h, isHatch and p.Size.Y or p.Size.Z, D.PlateSeed(p))
+				local m = D.BuildPlate(w, h, isHatch and p.Size.Y or p.Size.Z, D.PlateSeed(p), isHatch)
 				-- starts carried in front of the player, then goes to the wall (on a hatch: down onto the floor)
 				m:SetAttribute("Carry", math.clamp((root.Position - cf.Position):Dot(cf.ZVector) - 1.3, 0.8, 3.5))
 				D.PlateStart(m, cf, w, h, isHatch, plr.UserId)
@@ -348,6 +386,7 @@ end
 
 local map = workspace:WaitForChild("MechanicsRange")
 fitWindows(map)
+fitFloors(map)
 backup = map:Clone()
 setupMap(map)
 spawnDummies(map)
@@ -504,20 +543,20 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 end)
 
 -- ===== breach charge =====
--- Placed by holding Fire for BreachCharge.PLACE_TIME (2 s) with the charge out; the client plays the
+-- Placed by holding Fire for BreachCharge.PLACE_TIME with the charge out; the client plays the
 -- fold-out animation in your hands, then this puts the unfolded charge flat on the surface.
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
+local Gd = require(RS.Guns:WaitForChild("Gadgets"))
 remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
 	if not alive(char) or frozen(plr) or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
 	local left = plr:GetAttribute("Has_Breach") or 0 -- below 0 = endless
 	if left == 0 or charges[plr] and charges[plr].Parent then return end
 	origin = validOrigin(char, origin); if not origin then return end
-	local res = workspace:Raycast(origin, dir.Unit * 6, charParams(char))
-	if not res or res.Instance:FindFirstAncestorOfClass("Model") and res.Instance:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return end
+	local frame, res = Gd.FindBreach(origin, dir, {char})
+	if not frame then return end
 	if left > 0 then plr:SetAttribute("Has_Breach", left - 1) end
 	local n = res.Normal
-	local frame = BC.Frame(res.Position, n, dir)
 	local c, list = BC.Build(true)
 	c.Name = "BreachCharge"
 	BC.Pose(list, frame, 1)
@@ -526,7 +565,7 @@ remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 		local l = Instance.new("PointLight"); l.Color = Color3.fromRGB(255, 40, 40); l.Range = 3; l.Brightness = 1.5; l.Parent = led
 	end
 	c:SetAttribute("Normal", n)
-	c:SetAttribute("Center", frame.Position)
+	c:SetAttribute("Center", res.Position)
 	c.Parent = workspace
 	charges[plr] = c
 	plr:SetAttribute("ChargePlanted", true)
@@ -539,6 +578,7 @@ remotes.Detonate.OnServerEvent:Connect(function(plr)
 	local n = c:GetAttribute("Normal") or Vector3.zero
 	local center = c:GetAttribute("Center") or c:GetPivot().Position
 	local pos = center - n * 0.6
+	if D.BeforeSteel(center) then pos = center + n * 0.05 end -- steel behind the plaster: it goes off against it, not past it
 	c:Destroy()
 	Sfx.Play("BreachBlast", center + n * 0.5) -- the detonator click was already played by the owner's key press
 	D.Blast(pos, 3.6, {normal = n})

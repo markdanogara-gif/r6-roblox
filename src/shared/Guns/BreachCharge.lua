@@ -13,7 +13,7 @@
 -- B.Pose(list, frameCF, u)   place every part for unfold progress u (0 folded .. 1 flat)
 
 local B = {}
-B.PLACE_TIME = 2 -- seconds holding Fire to place (Mark, Dec 20)
+B.PLACE_TIME = 1.3 -- seconds holding Fire to place, as in Siege (NamuWiki's equipment page; the hard breach charge takes 2)
 
 -- ===== audio =====
 -- All breach charge sounds are Sfx cues (ReplicatedStorage.Sfx): BreachEquip, BreachUnfold, BreachPress,
@@ -50,15 +50,6 @@ function B.PanelCF(panel, u)
 		cf = CFrame.new(0, 0, -T) * CFrame.Angles(-tt, 0, 0) * CFrame.new(0, 0, T) * cf
 	end
 	return cf
-end
--- where it goes: +Z out of the surface; on floors and ceilings (hatches) "up" follows your aim. The hands and the server share it
-function B.Frame(pos, n, look)
-	local up = Vector3.yAxis
-	if math.abs(n.Y) > 0.9 then
-		up = Vector3.new(look.X, 0, look.Z)
-		up = up.Magnitude > 0.01 and up.Unit or Vector3.zAxis
-	end
-	return CFrame.lookAt(pos + n * 0.01, pos - n, up)
 end
 function B.Pose(list, frame, u)
 	local cache = {}

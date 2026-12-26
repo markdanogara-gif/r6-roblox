@@ -102,11 +102,13 @@ end
 -- collide with slats and nothing else. "Projectile" (Grenade.GROUP, thrown grenades/flashbangs) collides
 -- with everything as normal; it's registered here because the grenade code sets it on its RaycastParams.
 D.SLAT_GROUP = "BarricadeSlat"
+D.WALK_GROUP = "FloorWalk" -- an opened floor (see build): holds people up; thrown things and drones ("Projectile") fall through
 do
 	local PS = game:GetService("PhysicsService")
-	for _, g in ipairs({"Projectile", D.SLAT_GROUP}) do
+	for _, g in ipairs({"Projectile", D.SLAT_GROUP, D.WALK_GROUP}) do
 		if not PS:IsCollisionGroupRegistered(g) then PS:RegisterCollisionGroup(g) end
 	end
+	PS:CollisionGroupSetCollidable(D.WALK_GROUP, "Projectile", false)
 end
 
 local function debrisFrom(part, n, push)
@@ -126,6 +128,7 @@ end
 
 local function breakWhole(part, push)
 	if not part.Parent then return end
+	if part.Transparency >= 1 then part.Transparency = 0; part.Material = Enum.Material.Metal; part.Color = Color3.fromRGB(78, 84, 84) end -- a reinforced hatch: only the steel was left
 	debrisFrom(part, 4, push)
 	part:Destroy()
 end
@@ -579,8 +582,15 @@ D.RUBBLE = {Shards = 16, Boards = 9, Splinters = 26, Crumbs = 30, Stay = 20}
 local function layerSpecs(data)
 	local W = D.WALL
 	local T = data.thick
-	if data.floor then
-		return {{kind = "plank", run = "v", t0 = -T/2, t1 = T/2, w = PLANK, mat = data.mat, color = data.baseColor, vary = true}}
+	if data.floor then -- boards on steel beams, with a plastered ceiling hung under them. up: which way along tA the sky is
+		local up = data.up
+		local function between(a, z) return math.min(a * up, z * up), math.max(a * up, z * up) end
+		local b0, b1 = between(T / 2 - T * 0.16, T / 2)
+		local c0, c1 = between(-T / 2, -T / 2 + T * 0.09)
+		return {
+			{kind = "plank", run = "v", t0 = b0, t1 = b1, w = PLANK, mat = data.mat, color = data.baseColor, vary = true},
+			{kind = "skin", side = -up, t0 = c0, t1 = c1, mat = W.SkinMat, color = W.Plaster},
+		}
 	end
 	-- proportions for the 0.6 stud wall: skin 0.1, lath 0.06, hollow 0.28 (scaled for other thicknesses)
 	local k = T / 0.6
@@ -599,6 +609,48 @@ end
 local function axes(data, L)
 	if L.run == "v" then return data.vA, data.uA, data.SV, data.SU end
 	return data.uA, data.vA, data.SU, data.SV
+end
+
+-- The steel beams in a floor: they carry the boards, stop bullets and blasts, and nobody falls through between them.
+-- They're where data.beams says (across the boards), whether the floor has been opened yet or not.
+D.BEAM = {Pitch = 1.3, W = 0.34, Web = 0.07, Flange = 0.06, Color = Color3.fromRGB(92, 88, 84), Rust = Color3.fromRGB(104, 78, 62)}
+local function beamSpan(data) -- from the ceiling to under the boards, along tA
+	local T, up = data.thick, data.up
+	local a, b = (-T / 2 + T * 0.1) * up, (T / 2 - T * 0.16) * up
+	return math.min(a, b), math.max(a, b)
+end
+local function makeBeams(data)
+	local B = D.BEAM
+	local t0, t1 = beamSpan(data)
+	for i, c in ipairs(data.beams) do
+		for _, d in ipairs({{B.W, t0, t0 + B.Flange}, {B.Web, t0 + B.Flange, t1 - B.Flange}, {B.W, t1 - B.Flange, t1}}) do
+			local p = Instance.new("Part")
+			p.Name = "FloorBeam"; p.Anchored = true; p.Material = Enum.Material.Metal
+			p.Color = B.Color:Lerp(B.Rust, (i * 0.37) % 1 * 0.6)
+			p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
+			p.Size = Vector3.new(data.SU, d[1], d[3] - d[2])
+			p.CFrame = data.cf * CFrame.fromMatrix(data.vA * c + data.tA * ((d[2] + d[3]) / 2), data.uA, data.vA)
+			p.Parent = data.folder
+		end
+	end
+end
+-- how far along a line through the floor (local start and way) a beam is, or nil
+local function beamHit(data, lp, d)
+	local dt = d:Dot(data.tA)
+	if math.abs(dt) < 0.02 then return nil end
+	local t0, t1 = beamSpan(data)
+	local v, t, dv, W = lp:Dot(data.vA), lp:Dot(data.tA), d:Dot(data.vA), D.BEAM.W
+	local a, b = (t0 - t) / dt, (t1 - t) / dt
+	if a > b then a, b = b, a end
+	a = math.max(a, 0)
+	if b < a then return nil end
+	local best
+	for _, c in ipairs(data.beams) do
+		for _, x in ipairs({a, b}) do if math.abs(v + dv * x - c) < W / 2 then best = math.min(best or math.huge, x) end end -- the flanges
+		local x = math.abs(dv) > 0.01 and (c - v) / dv
+		if x and x > a and x < b then best = math.min(best or math.huge, x) end -- the web between them
+	end
+	return best
 end
 
 local function makeSeg(data, L, col, a, b)
@@ -680,10 +732,26 @@ function D.Prepare(part)
 	if up(others[2]) > up(others[1]) + 0.1 or (math.abs(up(others[1]) - up(others[2])) <= 0.1 and dims[others[2]] > dims[others[1]]) then
 		vk, uk = others[2], others[1]
 	end
+	if part:GetAttribute("Boards") == uk then vk, uk = uk, vk end -- a floor in several pieces says which way its boards run ("X", "Y" or "Z")
 	local data = {panel = part, cf = cf, uA = AX[uk], vA = AX[vk], tA = AX[thin], floor = floor,
 		SU = dims[uk], SV = dims[vk], thick = dims[thin], mat = part.Material, baseColor = part.Color,
 		removed = 0, marks = {}, holes = {}, soot = {}, built = false}
-	data.total = data.SU * data.SV * (floor and 1 or 2)
+	data.total = data.SU * data.SV * 2
+	if floor then
+		data.up = cf:VectorToWorldSpace(data.tA).Y >= 0 and 1 or -1
+		data.beams = {}
+		local n = math.max(1, math.round(data.SV / D.BEAM.Pitch))
+		for i = 1, n do table.insert(data.beams, data.SV * ((i - 0.5) / n - 0.5)) end
+		-- the ceiling, while it's whole
+		local c = Instance.new("Part")
+		c.Name = "Ceiling"; c.Anchored = true; c.CanCollide = false; c.CanQuery = false; c.CanTouch = false; c.CastShadow = false
+		c.Color = D.WALL.Plaster; c.Material = D.WALL.SkinMat
+		c.TopSurface = Enum.SurfaceType.Smooth; c.BottomSurface = Enum.SurfaceType.Smooth
+		c.Size = data.uA * data.SU + data.vA * data.SV + data.tA * 0.02
+		c.CFrame = cf * CFrame.new(data.tA * (-data.up * (data.thick / 2 + 0.008)))
+		c.Parent = part.Parent
+		data.ceiling = c
+	end
 	part:SetAttribute("Integrity", 1)
 	panels[part] = data
 	CS:AddTag(part, "SoftWall") -- the clients put the paint or boards on it (WallClient)
@@ -691,6 +759,7 @@ function D.Prepare(part)
 		if not part.Parent then
 			if data.folder then data.folder:Destroy() end
 			if data.decor then data.decor:Destroy() end
+			if data.ceiling then data.ceiling:Destroy() end
 			panels[part] = nil
 		end
 	end)
@@ -757,6 +826,7 @@ local function build(data)
 		end
 	end
 	data.folder:SetAttribute("At", data.cf); data.folder:SetAttribute("Out", data.cf:VectorToWorldSpace(data.tA))
+	if data.floor then makeBeams(data); if data.ceiling then data.ceiling:Destroy(); data.ceiling = nil end end
 	if data.floor then data.folder:SetAttribute("Run", data.cf:VectorToWorldSpace(data.vA)) end
 	CS:AddTag(data.folder, "SoftLayers")
 	data.folder.Parent = part.Parent
@@ -765,7 +835,9 @@ local function build(data)
 	for f in pairs(builtFolders) do if f.Parent then table.insert(list, f) else builtFolders[f] = nil end end
 	floorParams.FilterDescendantsInstances = list
 	part:SetAttribute("OrigTransparency", part.Transparency)
-	part.Transparency = 1; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false
+	-- a floor stays there for feet and nothing else: you walk across the beams, everything thrown drops between them
+	if data.floor then part.CollisionGroup = D.WALK_GROUP end
+	part.Transparency = 1; part.CanCollide = data.floor == true; part.CanQuery = false; part.CanTouch = false
 	part:SetAttribute("Fractured", true)
 	return data
 end
@@ -814,7 +886,7 @@ local function flap(data, L, col, x, side, push, maxLen)
 	local f = Instance.new("Part")
 	f.Name = "Flap"; f.Anchored = true; f.CanCollide = false; f.CanQuery = false; f.CanTouch = false; f.CastShadow = false
 	f.Size = Vector3.new(len, col.w * (0.5 + math.random() * 0.5), math.max(0.03, (L.t1 - L.t0) * 0.6))
-	local bend = math.rad(25 + math.random() * 45) * dirT * side
+	local bend = math.rad(25 + math.random() * 45) * (crossA:Cross(runA * side):Dot(data.tA) * dirT > 0 and -1 or 1) -- the way the shot went
 	local tMid = (L.t0 + L.t1) / 2
 	f.CFrame = data.cf * CFrame.new(crossA * col.c + runA * x + data.tA * tMid)
 		* CFrame.fromAxisAngle(crossA, -bend) * CFrame.fromMatrix(runA * (side * len / 2), runA, crossA)
@@ -920,7 +992,8 @@ local function snapTip(data, L, col, x, dir, len)
 end
 
 -- cut a wall's lath or studs along the hole's outline; ends stick out past the plaster by up to `poke`
-local function cutStrips(data, L, pts, push, poke, nDebris)
+-- tip (optional): the longest the splinters on the ends may be
+local function cutStrips(data, L, pts, push, poke, nDebris, tip)
 	local limit = select(3, axes(data, L)) / 2
 	for _, col in ipairs(L.cols) do
 		local lo, hi = GEOM.span(pts, L.run == "v" and "x" or "y", col.c)
@@ -928,8 +1001,8 @@ local function cutStrips(data, L, pts, push, poke, nDebris)
 			local r0, r1 = lo + (math.random() ^ 2 * 1.3 - 0.2) * poke, hi - (math.random() ^ 2 * 1.3 - 0.2) * poke
 			if r1 - r0 > 0.02 then
 				cut(data, L, col, r0, r1, push, nDebris)
-				if r0 > -limit then snapTip(data, L, col, r0, 1, math.min((r1 - r0) * 0.45, col.w * (0.4 + math.random() ^ 2 * 2))) end
-				if r1 < limit then snapTip(data, L, col, r1, -1, math.min((r1 - r0) * 0.45, col.w * (0.4 + math.random() ^ 2 * 2))) end
+				if r0 > -limit then snapTip(data, L, col, r0, 1, math.min((r1 - r0) * 0.45, tip or math.huge, col.w * (0.4 + math.random() ^ 2 * 2))) end
+				if r1 < limit then snapTip(data, L, col, r1, -1, math.min((r1 - r0) * 0.45, tip or math.huge, col.w * (0.4 + math.random() ^ 2 * 2))) end
 			end
 		end
 	end
@@ -939,10 +1012,22 @@ end
 local function dropLoose(data, push)
 	local studs
 	for _, L in ipairs(data.layers) do if L.kind == "stud" then studs = L end end
-	if not studs then return end
+	if not studs and not data.floor then return end
 	local U, V = data.SU / 2 - 0.02, data.SV / 2 - 0.02
 	for _, L in ipairs(data.layers) do
-		if L.kind == "stud" or L.kind == "lath" then
+		if L.kind == "plank" then -- a floorboard needs a beam under it
+			for _, col in ipairs(L.cols) do
+				for i = #col.segs, 1, -1 do
+					local seg, held = col.segs[i], false
+					for _, c in ipairs(data.beams) do held = held or c >= seg.a - 0.1 and c <= seg.b + 0.1 end
+					if not held then
+						data.removed += (seg.b - seg.a) * col.w
+						splinters(seg.part.CFrame, col.color, 2, push)
+						seg.part:Destroy(); table.remove(col.segs, i)
+					end
+				end
+			end
+		elseif L.kind == "stud" or L.kind == "lath" then
 			for _, col in ipairs(L.cols) do
 				for i = #col.segs, 1, -1 do
 					local seg = col.segs[i]
@@ -971,7 +1056,9 @@ local function dropLoose(data, push)
 				end
 			end
 			for _, p in ipairs(L.pieces) do
-				if p.x0 <= -U or p.x1 >= U or p.y0 <= -V or p.y1 >= V then seen[p] = true; table.insert(queue, p)
+				local held = p.x0 <= -U or p.x1 >= U or p.y0 <= -V or p.y1 >= V
+				for _, c in ipairs(data.beams or {}) do held = held or p.y0 < c and p.y1 > c end -- a ceiling is fixed to the beams too
+				if held then seen[p] = true; table.insert(queue, p)
 				else cells(p, function(k) grid[k] = grid[k] or {}; table.insert(grid[k], p) end) end
 			end
 			while #queue > 0 do
@@ -1157,7 +1244,7 @@ end
 -- in the thickness direction (blasts); otherwise the hole goes straight through (melee / bullets).
 local CUT_SOFT = {skin = true, lath = true, plank = true}
 
--- wooden floors: every plank is cut on its own, with ragged ends
+-- floors: every board is cut on its own, with ragged ends; the ceiling is one torn outline; the beams stay
 local function hole(data, pos, r, push, kinds, sphere)
 	build(data)
 	kinds = kinds or CUT_SOFT
@@ -1188,12 +1275,33 @@ local function hole(data, pos, r, push, kinds, sphere)
 			end
 		end
 	end
-	dropMarks(data, GEOM.star(cu, cv, r + 0.08, 12, 0, 0))
+	dropMarks(data, GEOM.star(cu, cv, r + 0.08, 12, 0, 0), data.up)
+	for _, L in ipairs(data.layers) do
+		if kinds.skin and L.kind == "skin" then
+			local rr = r
+			if sphere then
+				local dt = math.abs(ct - (L.t0 + L.t1) / 2)
+				rr = dt < r and math.sqrt(r * r - dt * dt) or 0
+			end
+			if rr > 0.1 then
+				local c = pt(cu, cv)
+				local pts = GEOM.torn(cu, cv, rr, math.clamp(math.floor(2 * math.pi * rr / 0.26), 11, 60), rr > 1 and 0.4 or 0.9)
+				cutSkin(data, L, pts, c)
+				dropMarks(data, pts, L.side)
+				tornEdge(data, L, pts)
+				table.insert(data.holes, pts)
+				if sphere then clearSoot(data, pts) end
+			end
+		end
+	end
+	dropLoose(data, push)
 	setIntegrity(data)
 end
 
 -- small through-hole in a plaster wall (melee, worn-out bullet spots), broken differently every time
-local function punch(data, pos, r, push)
+-- clean: from a fist or a gun butt: so small that wood standing into it would block it
+local dropWeak
+local function punch(data, pos, r, push, clean)
 	build(data)
 	local lp = data.cf:PointToObjectSpace(pos)
 	local c = pt(lp:Dot(data.uA), lp:Dot(data.vA))
@@ -1207,22 +1315,24 @@ local function punch(data, pos, r, push)
 			tornEdge(data, L, pts)
 			if L.side == dirT then table.insert(data.holes, pts); clearSoot(data, pts) end
 		elseif L.kind == "lath" then
-			cutStrips(data, L, GEOM.torn(c.X, c.Y, r, 11, 0.7), push, r * 0.45)
+			if clean then cutStrips(data, L, GEOM.torn(c.X, c.Y, r * 1.2, 11, 0.4), push, 0.02, nil, r * 0.22)
+			else cutStrips(data, L, GEOM.torn(c.X, c.Y, r, 11, 0.7), push, r * 0.45) end
 		end
 	end
 	dropLoose(data, push)
 	setIntegrity(data)
+	dropWeak(data, c.X, c.Y, math.max(r * 1.6, 0.5), push) -- slivers and bits of lath left between this hole and the ones next to it
 end
 
 -- a few slivers of lath standing into a small hole from its left and right edges (the grain runs that way), all
 -- different, so it reads as broken wood without anything spreading out over the plaster around it
 local function punchRim(data, u, v, r, side)
 	local W = D.WALL
-	for i = 1, 5 do
+	for i = 1, 3 do
 		local dv = (math.random() * 1.5 - 0.75) * r
 		local dir = i % 2 == 0 and 1 or -1 -- which way it points
 		local x = u - dir * math.sqrt(r * r - dv * dv)
-		local len = r * (0.35 + math.random() * 0.75)
+		local len = r * (0.12 + math.random() * 0.2)
 		local hu, hv = x - dir * 0.05, v + dv
 		-- its root is in the plaster just outside the hole, so it goes when that goes (no floating chips, Mark)
 		if onSkin(data, side, hu, hv) then
@@ -1290,7 +1400,8 @@ local STUD_HOLE = 0.35 -- holes this big break the wooden studs in the wall too 
 function D.BeginShot(g) D.Shot = {gun = g, k = 1, walls = {}} end
 
 -- Bullets on soft walls: a bullet hole on both faces, dust, and wear. Only enough hits on one spot open the wall.
-local function softBullet(data, pos, push, seed)
+-- stopped: a floor beam is in the way, so it doesn't come out the other side
+local function softBullet(data, pos, push, seed, stopped)
 	if D.Shot then
 		local list = D.Shot.walls[data]
 		if not list then list = {}; D.Shot.walls[data] = list end
@@ -1307,17 +1418,27 @@ local function softBullet(data, pos, push, seed)
 	local color = data.floor and data.baseColor or W.Plaster
 	dust(fx, color, 5, 0.3, 4)
 	local exitPos = data.cf:PointToWorldSpace(data.uA * u + data.vA * v + data.tA * (dirT * data.thick / 2))
-	dust(sfx(exitPos), color, 4, 0.3, 5)
+	if not stopped then dust(sfx(exitPos), data.floor and dirT ~= data.up and W.Plaster or color, 4, 0.3, 5) end
 	if data.floor then
-		splinters(CFrame.new(pos), color, 2, -push)
-		splinters(CFrame.new(exitPos), color, 2, push)
-		local mk = Instance.new("Part")
-		mk.Name = "BulletMark"; mk.Anchored = true; mk.CanCollide = false; mk.CanQuery = false; mk.CanTouch = false; mk.CastShadow = false
-		mk.Size = Vector3.new(0.09, 0.09, 0.02); mk.Color = Color3.fromRGB(35,26,18); mk.Material = Enum.Material.SmoothPlastic
-		local onFace = data.uA * u + data.vA * v + data.tA * -dirT * (data.thick / 2 + 0.01)
-		mk.CFrame = CFrame.lookAt(data.cf:PointToWorldSpace(onFace), data.cf:PointToWorldSpace(onFace - data.tA * dirT))
-		mk.Parent = data.decor
-		table.insert(data.marks, {part = mk, u = u, v = v})
+		local d = data.cf:VectorToObjectSpace(push)
+		local function mark(side, mu, mv, s) -- a hole in the boards or in the ceiling, if there's any of it left there
+			if side ~= data.up then bulletMark(data, mu, mv, side, d, s); return end
+			local whole = false
+			for _, col in ipairs(data.layers[1].cols) do whole = whole or math.abs(col.c - mu) <= col.w / 2 and segAt(col, mv) ~= nil end
+			if not whole then return end
+			local n = data.tA * side
+			local p = holePart(data.cf * (data.uA * mu + data.vA * mv + n * (data.thick / 2)), data.cf:VectorToWorldSpace(n), push, s, data.panel)
+			p.Parent = data.decor
+			CS:AddTag(p, "BulletHole")
+			table.insert(data.marks, {part = p, u = mu, v = mv, side = side, r = 0.05, bullet = true})
+			splinters(CFrame.new(p.Position), color, 2, side == dirT and push or -push)
+		end
+		if math.abs(lp:Dot(data.tA) + dirT * data.thick / 2) < 0.1 then mark(-dirT, u, v, seed) end
+		if not stopped then
+			local along = math.abs(d:Dot(data.tA))
+			local k = along > 0.2 and math.abs(dirT * data.thick / 2 - lp:Dot(data.tA)) / along or 0
+			mark(dirT, u + d:Dot(data.uA) * k, v + d:Dot(data.vA) * k)
+		end
 	else
 		local d = data.cf:VectorToObjectSpace(push)
 		bulletMark(data, u, v, -dirT, d, seed)
@@ -1347,7 +1468,7 @@ end
 -- Where holes run together, thin bridges and points of plaster are left between them. They break off with the shot,
 -- so a rotate ends up as one opening you can climb through instead of a web of slivers.
 local NECK = 0.24 -- plaster gone this far off on two opposite sides = too thin to stay
-local function dropWeak(data, u, v, reach, push)
+function dropWeak(data, u, v, reach, push)
 	local near = 0
 	for _, h in ipairs(data.holes) do
 		local x0, y0, x1, y1 = GEOM.bounds(h)
@@ -1439,7 +1560,6 @@ local function blastHole(data, pos, r, push)
 		end
 	end
 	punch(data, pos, r, push) -- after the studs: it also drops what the cut studs were holding
-	dropWeak(data, u, v, r * 1.6, push)
 end
 
 function D.EndShot()
@@ -1488,6 +1608,8 @@ function D.Repair(part)
 	panels[part] = nil
 	if data.folder then data.folder:Destroy() end
 	if data.decor then data.decor:Destroy() end
+	if data.ceiling then data.ceiling:Destroy() end
+	if data.floor then part.CollisionGroup = "Default" end
 	if data.built then part.Transparency = part:GetAttribute("OrigTransparency") or 0 end
 	part.CanCollide = true; part.CanQuery = true; part.CanTouch = true
 	part:SetAttribute("Fractured", nil); part:SetAttribute("Integrity", nil)
@@ -1527,8 +1649,12 @@ function D.Damage(part, pos, kind, dir, seed)
 			if D.Shot and D.Shot.k > 0.3 then debrisFrom(part, 1, push) end
 			if hp <= 0 then breakWhole(part, push) else part:SetAttribute("HP", hp) end
 			if D.Shot then return part.Parent == nil end -- once it's gone the rest of the shot goes on through
-		else D.spark(pos) end
-		return false
+			return false
+		end
+		-- a bullet only makes a hole in the wood and goes on through it
+		local n = Vector3.yAxis * (push.Y > 0 and -1 or 1)
+		D.HardMark(part, pos, n, push, seed); D.HardMark(part, pos + push * (part.Size.Y / math.max(0.2, math.abs(push.Y))), -n, push)
+		return true
 	end
 	local data
 	local info = plankOf[part]
@@ -1539,7 +1665,7 @@ function D.Damage(part, pos, kind, dir, seed)
 		if kind == "melee" then
 			local fx = sfx(pos, "WallPunch")
 			dust(fx, data.floor and D.WOOD or D.WALL.Plaster, 18, 0.5, 6)
-			if data.floor then hole(data, pos, MELEE_HOLE, push) else punch(data, pos, MELEE_HOLE, push) end
+			if data.floor then hole(data, pos, MELEE_HOLE, push) else punch(data, pos, MELEE_HOLE, push, true) end
 			if not data.floor then
 				local lp = data.cf:PointToObjectSpace(pos)
 				local dirT = (push:Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
@@ -1549,7 +1675,10 @@ function D.Damage(part, pos, kind, dir, seed)
 				chunks(CFrame.new(pos), D.WALL.Plaster, 8, push)
 			end
 		else
-			softBullet(data, pos, push, seed)
+			local lp, d = data.cf:PointToObjectSpace(pos), data.cf:VectorToObjectSpace(push)
+			local beam = data.floor and push.Magnitude > 0 and beamHit(data, lp, d)
+			softBullet(data, pos, push, seed, beam)
+			if beam then D.spark(pos + push * beam); return false end
 		end
 		return true
 	end
@@ -1657,7 +1786,18 @@ function D.Blast(pos, radius, opts)
 	for data in pairs(hit) do
 		if not isProtected(data.panel) then
 			if data.floor then
-				hole(data, pos, radius, (data.cf.Position - pos).Unit, CUT_SOFT, true)
+				local lp = data.cf:PointToObjectSpace(pos)
+				local above = lp:Dot(data.tA) * data.up > 0
+				local push = Vector3.yAxis * (above and -1 or 1)
+				hole(data, pos, radius, push, CUT_SOFT, true)
+				local c = pt(lp:Dot(data.uA), lp:Dot(data.vA))
+				local dt = math.max(0, math.abs(lp:Dot(data.tA)) - data.thick / 2)
+				if dt < radius then
+					local r = math.sqrt(radius * radius - dt * dt)
+					local pts = GEOM.star(c.X, c.Y, r * 0.8, 24, 0, 0)
+					sootWall(data, above and data.up or -data.up, pts, c, r * 0.8, D.SOOT.Floor)
+					if math.abs(c.X) < data.SU / 2 and math.abs(c.Y) < data.SV / 2 then rubble(data, c, r, push) end
+				end
 			else
 				blastWall(data, pos, radius, opts and opts.normal, opts and opts.square)
 			end
@@ -2296,8 +2436,8 @@ local onWall = {}  -- wall -> {m = plate model, frame, soot = {}, hits = {}}
 function D.PlateFrame(part, fromPos)
 	local cf, s = part.CFrame, part.Size
 	if part:GetAttribute("Hatch") then
-		-- hatch: flat on top of it, or underneath if that's where you are. It runs out away from you
-		local n = fromPos.Y >= part.Position.Y and Vector3.yAxis or -Vector3.yAxis
+		-- hatch: flat on top of it (it's only done from above). It runs out away from you
+		local n = Vector3.yAxis
 		local away = (part.Position - fromPos) * Vector3.new(1, 0, 1)
 		local ax, az = cf.RightVector, cf.LookVector
 		local up, w, h = az, s.X, s.Z
@@ -2314,7 +2454,7 @@ function D.PlateFrame(part, fromPos)
 end
 
 -- t: how thick the wall is; seed: the same wall always gets the same clips and anchors
-function D.BuildPlate(w, h, t, seed) return Plate.Build(w, h, t, seed) end
+function D.BuildPlate(w, h, t, seed, hatch) return Plate.Build(w, h, t, seed, hatch) end
 function D.PlateSeed(part) local p = part.Position; return math.floor(p.X * 7 + p.Y * 13 + p.Z * 17) end
 
 -- everything in its place at hold progress k (0..1)
@@ -2357,6 +2497,14 @@ function D.SoftFace(p)
 	local e = onWall[p]
 	return e ~= nil and isSoft(p) and not (blastAt and e.frame:PointToObjectSpace(blastAt).Z > -0.05)
 end
+-- is this spot, against a reinforced wall, on the side that still has its plaster (or had)? The steel then stops the blast
+function D.BeforeSteel(pos)
+	for _, e in pairs(onWall) do
+		local l = e.frame:PointToObjectSpace(pos)
+		if l.Z < 0 and l.Z > -1.2 and math.abs(l.X) < e.size.X / 2 and math.abs(l.Y) < e.size.Y / 2 then return true end
+	end
+	return false
+end
 function D.SteelWay(wall) return onWall[wall] and -onWall[wall].frame.ZVector end
 local function hitSteel(e, pos, dir) -- the steel a bullet going that way meets, or nil (a hard breach went through there)
 	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Include; rp.FilterDescendantsInstances = {e.m}
@@ -2396,14 +2544,6 @@ local function showHits(wall, e)
 		end
 	end
 end
--- a hatch's own wood, knocked off the steel
-local function strip(wall, push)
-	if wall.Transparency >= 1 then return end
-	debrisFrom(wall, 6, push)
-	splinters(wall.CFrame, wall.Color, 10, push)
-	wall.Transparency = 1; wall.CanCollide = false; wall.CanQuery = false; wall.CanTouch = false
-end
-
 local damage = D.Damage
 function D.Damage(part, pos, kind, dir, seed)
 	if part and part.Name == "BoltStar" and plateOf[part.Parent] and dir and dir.Magnitude > 0 then -- an anchor's petals are thin: what's behind them gets it
@@ -2416,12 +2556,6 @@ function D.Damage(part, pos, kind, dir, seed)
 	local wall = info and info.data.panel or part
 	local e = wall and onWall[wall]
 	if not e then return damage(part, pos, kind, dir, seed) end
-	if wall:GetAttribute("Hatch") then
-		local hp = (wall:GetAttribute("HP") or 3) - (kind == "melee" and 3 or D.Shot and D.Shot.gun.Blast.Hatch * D.Shot.k or 0)
-		wall:SetAttribute("HP", hp)
-		if hp <= 0 then strip(wall, -(dir or Vector3.zero)) else D.spark(pos) end
-		return false
-	end
 	local steel = dir and dir.Magnitude > 0 and hitSteel(e, pos, dir.Unit)
 	steelWay = steel and -e.frame.ZVector or nil
 	local ok, soft = pcall(damage, part, pos, kind, dir, seed)
@@ -2465,9 +2599,7 @@ function D.Blast(pos, radius, opts)
 		local s = e.size
 		local dx, dy = math.max(0, math.abs(at.X) - s.X / 2), math.max(0, math.abs(at.Y) - s.Y / 2)
 		if at.Z < -0.05 and dx * dx + dy * dy + at.Z * at.Z < radius * radius then
-			if wall:GetAttribute("Hatch") then
-				if not (opts and opts.noHatch) then strip(wall, -e.frame.ZVector) end
-			else
+			if not wall:GetAttribute("Hatch") then
 				-- anchors in the blast are sheared off, and the bared steel is burnt
 				local r2 = radius * radius - at.Z * at.Z
 				for _, p in ipairs(e.m:GetChildren()) do
@@ -2593,7 +2725,7 @@ function D.Reinforce(part, fromPos)
 	if not part.Parent or part:GetAttribute("Reinforced") then return false end
 	local cf, w, h = D.PlateFrame(part, fromPos)
 	D.Repair(part)
-	local m = D.BuildPlate(w, h, part:GetAttribute("Hatch") and part.Size.Y or part.Size.Z, D.PlateSeed(part))
+	local m = D.BuildPlate(w, h, part:GetAttribute("Hatch") and part.Size.Y or part.Size.Z, D.PlateSeed(part), part:GetAttribute("Hatch"))
 	D.LockPlate(m, cf, part, w, h)
 	m.Parent = part.Parent
 	D.Attach(part, m)
@@ -2604,6 +2736,9 @@ function D.Attach(part, m)
 	part:SetAttribute("Reinforced", true)
 	plateOf[m] = part
 	onWall[part] = {m = m, frame = m:GetAttribute("Frame"), size = Vector3.new(m:GetAttribute("W"), m:GetAttribute("H"), 0), soot = {}, hits = {}}
+	if part:GetAttribute("Hatch") then -- its own wood goes: only the steel is left, with nothing through it or under it
+		part.Transparency = 1; part.CanCollide = false; part.CanQuery = false; part.CanTouch = false
+	end
 	part.AncestryChanged:Connect(function() if not part.Parent then plateOf[m] = nil; onWall[part] = nil; m:Destroy() end end)
 end
 

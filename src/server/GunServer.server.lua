@@ -33,6 +33,7 @@ local function heldGun(plr)
 	if id and C.Guns[id] then return id, char end
 end
 
+local CS = game:GetService("CollectionService")
 local function alive(char)
 	local h = char and char:FindFirstChildOfClass("Humanoid")
 	return h and h.Health > 0
@@ -82,6 +83,13 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 			break
 		end
 		endPos = res.Position
+		local bomb = res.Instance:FindFirstAncestorOfClass("Model")
+		if bomb and CS:HasTag(bomb, "BombChassis") then -- thin steel and gas bottles: a mark, and on through the whole of it
+			D.HardMark(res.Instance, res.Position, res.Normal, dir, seed)
+			params:AddToFilter(bomb)
+			seed = nil; mult *= g.Penetration; from = res.Position
+			continue
+		end
 		D.Wear = g.Wear
 		if D.Shot then D.Shot.k = C.RangeMult(g, travelled) * mult * mult end -- how hard it still hits a wall
 		local soft = D.Damage(res.Instance, res.Position, "bullet", dir, seed)

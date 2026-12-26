@@ -23,6 +23,7 @@ local T = P.TIME
 local PACK = 0.24        -- how small it is packed (share of its height)
 local LEVER = 0.7       -- the lever, as a share of the size it was modelled
 P.PACK, P.GRIP = PACK, 1.62 * LEVER -- GRIP: how far from its pivot the lever is held
+local STAR = 0.62        -- the petals on the far side, as a share of the size they were modelled
 local PITCH = 0.25       -- one slat
 local TRAVEL = 0.4       -- how far the jack drives the two shoes out
 local MESH = { -- real sizes of the meshes (tools/models/plate.py) and where their middles are
@@ -33,14 +34,15 @@ local MESH = { -- real sizes of the meshes (tools/models/plate.py) and where the
 }
 P.MESH = MESH
 local C = Color3.fromRGB
-local STEEL, DARK, RED, ZINC, BRASS, CHROME, RUST = C(78, 84, 84), C(44, 47, 50), C(124, 32, 29), C(141, 138, 120), C(151, 116, 58), C(170, 174, 178), C(93, 42, 32)
+local STEEL, DARK, RED, ZINC, BRASS, CHROME, RUST = C(78, 84, 84), C(44, 47, 50), C(124, 32, 29), C(141, 138, 120), C(151, 116, 58), C(170, 174, 178), C(78, 58, 42)
 local METAL = Enum.Material.Metal
 
 local function sm(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 local function span(t, a, b) return math.clamp((t - a) / (b - a), 0, 1) end
 
--- w, h: the wall's face. t: how thick the wall is. seed: which clips and anchors go where
-function P.Build(w, h, t, seed)
+-- w, h: the wall's face. t: how thick the wall is. seed: which anchors go where. hatch: held by its frame alone, nothing comes
+-- out underneath
+function P.Build(w, h, t, seed, hatch)
 	local m = Instance.new("Model"); m.Name = "Reinforcement"
 	local rng = Random.new(seed or 1)
 	t = t or 0.6
@@ -73,14 +75,21 @@ function P.Build(w, h, t, seed)
 		local len = (h - 0.9) / rails
 		for _, s in ipairs({-1, 1}) do put("Rail", "Rail", s * (w / 2 - 0.13), -h / 2 + 0.38 + (i - 0.5) * len, 0.02, DARK, V(0.26, len, 0.23)) end
 	end
-	-- red bars bolted across
-	local taken = {}
-	for _, f in ipairs(h > 7 and {0.2, 0.355, 0.645, 0.8} or {0.24, 0.76}) do
-		local y = -h / 2 + math.round(h * f / pitch) * pitch
-		table.insert(taken, y)
-		put("Rib", "Bar", 0, y, 0.1, RED, V(w - 0.52, 0.17, 0.122))
-		local k = math.max(2, math.round(w / 2.4))
-		for i = 1, k do put("Bolt", "Bolt", (w - 1) * ((i - 0.5) / k - 0.5) + rng:NextNumber(-0.2, 0.2), y, 0.215, BRASS, nil, nil, y) end
+	-- red clamps, a long one with a short one on it, in rows that step left and right; the middle is left clear for the jack
+	local clamps = {}
+	local crows, ccols = math.max(2, math.floor(h / 1.6)), math.max(2, math.floor(w / 2.2))
+	for r = 0, crows - 1 do
+		local y = -h / 2 + 0.95 + r * (h - 1.9) / (crows - 1)
+		if math.abs(y) > 0.9 then
+			for c = 0, ccols - 1 do
+				local x = -w / 2 + 0.95 + c * (w - 1.9) / (ccols - 1) + (r % 2 == 0 and 0.3 or -0.3)
+				x = math.clamp(x, -w / 2 + 0.85, w / 2 - 0.85)
+				put("Clamp", "Clip", x, y, 0.105, RED, V(1, 0.4, 0.09), nil, y)
+				put("Clamp", "Clip", x, y + 0.3, 0.105, RED, V(0.7, 0.27, 0.075), nil, y)
+				for _, s in ipairs({-1, 1}) do put("Bolt", "Bolt", x + s * 0.38, y, 0.18, BRASS, nil, nil, y) end
+				table.insert(clamps, V(x, y + 0.12, 0))
+			end
+		end
 	end
 	-- the jack: one per wall, two side by side on a very wide one
 	local units = w > 10 and 2 or 1
@@ -100,35 +109,19 @@ function P.Build(w, h, t, seed)
 		local lever = put("Lever", "Lever", cx, 0, 0.555, ZINC, nil, "Lever", 0)
 		lever:SetAttribute("L", CF(cx, 0, 0.555)); lever.Size = MESH.Lever[1] * LEVER
 	end
-	-- anchors: a cap on this side, a pin through the wall, four petals open on the far side. Sparse and uneven
-	local cols, rows = math.max(2, math.floor(w / 2.6)), math.max(2, math.floor(h / 2.3))
-	local spots = {}
-	for r = 1, rows do
+	-- anchors: a cap on this side, a pin through the wall, four petals open on the far side. Scattered about 2.3 studs apart
+	local cols, rows = math.max(2, math.floor(w / 2.3)), math.max(2, math.floor(h / 2))
+	for r = 1, hatch and 0 or rows do
 		for c = 1, cols do
-			local x = (w - 1.1) * ((c - 0.5) / cols - 0.5) + ((r % 2 == 0) and 0.4 or -0.4) + rng:NextNumber(-0.35, 0.35)
-			local y = -h / 2 + 0.75 + (h - 1.5) * (r - 0.5) / rows + rng:NextNumber(-0.35, 0.35)
-			x = math.clamp(x, -w / 2 + 0.75, w / 2 - 0.75)
-			if math.abs(y) < 0.55 then y = y < 0 and -0.55 or 0.55 end
-			for _, b in ipairs(taken) do if math.abs(y - b) < 0.27 then y = b + (y < b and -0.27 or 0.27) end end
-			table.insert(spots, V(x, y, 0))
-			put("Clamp", "Cap", x, y, 0.112, DARK, nil, "Cap"):SetAttribute("Row", r)
-			local far = -0.05 - t
-			local pin = put("Anchor", "Pin", x, y, (0.1 + far) / 2 - 0.03, ZINC, V(0.13, 0.13, 0.1 - far + 0.06), "Pin"); pin:SetAttribute("Row", r); pin.Transparency = 1
-			local star = put("BoltStar", "Star", x, y, far, RUST, nil, "Star"); star:SetAttribute("Row", r); star.Transparency = 1; star.CastShadow = false
-		end
-	end
-	-- small clips holding slat to slat, never on top of anything else
-	local cw, chh = 1.15, pitch * 2
-	for r = 1, math.floor((h - 1.3) / chh) do
-		for c = 0, math.floor((w - 1.2) / cw) do
-			if rng:NextNumber() < 0.6 then
-				local x = -w / 2 + 0.6 + c * cw + rng:NextNumber(0, math.max(0, math.min(cw - 0.5, w / 2 - 0.55 - (-w / 2 + 0.6 + c * cw))))
-				local y = -h / 2 + (math.round(0.65 / pitch) + r * 2) * pitch
-				local free = y < h / 2 - 0.75 and x < w / 2 - 0.5 and (math.abs(y) > 0.55 or math.abs(math.abs(x) - uw / 2 + 0.3) > 0.55 and math.abs(y) > 0.5)
-				if math.abs(y) < 1.15 and math.abs(math.abs(x) - (w / 2 - 0.45)) < 0.7 then free = false end
-				for _, b in ipairs(taken) do if math.abs(y - b) < 0.2 then free = false end end
-				for _, s in ipairs(spots) do if math.abs(s.X - x) < 0.44 and math.abs(s.Y - y) < 0.32 then free = false end end
-				if free then put("Clamp", "Clip", x, y, 0.105, RED) end
+			local x = -w / 2 + w * (c - 0.5) / cols + (r % 2 == 0 and -0.45 or 0.45) + rng:NextNumber(-0.35, 0.35)
+			local y = -h / 2 + h * (r - 0.5) / rows + rng:NextNumber(-0.4, 0.4)
+			if math.abs(x) < w / 2 - 0.35 and math.abs(y) < h / 2 - 0.35 then
+				local covered = math.abs(y) < 0.5 or math.abs(x) > w / 2 - 0.5 -- behind the jack or a rail
+				for _, k in ipairs(clamps) do covered = covered or math.abs(x - k.X) < 0.65 and math.abs(y - k.Y) < 0.5 end
+				if not covered then put("Clamp", "Cap", x, y, 0.112, DARK, nil, "Cap"):SetAttribute("Row", r) end
+				local far = -0.05 - t
+				local pin = put("Anchor", "Pin", x, y, (0.1 + far) / 2 - 0.03, ZINC, V(0.1, 0.1, 0.1 - far + 0.02), "Pin"); pin:SetAttribute("Row", r); pin.Transparency = 1
+				local star = put("BoltStar", "Star", x, y, far, RUST, V(STAR * MESH.Star[1].X, STAR * MESH.Star[1].Y, 0.09), "Star"); star:SetAttribute("Row", r); star.Transparency = 1; star.CastShadow = false
 			end
 		end
 	end
@@ -189,7 +182,7 @@ function P.Place(rec, h, t, f)
 	if role == "Star" then -- comes out folded shut and springs open
 		local open = math.clamp((since - 0.03) / 0.09, 0, 1)
 		open += (1 - open) * open * 1.2
-		local s = MESH.Star[1]
+		local s = rec.size
 		return L * CF(0, 0, -0.16 * (1 - math.clamp((since - 0.05) / 0.1, 0, 1))), V(s.X * (0.2 + 0.8 * open), s.Y * (0.2 + 0.8 * open), s.Z * (2.2 - 1.2 * math.min(1, open))), 0
 	end
 	return L, nil, 0

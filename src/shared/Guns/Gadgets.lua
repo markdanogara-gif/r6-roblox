@@ -456,9 +456,9 @@ function Gd.SurfaceFrame(pos, n, look) -- back on the surface, +Z out of it
 end
 -- a reinforced wall has ribs, clamps and boards standing out from its solid face: how far out a hard breach has to sit to lie on top
 local FACE = {Sheet = true, Rib = true, Clamp = true, Bolt = true, Plywood = true, BoltStar = true}
-local function onTop(frame)
+local function onTop(frame, half)
 	local out, n = 0, frame.ZVector
-	for _, p in ipairs(workspace:GetPartBoundsInBox(frame, V(HB * 2, HB * 2, 1))) do
+	for _, p in ipairs(workspace:GetPartBoundsInBox(frame, half or V(HB * 2, HB * 2, 1))) do
 		if FACE[p.Name] and p.Parent and p.Parent.Name == "Reinforcement" then
 			local c, s = p.CFrame, p.Size
 			local half = (math.abs(c.XVector:Dot(n)) * s.X + math.abs(c.YVector:Dot(n)) * s.Y + math.abs(c.ZVector:Dot(n)) * s.Z) / 2
@@ -468,6 +468,14 @@ local function onTop(frame)
 	end
 	return frame + n * out
 end
+-- where a breach charge goes (its hands: ChargeClient; the charge itself: MechanicsServer). It lies over the anchors that stick
+-- out of the far side of a reinforced wall instead of on the tip of one
+local PAD = V(1.7, 2.4, 1)
+function Gd.FindBreach(origin, look, ignore)
+	local hit = workspace:Raycast(origin, look.Unit * REACH, solid(ignore))
+	if not hit or person(hit.Instance) then return nil end
+	return onTop(Gd.SurfaceFrame(hit.Position, hit.Normal, look), PAD), hit
+end
 function Gd.Find(kind, origin, look, ignore)
 	look = look.Unit
 	local rp = solid(ignore)
@@ -475,10 +483,10 @@ function Gd.Find(kind, origin, look, ignore)
 		local hit = workspace:Raycast(origin, look * REACH, rp)
 		if not hit or person(hit.Instance) then return nil, "AIM AT A WALL" end
 		if kind == "HardBreach" then
-			if hit.Normal.Y > 0.9 or hit.Normal.Y < -0.9 then -- floors and ceilings: hatches only
+			if math.abs(hit.Normal.Y) > 0.9 and not (hit.Instance:GetAttribute("SoftFloor") or hit.Instance:GetAttribute("Plank")) then -- floors and ceilings: soft ones and hatches
 				local h = hit.Instance
 				local m = h.Parent
-				if not (h:GetAttribute("Hatch") or m and m.Name == "Reinforcement") then return nil, "NEEDS A WALL OR A HATCH" end
+				if not (h:GetAttribute("Hatch") or m and m.Name == "Reinforcement") then return nil, "NEEDS A WALL, A SOFT FLOOR OR A HATCH" end
 				local c = h:GetAttribute("Hatch") and h or m.PrimaryPart or h
 				return onTop(Gd.SurfaceFrame(V(c.Position.X, hit.Position.Y, c.Position.Z), hit.Normal, look)), hit
 			end

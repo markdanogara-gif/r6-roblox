@@ -1,5 +1,5 @@
 -- Breach charge: Breach (3) takes it out - it's shown folded in your hands.
--- Hold Fire (left click) for 2 s facing a wall/hatch within reach to place it: the charge folds out in your
+-- Hold Fire (left click) for BreachCharge.PLACE_TIME facing a wall/hatch within reach to place it: the charge folds out in your
 -- hands (top half swings up, then the side wings) and you press it onto the surface. Let go early to cancel.
 -- Then Breach (3) or Detonate (4) blows it (Loadout handles those keys, even after you've switched back to a gun).
 -- While it's out, interaction prompts (reinforce, barricade) are switched off (GadgetClient).
@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local Binds = require(RS:WaitForChild("Binds"))
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
+local Gd = require(RS.Guns:WaitForChild("Gadgets"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
 local Near = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Near"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
@@ -55,13 +56,7 @@ local function stopHoldSounds()
 	holdSounds = {}
 end
 
-local function surfaceAhead()
-	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {plr.Character, cam}
-	local hit = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * REACH, rp)
-	local m = hit and hit.Instance:FindFirstAncestorOfClass("Model")
-	if m and m:FindFirstChildOfClass("Humanoid") then return nil end -- not on people (the server says no as well)
-	return hit
-end
+local function surfaceAhead() return (Gd.FindBreach(cam.CFrame.Position, cam.CFrame.LookVector, {plr.Character, cam})) end -- the frame it would go on, or nil
 local function blocked() return _G.MechMenuOpen or _G.Rappelling or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") end
 local function progress(k) if _G.PlaceProgress then _G.PlaceProgress(k) end end -- the bar under the crosshair (GadgetClient)
 local function cancelHold()
@@ -97,11 +92,11 @@ local function lerpCF(a, b, t) return a:Lerp(b, t) end
 RunService.RenderStepped:Connect(function(dt)
 	if not equipped or not vm then return end
 	for _, d in ipairs(tool:GetDescendants()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end
-	local hit = surfaceAhead()
+	local ahead = surfaceAhead()
 	local k = 0
 	if holdT then
 		local held = os.clock() - holdT
-		if not hit or blocked() or not Binds.down("Fire") then cancelHold() -- looked away from the wall, opened a menu, climbed: cancel
+		if not ahead or blocked() or not Binds.down("Fire") then cancelHold() -- looked away from the wall, opened a menu, climbed: cancel
 		else
 			k = math.clamp(held / PLACE_TIME, 0, 1)
 			progress(k)
@@ -118,7 +113,7 @@ RunService.RenderStepped:Connect(function(dt)
 	-- press: pushed forward onto the surface you're looking at
 	local folded = CFrame.new(0.55, -0.75, -1.6) * CFrame.Angles(math.rad(-35), math.rad(-18), math.rad(8))
 	local open = CFrame.new(0, -0.55, -2.2) * CFrame.Angles(math.rad(-8), 0, 0)
-	local wall = placed and placed.frame or hit and BC.Frame(hit.Position, hit.Normal, cam.CFrame.LookVector)
+	local wall = placed and placed.frame or ahead
 	local far = wall and (wall.Position - cam.CFrame.Position).Magnitude or 0
 	_G.PlaceStep = holdT and k > 0.3 and math.clamp(far + (_G.PlaceStepped or 0) - 2.4, 0, 2.2) or placed and _G.PlaceStep or nil -- a step in, so the hands get there (GadgetClient)
 	local rel = lerpCF(folded, open, ease(u * 1.6))

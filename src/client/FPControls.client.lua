@@ -396,6 +396,10 @@ end)
 -- the server sets the same attribute a network trip later; tapping crouch quickly, that would put an old stance back
 plr:GetAttributeChangedSignal("Stance"):Connect(function() if plr:GetAttribute("Stance") ~= stance then plr:SetAttribute("Stance", stance) end end)
 
+_G.CrouchDown = function() -- back down after standing up for something (ReinforceClient)
+	if stance ~= "Stand" or sprinting then return end
+	stance = "Crouch"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance)
+end
 _G.StandUp = function() -- on your feet, if there's room (RappelClient)
 	if stance == "Stand" then return true end
 	if not roomFor("Stand") then return false end

@@ -1,15 +1,17 @@
--- Melee swings: which one is playing, and what it looks like. MeleeClient starts them and draws the knife arm;
--- GunClient moves the gun with them. Everything about the timing and the poses is in this file, so the swings
--- can be matched to a video by changing numbers here.
---   Wall   = the gun's stock smashed into what's in front of you (walls, barricades, or thin air)
---   Player = the gun drops to the side and the left hand stabs forward with a knife
+-- Melee swings: which one is playing, what it looks like and who it reaches. MeleeClient starts them, draws the knife arm and
+-- nudges the view; GunClient moves the gun with them; MechanicsServer uses M.Find for who gets hit; MeleeBody shows it on others.
+--   Wall   = the gun's stock smashed into what's in front of you (walls, barricades, glass, gadgets)
+--   Player = the gun drops away and the left arm comes across with a knife held point-down (a person, or thin air)
+-- The knife is measured frame by frame from Mark's clip (references/knife/knife-dec25-ref.mp4, 30 fps, two kills). KNIFE below is
+-- those measurements: times are clip frames after the key, places are fractions of half the screen's height from its middle.
 local M = {}
-M.REACH = 5       -- studs (the server checks the same)
-M.COOLDOWN = 0.7  -- seconds between swings
+M.REACH = 5       -- studs
+M.SWEEP = 22      -- degrees off the crosshair the knife still finds someone (in the clip the second kill is about that far off)
 M.Swings = {
-	Wall = {Hit = 0.15, Length = 0.55},   -- Hit = when it lands, seconds after the key
-	Player = {Hit = 0.13, Length = 0.6},
+	Wall = {Hit = 0.15, Length = 0.55, Cooldown = 0.7},    -- Hit = when it lands, seconds after the key
+	Player = {Hit = 10 / 30, Length = 32 / 30, Cooldown = 32 / 30}, -- lands on frame 10 to 11, the gun is back by frame 32
 }
+M.COOLDOWN = 0.7  -- the shortest gap between two swings (the server checks a little less)
 
 local now -- {kind, t0}
 function M.Start(kind) now = {kind = kind, t0 = os.clock()} end
@@ -22,6 +24,43 @@ function M.State()
 	return now.kind, t
 end
 
+-- ===== who it reaches =====
+local function living(part)
+	local m = part and part:FindFirstAncestorOfClass("Model")
+	local h = m and m:FindFirstChildOfClass("Humanoid")
+	return h and h.Health > 0 and h or nil, m
+end
+-- ignore = the one swinging, and what else to look through. spare(model) = true for people the sweep leaves alone (teammates).
+-- Returns the Humanoid (or nil), and what's straight ahead (a RaycastResult or nil).
+function M.Find(origin, dir, ignore, spare)
+	dir = dir.Unit
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude; params.FilterDescendantsInstances = ignore
+	local ahead = workspace:Raycast(origin, dir * M.REACH, params)
+	local hum = living(ahead and ahead.Instance)
+	if hum then return hum, ahead end
+	-- nobody on the crosshair: the arm sweeps across, so the one nearest to it, unless something is in between
+	local around = OverlapParams.new()
+	around.FilterType = Enum.RaycastFilterType.Exclude; around.FilterDescendantsInstances = ignore
+	local best, off = nil, math.cos(math.rad(M.SWEEP))
+	for _, p in ipairs(workspace:GetPartBoundsInRadius(origin, M.REACH, around)) do
+		local h, m = living(p)
+		if h and not (spare and spare(m)) then
+			local along = math.clamp((p.Position - origin):Dot(dir), 0, M.REACH)
+			local l, half = p.CFrame:PointToObjectSpace(origin + dir * along), p.Size * 0.45
+			local to = p.CFrame:PointToWorldSpace(Vector3.new(math.clamp(l.X, -half.X, half.X), math.clamp(l.Y, -half.Y, half.Y), math.clamp(l.Z, -half.Z, half.Z))) - origin
+			local far = to.Magnitude
+			local cos = far > 0.05 and to:Dot(dir) / far or 1
+			if cos > off and far <= M.REACH and not (ahead and ahead.Distance < far) then
+				local seen = workspace:Raycast(origin, to * 1.02, params)
+				if not seen or living(seen.Instance) == h then best, off = h, cos end
+			end
+		end
+	end
+	return best, ahead
+end
+
+-- ===== the poses =====
 local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 local function deg(x, y, z) return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)) end
 -- keys = {{time, CFrame}, ...}; the last leg into the hit is fast at the end (a blow), the rest is smooth
@@ -37,13 +76,16 @@ local function along(keys, t, hit)
 end
 
 local ID = CFrame.identity
+local FRAME = 1 / 30
 -- the gun, relative to where it's normally held (camera space: -Z forward, +X right)
 local GUN = {
 	Wall = {{0, ID}, {0.07, CFrame.new(0.18, 0.12, 0.35) * deg(12, 55, -8)},      -- wound back, muzzle swinging left
 		{0.15, CFrame.new(-0.42, 0.24, -0.5) * deg(14, 112, -6)},                  -- stock driven forward
 		{0.22, CFrame.new(-0.38, 0.2, -0.36) * deg(12, 106, -6)}, {0.55, ID}},
-	Player = {{0, ID}, {0.13, CFrame.new(0.22, -0.3, 0.3) * deg(18, -14, -22)},
-		{0.34, CFrame.new(0.22, -0.3, 0.3) * deg(18, -14, -22)}, {0.6, ID}},
+	Player = {{0, ID}, {1.2 * FRAME, CFrame.new(-0.2, 0.06, 0.1) * deg(4, 24, 8)}, -- the muzzle swings in towards the middle
+		{3.2 * FRAME, CFrame.new(0.2, -1.9, 0.5) * deg(-20, 40, 20)},              -- and down out of sight
+		{12 * FRAME, CFrame.new(1.5, -1.9, 0.5) * deg(0, 70, 0)}, {23.5 * FRAME, CFrame.new(1.9, -0.5, 0.1) * deg(4, 62, 6)},
+		{27 * FRAME, CFrame.new(0.42, -0.12, 0.02) * deg(2, 34, 5)}, {32 * FRAME, ID}}, -- back in from the right side
 }
 function M.Gun()
 	local kind, t = M.State()
@@ -51,16 +93,63 @@ function M.Gun()
 	return along(GUN[kind], t, kind == "Wall" and M.Swings.Wall.Hit or nil)
 end
 
--- the left hand holding the knife, camera space (Hold pose from Guns/Arms, blade forward)
-local STAB = {{0, CFrame.new(-1.0, -1.7, -0.7) * deg(-20, -10, 25)},
-	{0.06, CFrame.new(-0.75, -0.55, -0.85) * deg(-30, -14, 25)},
-	{0.13, CFrame.new(-0.2, -0.32, -1.75) * deg(-30, -26, 14)},                     -- lands
-	{0.24, CFrame.new(-0.16, -0.36, -1.66) * deg(-30, -22, 10)},
-	{0.6, CFrame.new(-1.0, -1.9, -0.7) * deg(-20, -10, 25)}}
+-- the left fist: frame, across, up (its middle), how far away (studs), how much the arm slopes up to the hand (degrees),
+-- and how far the thumb side is tipped towards you (degrees), which points the blade away
+local HALF = math.tan(math.rad(35)) -- half the view's height at 1 stud, at the usual field of view
+local KNIFE = {
+	{4.0, -1.30, -1.60, 0.95, 40, 24},
+	{5.5, -0.72, -1.30, 0.95, 24, 28},   -- the sleeve comes in at the bottom left corner
+	{6.8, 0.28, -0.66, 0.90, -10, 40},   -- across low, the fist right of the middle
+	{8.5, 0.10, -0.30, 0.94, -1, 47},    -- up to just under the crosshair
+	{10.6, 0.11, -0.24, 0.97, -1, 50},   -- pressed home: the kill
+	{12.0, 0.22, -0.20, 0.94, -1, 48},
+	{13.0, 0.32, -0.23, 0.92, -2, 44},   -- dragged out to the right
+	{14.3, 0.74, -0.50, 0.90, -4, 32},
+	{15.3, 0.98, -0.88, 0.90, -5, 30},
+	{16.3, 1.15, -1.12, 0.90, -4, 30},   -- and down out of the bottom right
+	{18.0, 1.40, -1.80, 0.92, 2, 30},
+}
+local FIST = CFrame.new(0, 0.1, -0.08) -- from the middle of the fist to the hand's own origin (Guns/Arms, "Hold")
+local ACROSS = CFrame.Angles(0, -math.pi / 2, 0) -- a hand pointing right
+local OUT, IN = 3 * FRAME, 18 * FRAME -- while the arm is away from the gun
+local function sample(f, c) -- through the measured points without stopping at each
+	local n = #KNIFE
+	local i = 2
+	while i < n and f > KNIFE[i][1] do i += 1 end
+	local a, b = KNIFE[i - 1], KNIFE[i]
+	local function slope(j)
+		local p, q = KNIFE[math.max(j - 1, 1)], KNIFE[math.min(j + 1, n)]
+		return (q[c] - p[c]) / (q[1] - p[1])
+	end
+	local d = b[1] - a[1]
+	local k = math.clamp((f - a[1]) / d, 0, 1)
+	local k2, k3 = k * k, k * k * k
+	return (2 * k3 - 3 * k2 + 1) * a[c] + (k3 - 2 * k2 + k) * d * slope(i - 1) + (3 * k2 - 2 * k3) * b[c] + (k3 - k2) * d * slope(i)
+end
+-- the hand holding the knife and where that arm's shoulder is (camera space), or nil when that hand has let go of it
 function M.Knife()
 	local kind, t = M.State()
-	if kind ~= "Player" then return nil end
-	return along(STAB, t, M.Swings.Player.Hit)
+	if kind ~= "Player" or t < OUT or t > IN then return nil end
+	local f = t / FRAME
+	local away, slope = sample(f, 4), sample(f, 5)
+	local at = Vector3.new(sample(f, 2) * HALF * away, sample(f, 3) * HALF * away, -away)
+	local arm = CFrame.new(at) * deg(0, 0, slope)
+	local hand = arm * deg(sample(f, 6), 0, 0) * ACROSS * FIST
+	return hand, (arm * CFrame.new(-2.42, -0.1, 0.12)).Position -- the arm nearly straight, out to the left
+end
+-- the knife in that hand: its middle and which way it points, leaning back towards the wrist
+M.GRIP = FIST:Inverse() * CFrame.Angles(math.rad(26), 0, 0) * CFrame.new(0, -0.05, 0)
+
+-- the view while it plays: up/down and roll, radians. Nothing until it lands (the clip's view is still up to then), then a jolt.
+function M.View()
+	local kind, t = M.State()
+	if not kind then return 0, 0 end
+	local s = t - M.Swings[kind].Hit
+	if s <= 0 then return 0, 0 end
+	local k = math.min(s / 0.045, 1) * math.exp(-math.max(s - 0.045, 0) * 13)
+	if k < 0.004 then return 0, 0 end
+	if kind == "Wall" then return math.rad(-0.7) * k, math.rad(0.5) * k end
+	return math.rad(1.5) * k, math.rad(-1.1) * k
 end
 
 return M

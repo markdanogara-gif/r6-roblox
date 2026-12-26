@@ -48,6 +48,7 @@
         "BombMeshB": { "$path": "src/shared/Guns/BombMeshB.lua" },
         "BombMeshC": { "$path": "src/shared/Guns/BombMeshC.lua" },
         "Melee": { "$path": "src/shared/Guns/Melee.lua" },
+        "MeleeBody": { "$path": "src/shared/Guns/MeleeBody.lua" },
         "Gadgets": { "$path": "src/shared/Guns/Gadgets.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
       }

@@ -456,26 +456,39 @@ vaultBreak.OnServerEvent:Connect(function(plr, glass, dir)
 	D.Damage(glass, glass.Position, "melee", dir)
 end)
 
+-- One call when the swing starts (its kind: others see it, a reload stops) and one when it lands (where from, which way).
+local Melee = require(RS:WaitForChild("Guns"):WaitForChild("Melee"))
+local swings = {} -- player -> when the last swing started
 remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
-	if not alive(char) or typeof(dir) ~= "Vector3" then return end
-	if frozen(plr) then return end
-	local now = os.clock(); if lastMelee[plr] and now - lastMelee[plr] < 0.5 then return end; lastMelee[plr] = now
-	if _G.GunCancelReload then _G.GunCancelReload(plr) end -- swinging the gun stops a reload
+	if not alive(char) or frozen(plr) then return end
+	local now = os.clock()
+	if type(origin) == "string" then
+		if not Melee.Swings[origin] or swings[plr] and now - swings[plr] < Melee.COOLDOWN - 0.15 then return end
+		swings[plr] = now
+		if _G.GunCancelReload then _G.GunCancelReload(plr) end -- swinging the gun stops a reload
+		char:SetAttribute("MeleeKind", origin); char:SetAttribute("MeleeSwing", (char:GetAttribute("MeleeSwing") or 0) + 1) -- (Guns/MeleeBody)
+		return
+	end
+	if typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
+	if lastMelee[plr] and now - lastMelee[plr] < 0.5 then return end; lastMelee[plr] = now
+	if _G.GunCancelReload then _G.GunCancelReload(plr) end
 	origin = validOrigin(char, origin); if not origin then return end
-	local res = workspace:Raycast(origin, dir.Unit * 5, charParams(char))
-	local m = res and res.Instance:FindFirstAncestorOfClass("Model")
-	local h = m and m:FindFirstChildOfClass("Humanoid")
+	local team = plr:GetAttribute("HUDTeam")
+	local h, res = Melee.Find(origin, dir, {char}, function(m) -- someone beside the crosshair counts too, but not a teammate
+		local p = Players:GetPlayerFromCharacter(m)
+		return team ~= nil and (p or m):GetAttribute("HUDTeam") == team
+	end)
 	if not h and _G.Gadgets and _G.Gadgets.melee(origin, dir.Unit, res) then return end -- barbed wire (a person standing in it comes first)
-	if not res then return end
 	if h then
 		-- melee is a one-hit kill (Mark); tagged for the kill feed / +10 Melee Bonus in HUDServer
-		if h.Health > 0 then
-			h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitGun", "Melee"); h:SetAttribute("LastHitHead", false)
-			h:TakeDamage(h.Health + 1)
-		end
+		h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitGun", "Melee"); h:SetAttribute("LastHitHead", false)
+		h:TakeDamage(h.Health + 1)
 		remotes.Hit:FireClient(plr, false); return
 	end
+	if not res then return end
+	local m = res.Instance:FindFirstAncestorOfClass("Model")
+	if m and m:FindFirstChildOfClass("Humanoid") then return end -- already dead
 	D.Damage(res.Instance, res.Position, "melee", dir.Unit)
 end)
 
@@ -528,7 +541,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(plr)
 	if charges[plr] then charges[plr]:Destroy() end
-	charges[plr], lastFire[plr], lastMelee[plr] = nil, nil, nil
+	charges[plr], lastFire[plr], lastMelee[plr], swings[plr] = nil, nil, nil, nil
 end)
 
 local function refill(p)

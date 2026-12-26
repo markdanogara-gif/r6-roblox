@@ -131,15 +131,21 @@ C.Guns = {
 	M590A1 = {
 		-- pump shotgun: 8 pellets a shot, one shell at a time into the tube, and a shot stops the loading
 		Name = "M590A1", Class = "Shotgun",
-		Damage = 48, FalloffStart = 16, FalloffEnd = 36, FalloffMin = 0.35,
+		Damage = 48, FalloffStart = 16.25, FalloffEnd = 42.25, FalloffMin = 0.45,
+		-- Siege's bands for every pellet shotgun (Y8S3 designer's notes): all of it to 5 m, 75% from 6 to 10 m, 45% from 13 m
+		Falloff = {{16.25, 1}, {19.5, 0.75}, {32.5, 0.75}, {42.25, 0.45}},
 		Penetration = 0.35,
 		Rate = 0.7,            -- ~85 rpm: as fast as the pump goes
 		Modes = {"Pump"},
-		Mag = 6, Reserve = 30, Chamber = true,
-		Pellets = 8, PelletSpread = 2.6, HeadMult = 1.5, -- a single pellet to the head doesn't kill
-		Wear = 1.5,            -- how many bullets each hit counts for on a soft wall
+		Mag = 6, Reserve = 54, Chamber = true, -- 60 in all, as in Siege: rotates eat shells
+		Pellets = 8, HeadMult = 1.5, -- a single pellet to the head doesn't kill
+		-- the cone the pellets stay in, degrees off the aim: from the hip (what the crosshair shows), in the sights, extra at a full walk
+		PelletSpread = 4.6, PelletAds = 2.4, PelletMove = 1.4,
+		-- a whole pattern landing together opens a hole this wide (radius); a scattered or distant one less, or only pellet marks
+		Blast = {Hole = 0.62, Hatch = 0.22, Range = 45}, -- Hatch: how much of a hatch's 3 each pellet takes; Range: past it, marks only
+		Wear = 1.5,            -- how many bullets each stray pellet counts for on a soft wall
 		ReloadStart = 0.45, ReloadShell = 0.55, ReloadEnd = 0.35, ReloadRack = 0.6, Equip = 0.55,
-		HipSpread = 0.4, AdsSpread = 0, AdsTime = 0.24, AdsFov = 58,
+		HipSpread = 0, AdsSpread = 0, MoveSpread = 0, AdsTime = 0.24, AdsFov = 58, -- the pattern's middle is always the aim
 		recoil = {{2.4,.15},{2.4,-.12}},
 		recoilLoop = 1, RecoilJitter = 0.3, Recover = 0.75,
 		KickBack = 0.3, KickRot = 7,
@@ -149,12 +155,13 @@ C.Guns = {
 	TCSG12 = {
 		-- semi-automatic shotgun that fires slugs: one hard, accurate round a pull
 		Name = "TCSG12", Class = "Slug shotgun",
-		Damage = 63, FalloffStart = 55, FalloffEnd = 100, FalloffMin = 0.75,
+		Damage = 50, FalloffStart = 48.75, FalloffEnd = 81.25, FalloffMin = 0.6, -- Siege: 50 (Y11S4), falling from 15 to 25 m to 60% (Y9S4.2)
 		Penetration = 0.7,
 		Rate = 60 / 450,
 		Modes = {"Single"},
 		Mag = 10, Reserve = 50, Chamber = true,
-		Wear = 6,              -- two slugs in one place open a soft wall
+		Blast = {Hole = 0.42, Hatch = 0.6, Range = 600}, -- one slug, one small hole
+		Wear = 6,              -- where it's too spent for that, two in one place open a soft wall
 		ReloadTac = 2.5, ReloadEmpty = 3.2, Equip = 0.55,
 		HipSpread = 2.2, AdsSpread = 0.05, AdsTime = 0.26, AdsFov = 52,
 		recoil = {{1.7,.08},{1.8,-.1},{1.8,.12}},
@@ -179,16 +186,34 @@ C.SoundStart = {MagOut = 0.1, Hit = 0.06, Chamber = 0.04}
 
 -- damage after range falloff
 function C.RangeMult(g, dist)
+	if g.Falloff then -- {studs, share} points, straight lines between them
+		local a = g.Falloff[1]
+		if dist <= a[1] then return a[2] end
+		for i = 2, #g.Falloff do
+			local b = g.Falloff[i]
+			if dist <= b[1] then return a[2] + (b[2] - a[2]) * (dist - a[1]) / (b[1] - a[1]) end
+			a = b
+		end
+		return a[2]
+	end
 	if dist <= g.FalloffStart then return 1 end
 	local k = math.clamp((dist - g.FalloffStart) / (g.FalloffEnd - g.FalloffStart), 0, 1)
 	return 1 + (g.FalloffMin - 1) * k
 end
 
--- where a shotgun's pellets go: the same on the shooter's screen and the server, from the shot's seed
-function C.Pellets(g, dir, seed)
+-- the cone a shotgun's pellets stay in, in degrees. ads: 0 hip to 1 in the sights; move: 0 still to 1 full walk
+function C.Cone(g, ads, move)
+	return g.PelletSpread + (g.PelletAds - g.PelletSpread) * ads + g.PelletMove * move * (1 - ads)
+end
+
+-- where a shotgun's pellets go: the same on the shooter's screen and the server, from the shot's seed.
+-- One near the middle, the rest shared out round it, all inside the cone (degrees; the hip's if not given)
+function C.Pellets(g, dir, seed, cone)
 	local rng, aim, out = Random.new(seed), CFrame.lookAt(Vector3.zero, dir), {}
+	local turn, wide = rng:NextNumber() * math.pi * 2, math.rad(cone or g.PelletSpread)
 	for i = 1, g.Pellets do
-		local r, a = math.rad(g.PelletSpread) * math.sqrt(rng:NextNumber()), rng:NextNumber() * math.pi * 2
+		local r, a = wide * math.sqrt(rng:NextNumber()), turn + (i + rng:NextNumber()) / (g.Pellets - 1) * math.pi * 2
+		if i == 1 then r *= 0.3 end
 		out[i] = (aim * CFrame.Angles(math.sin(a) * r, math.cos(a) * r, 0)).LookVector
 	end
 	return out

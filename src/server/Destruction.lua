@@ -5,7 +5,7 @@
 -- melee a ~1 stud punch hole, charges a big hole. Broken wood throws thin splinters, not blocks.
 -- The original panel part stays hidden (no collide/query) and keeps the reinforce prompt; reinforcing patches it.
 -- Glass cracks on the first bullets and breaks after a few (D.GLASS); one punch, vault or blast breaks it at once.
--- Hatch: charges and melee only.
+-- Hatch: charges, melee and shotguns only.
 -- Barricades: 12 horizontal planks; each plank breaks on its own (see BARRICADE below).
 -- Anything with attribute Reinforced = true never breaks. Frames / Brick / Floor never break.
 local Debris = game:GetService("Debris")
@@ -1232,8 +1232,22 @@ function D.HardMark(part, pos, normal, dir, seed)
 	part.Destroying:Once(function() p:Destroy() end)
 end
 
+-- ===== shotguns =====
+-- GunServer puts D.BeginShot(gun) and D.EndShot() round a shot. In between, what hits a soft wall or floor is only
+-- noted down (D.Shot.k = how hard it still hits, 1 = all of it). EndShot then cuts ONE hole in each wall, where the most pellets
+-- landed together: gun.Blast.Hole wide for the whole pattern, less for a part of it. Too little, and it's pellet marks.
+local MIN_HOLE = 0.3   -- radius: a smaller hole than this isn't cut
+local STUD_HOLE = 0.35 -- holes this big break the wooden studs in the wall too (so a rotate can be climbed through)
+function D.BeginShot(g) D.Shot = {gun = g, k = 1, walls = {}} end
+
 -- Bullets on soft walls: a bullet hole on both faces, dust, and wear. Only enough hits on one spot open the wall.
 local function softBullet(data, pos, push, seed)
+	if D.Shot then
+		local list = D.Shot.walls[data]
+		if not list then list = {}; D.Shot.walls[data] = list end
+		table.insert(list, {pos = pos, push = push, seed = seed, k = D.Shot.k})
+		return
+	end
 	local S, W = D.SOFT, D.WALL
 	if data.floor then build(data) end
 	local lp = data.cf:PointToObjectSpace(pos)
@@ -1281,6 +1295,61 @@ local function softBullet(data, pos, push, seed)
 	end
 end
 
+local function blastHole(data, pos, r, push)
+	build(data)
+	local lp = data.cf:PointToObjectSpace(pos)
+	local u, v = lp:Dot(data.uA), lp:Dot(data.vA)
+	local color = data.floor and data.baseColor or D.WALL.Plaster
+	dust(sfx(pos, BULLET_HIT), color, 14, 0.5, 6)
+	dust(sfx(pos + push * data.thick), color, 12, 0.5, 9)
+	if data.floor then hole(data, pos, r, push); return end
+	if r >= STUD_HOLE then
+		for _, L in ipairs(data.layers) do
+			if L.kind == "stud" then cutStrips(data, L, GEOM.star(u, v, r, 11, 0.05, 0.05), push, r * 0.25, 2) end
+		end
+	end
+	punch(data, pos, r, push) -- last: it also drops what the cut studs were holding
+end
+
+function D.EndShot()
+	local shot = D.Shot
+	D.Shot = nil
+	if not shot then return end
+	local g = shot.gun
+	local B, first = g.Blast, true
+	for data, list in pairs(shot.walls) do
+		-- the spot with the most pellets within a hole's reach of it
+		local best, bestK = nil, 0
+		for _, a in ipairs(list) do
+			local near, k = {}, 0
+			for _, b in ipairs(list) do
+				if (b.pos - a.pos).Magnitude <= B.Hole * 1.3 then table.insert(near, b); k += b.k end
+			end
+			if k > bestK then best, bestK = near, k end
+		end
+		local r, at = best and B.Hole * math.sqrt(bestK / (g.Pellets or 1)) or 0, nil
+		D.Quiet = not first or nil
+		if r >= MIN_HOLE then
+			local sum, push = Vector3.zero, Vector3.zero
+			for _, b in ipairs(best) do sum += b.pos; push += b.push end
+			at = sum / #best
+			blastHole(data, at, r, push.Unit)
+			first = false
+		end
+		-- pellets outside it leave their own marks and wear, like any bullet
+		for _, b in ipairs(list) do
+			if not at or (b.pos - at).Magnitude > r * 1.15 then
+				D.Quiet = not first or nil
+				D.Wear = g.Wear
+				softBullet(data, b.pos, b.push, b.seed)
+				D.Wear = nil
+				first = false
+			end
+		end
+	end
+	D.Quiet = nil
+end
+
 -- Reinforcing a damaged panel patches it: the layers go, the original panel comes back solid.
 function D.Repair(part)
 	local data = panels[part]
@@ -1308,6 +1377,7 @@ function D.Damage(part, pos, kind, dir, seed)
 	if isProtected(part) then D.spark(pos); return false end
 	local push = dir or Vector3.zero
 	if part:GetAttribute("Glass") then
+		if D.Shot and not D.Shot.gun.Pellets then part:SetAttribute("Hits", (part:GetAttribute("Hits") or 0) + 1) end -- a slug counts double
 		if kind == "bullet" then shootGlass(part, pos, push, seed) else breakGlass(part, pos, push, 12) end
 		return true
 	end
@@ -1321,9 +1391,11 @@ function D.Damage(part, pos, kind, dir, seed)
 		return true
 	end
 	if part:GetAttribute("Hatch") then
-		if kind == "melee" then
-			local hp = (part:GetAttribute("HP") or 3) - 1
+		if kind == "melee" or D.Shot then
+			local hp = (part:GetAttribute("HP") or 3) - (D.Shot and D.Shot.gun.Blast.Hatch * D.Shot.k or 1)
+			if D.Shot and D.Shot.k > 0.3 then debrisFrom(part, 1, push) end
 			if hp <= 0 then breakWhole(part, push) else part:SetAttribute("HP", hp) end
+			if D.Shot then return part.Parent == nil end -- once it's gone the rest of the shot goes on through
 		else D.spark(pos) end
 		return false
 	end

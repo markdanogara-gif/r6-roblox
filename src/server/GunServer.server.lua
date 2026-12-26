@@ -85,6 +85,7 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 		endPos = res.Position
 		D.spark(res.Position, res.Normal)
 		D.Wear = g.Wear
+		if D.Shot then D.Shot.k = C.RangeMult(g, travelled) * mult * mult end -- how hard it still hits a wall
 		local soft = D.Damage(res.Instance, res.Position, "bullet", dir, seed)
 		D.Wear = nil
 		if not soft then D.HardMark(res.Instance, res.Position, res.Normal, dir, seed); break end
@@ -96,13 +97,15 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 	return endPos, hit, head
 end
 
--- one pull of the trigger: a bullet, or a shotgun's pellets (spread from the seed, as on the shooter's screen)
-local function fireShot(char, id, origin, dir, plr, bot, seed)
+-- one pull of the trigger: a bullet, or a shotgun's pellets (spread from the seed, as on the shooter's screen).
+-- A shotgun's wall hits are gathered up and cut as one hole per wall at the end (D.EndShot)
+local function fireShot(char, id, origin, dir, plr, bot, seed, cone)
 	local g = C.Guns[id]
 	local endPos, hit, head
+	if g.Blast then D.BeginShot(g) end
 	if g.Pellets then
 		seed = seed or math.random(1, 2 ^ 30)
-		for i, d in ipairs(C.Pellets(g, dir, seed)) do
+		for i, d in ipairs(C.Pellets(g, dir, seed, cone)) do
 			D.Quiet = i > 1
 			local ok, e, h, hd = pcall(fireBullet, char, id, origin, d, plr, bot, seed + i)
 			D.Quiet = nil
@@ -110,8 +113,10 @@ local function fireShot(char, id, origin, dir, plr, bot, seed)
 			endPos = endPos or e; hit = hit or h; head = head or hd
 		end
 	else
-		endPos, hit, head = fireBullet(char, id, origin, dir, plr, bot, seed)
+		local ok, e, h, hd = pcall(fireBullet, char, id, origin, dir, plr, bot, seed)
+		if ok then endPos, hit, head = e, h, hd else D.Wear = nil; warn("GunServer: " .. tostring(e)) end
 	end
+	if g.Blast then D.EndShot() end
 	if plr and hit then mechHit:FireClient(plr, head) end
 	-- let everyone else hear and see it
 	for _, p in ipairs(Players:GetPlayers()) do
@@ -120,7 +125,7 @@ local function fireShot(char, id, origin, dir, plr, bot, seed)
 end
 _G.GunShot = function(char, id, origin, dir, bot) fireShot(char, id, origin, dir, nil, bot) end
 
-R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed)
+R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone)
 	local held, char = heldGun(plr)
 	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 0.5 then return end
@@ -139,7 +144,10 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed)
 	dir = dir.Unit
 	if _G.MatchBots then _G.MatchBots.noise(plr, origin) end
 	seed = typeof(seed) == "number" and seed == seed and math.floor(math.clamp(seed, 1, 2 ^ 30)) or nil
-	fireShot(char, id, origin, dir, plr, nil, seed)
+	if g.Pellets then -- the shooter says how wide their cone was; never tighter than in the sights or wider than the gun goes
+		cone = typeof(cone) == "number" and cone == cone and math.clamp(cone, C.Cone(g, 1, 0), C.Cone(g, 0, 1)) or g.PelletSpread
+	end
+	fireShot(char, id, origin, dir, plr, nil, seed, cone)
 end)
 
 R.Reload.OnServerEvent:Connect(function(plr, id)

@@ -36,6 +36,7 @@
         "MenuTile4": { "$path": "src/shared/Guns/MenuTile4.lua" },
         "MenuTile5": { "$path": "src/shared/Guns/MenuTile5.lua" },
         "MenuTile6": { "$path": "src/shared/Guns/MenuTile6.lua" },
+        "ShotReticle": { "$path": "src/shared/Guns/ShotReticle.lua" },
         "Models": { "$path": "src/shared/Guns/Models.lua" },
         "Grenade": { "$path": "src/shared/Guns/Grenade.lua" },
         "HoleArt": { "$path": "src/shared/Guns/HoleArt.lua" },

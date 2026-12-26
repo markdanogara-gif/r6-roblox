@@ -116,17 +116,17 @@ end
 local function giveDefuser(who) -- a player, or a bot's model
 	clearDropped()
 	round.carrier = who
-	if typeof(who) == "Instance" and who:IsA("Player") then
-		who:SetAttribute("HasDefuser", true)
+	who:SetAttribute("HasDefuser", true) -- (everyone sees the pack on their back: OperatorClient)
+	if who:IsA("Player") then
 		event:FireClient(who, "GotDefuser")
 	end
 end
 local function dropDefuser(pos)
 	local who = round.carrier
 	round.carrier = nil
-	if typeof(who) == "Instance" and who:IsA("Player") then who:SetAttribute("HasDefuser", nil) end
+	if who then who:SetAttribute("HasDefuser", nil) end
 	if round.planted or round.over then return end
-	local m, base = Props.defuser(CFrame.new(groundAt(pos, round.bots)), false)
+	local m, base = Props.defuser(CFrame.new(groundAt(pos, round.bots)), "Dropped")
 	base:SetAttribute("Label", "D"); base:SetAttribute("VisibleTo", "Attack")
 	CS:AddTag(base, "HUDObjective")
 	local pr = prompt(base, "DefuserPickup", "Pick up defuser", 0.4)
@@ -138,24 +138,64 @@ local function dropDefuser(pos)
 	for _, p in ipairs(teamPlayers(teamOf("Attack"))) do event:FireClient(p, "DefuserDropped") end
 end
 
-local function defuserPlanted(bomb, pos, by)
+-- somebody starts or stops working at the defuser: everyone's screen draws it from these (DefuserClient, Guns/Operator)
+local function working(char, kind, at)
+	if not char then return end
+	char:SetAttribute("DefuserAt", at)
+	char:SetAttribute("DefuserTime", kind and (kind == "Plant" and CFG.Plant or CFG.Disable))
+	char:SetAttribute("DefuserWork", kind)
+end
+-- where the case goes: on the floor an arm's length in front of whoever plants it, or the nearest way round from there that
+-- has room (the bomb, a wall, a drop)
+local REACH, ROOM = 1.6, 2.4
+local function caseSpot(char, bomb)
+	local root = rootOf(char)
+	local feet = groundAt(root.Position - Vector3.new(0, 1, 0), round.bots)
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	look = look.Magnitude > 0.05 and look.Unit or Vector3.zAxis
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.RespectCanCollide = true
+	local skip = {round.folder:FindFirstChild("Defuser")}
+	for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(skip, p.Character) end end
+	for _, b in ipairs(round.bots) do table.insert(skip, b) end
+	rp.FilterDescendantsInstances = skip
+	local best, bestRoom
+	for _, turn in ipairs({0, 30, -30, 60, -60, 90, -90, 135, -135, 180}) do
+		local dir = CFrame.Angles(0, math.rad(turn), 0) * look
+		local side, room = Vector3.new(-dir.Z, 0, dir.X) * 0.7, ROOM
+		for _, off in ipairs({Vector3.zero, side, -side}) do
+			for _, y in ipairs({0.3, 1.2}) do
+				local hit = workspace:Raycast(feet + off + Vector3.new(0, y, 0), dir * ROOM, rp)
+				if hit then room = math.min(room, hit.Distance) end
+			end
+		end
+		local to = Vector3.new(bomb.pos.X - feet.X, 0, bomb.pos.Z - feet.Z) -- the bomb's bars have gaps a ray fits through
+		local ahead = to:Dot(dir)
+		if ahead > 0 and (to - dir * ahead).Magnitude < Props.BOMB_HALF + 0.8 then room = math.min(room, math.max(0, ahead - Props.BOMB_HALF - 0.1)) end
+		local floor = groundAt(feet + dir * REACH - Vector3.new(0, 1.5, 0), round.bots)
+		if math.abs(floor.Y - feet.Y) > 0.9 then room = 0 end
+		if not best or room > bestRoom + 0.05 then best, bestRoom = {dir, floor}, room end
+		if room >= ROOM then break end
+	end
+	local floor = best[2]
+	if bestRoom < ROOM then floor = Vector3.new(feet.X, floor.Y, feet.Z) + best[1] * math.clamp(bestRoom - 0.7, 0.9, REACH) end
+	return CFrame.lookAt(floor, floor + best[1]) -- the lid on the far side
+end
+
+local function facing(m, char) -- the armed one's place, seen from where that defender is
+	local base, root = m:GetAttribute("Base"), rootOf(char)
+	local to = root and (base.Position - root.Position) * Vector3.new(1, 0, 1)
+	return to and to.Magnitude > 0.2 and CFrame.lookAt(base.Position, base.Position + to) or base
+end
+
+local function defuserPlanted(bomb, at, by)
 	local r = round
 	r.planted = true; r.planting = nil
 	r.deadline = os.clock() + CFG.Defuser
-	if typeof(r.carrier) == "Instance" and r.carrier:IsA("Player") then r.carrier:SetAttribute("HasDefuser", nil) end
+	if r.carrier then r.carrier:SetAttribute("HasDefuser", nil) end
 	r.carrier = nil
 	clearDropped()
 	for _, b in ipairs(r.bombs) do b.plantPrompt:Destroy() end
-	local flat = Vector3.new(bomb.pos.X - pos.X, 0, bomb.pos.Z - pos.Z)
-	if flat.Magnitude < Props.BOMB_HALF + 1.4 then -- not inside the bomb's cage: on the floor beside it, towards whoever plants it
-		local byAt = by and rootOf(by.Character); byAt = byAt and byAt.Position
-		local out = byAt and Vector3.new(byAt.X - bomb.pos.X, 0, byAt.Z - bomb.pos.Z) or -flat
-		out = out.Magnitude > 0.1 and out.Unit or Vector3.xAxis
-		pos = bomb.pos + out * (Props.BOMB_HALF + 1.4) + Vector3.new(0, pos.Y - bomb.pos.Y, 0)
-		flat = out * -(Props.BOMB_HALF + 1.4)
-	end
-	local floor = groundAt(pos, r.bots)
-	local m, base = Props.defuser(flat.Magnitude > 0.1 and CFrame.lookAt(floor, floor + flat) or CFrame.new(floor), true)
+	local m, base = Props.defuser(at, "Armed", CFG.Defuser)
 	base:SetAttribute("Label", "D")
 	CS:AddTag(base, "HUDObjective")
 	m.Parent = r.folder
@@ -167,13 +207,15 @@ local function defuserPlanted(bomb, pos, by)
 
 	-- disabling: a defender holds Interact on the planted defuser
 	local pr = prompt(base, "DefuserDisable", "Disable defuser", CFG.Disable)
+	pr.MaxActivationDistance = 5 -- right beside it
 	local hold
 	local function stop(plr)
-		if hold and hold.plr == plr then Sfx.Stop(hold.snd); plr:SetAttribute("MatchBusy", nil); hold = nil end
+		if hold and hold.plr == plr then working(hold.char, nil); plr:SetAttribute("MatchBusy", nil); hold = nil end
 	end
 	pr.PromptButtonHoldBegan:Connect(function(plr)
 		if hold or round ~= r or r.over or not r.living[plr] or plr:GetAttribute("MatchRole") ~= "Defense" then return end
-		hold = {plr = plr, t0 = os.clock(), snd = Sfx.Play("DefuserWork", base)}
+		hold = {plr = plr, t0 = os.clock(), char = plr.Character}
+		working(hold.char, "Disable", facing(m, plr.Character))
 		plr:SetAttribute("MatchBusy", true)
 		event:FireAllClients("Disabling")
 	end)
@@ -182,7 +224,7 @@ local function defuserPlanted(bomb, pos, by)
 		if not hold or hold.plr ~= plr or round ~= r or r.over or not r.living[plr] then return end
 		if os.clock() - hold.t0 < CFG.Disable * 0.9 then return end
 		stop(plr)
-		r.disabled = true
+		r.disabled = true; m:SetAttribute("State", "Dead")
 		Score:FireClient(plr, 100, "Defuser Disabled")
 	end)
 	r.stopDisable = stop
@@ -213,7 +255,8 @@ local function buildBombs(site)
 			local root = rootOf(plr.Character)
 			if round ~= r or r.over or r.planting or r.planted or MS:GetAttribute("Phase") ~= "Action" then return end
 			if r.carrier ~= plr or not r.living[plr] or not root or not Maps.inZone(b, root.Position) then return end
-			r.planting = {plr = plr, t0 = os.clock(), snd = Sfx.Play("DefuserWork", root)}
+			r.planting = {plr = plr, t0 = os.clock(), char = plr.Character, at = caseSpot(plr.Character, b)}
+			working(plr.Character, "Plant", r.planting.at)
 			plr:SetAttribute("MatchBusy", true)
 		end)
 		pr.PromptButtonHoldEnded:Connect(function(plr)
@@ -223,15 +266,15 @@ local function buildBombs(site)
 			local pl, root = r.planting, rootOf(plr.Character)
 			if round ~= r or r.over or not pl or pl.plr ~= plr or not root or not r.living[plr] then return end
 			if os.clock() - pl.t0 < CFG.Plant * 0.9 then return end
-			r.stopPlant(plr)
-			defuserPlanted(bomb, root.Position + root.CFrame.LookVector * 1.8, plr)
+			defuserPlanted(bomb, pl.at, plr)
+			r.planting = pl; r.stopPlant(plr) -- (after it: the case on the floor is there before the one in their hands goes)
 		end)
 		m.Parent = r.folder
 		table.insert(r.bombs, bomb)
 	end
 	function r.stopPlant(plr)
 		if r.planting and r.planting.plr == plr then
-			Sfx.Stop(r.planting.snd); r.planting = nil; plr:SetAttribute("MatchBusy", nil)
+			working(r.planting.char, nil); r.planting = nil; plr:SetAttribute("MatchBusy", nil)
 		end
 	end
 end
@@ -253,8 +296,8 @@ end
 local function botOut(bot)
 	local r = round
 	if not r then return end
-	if r.botDisable and r.botDisable.bot == bot then Sfx.Stop(r.botDisable.snd); r.botDisable = nil end
-	if r.botPlant and r.botPlant.bot == bot then Sfx.Stop(r.botPlant.snd); r.botPlant = nil; r.planting = nil end
+	if r.botDisable and r.botDisable.bot == bot then working(bot, nil); r.botDisable = nil end
+	if r.botPlant and r.botPlant.bot == bot then working(bot, nil); r.botPlant = nil; r.planting = nil end
 	if r.carrier == bot then dropDefuser(rootOf(bot).Position) end
 	publishRosters()
 end
@@ -343,9 +386,8 @@ local function botAttackers(r)
 	local bp = r.botPlant
 	if bp and now - bp.t0 >= CFG.Plant then
 		r.botPlant = nil; r.planting = nil
-		Sfx.Stop(bp.snd); Bots.busy(bp.bot, false)
-		local at = bp.bomb.pos:Lerp(rootOf(bp.bot).Position, 0.6)
-		defuserPlanted(bp.bomb, Vector3.new(at.X, bp.bomb.pos.Y + 1, at.Z), nil)
+		defuserPlanted(bp.bomb, bp.at, nil)
+		Bots.busy(bp.bot, false); working(bp.bot, nil)
 	end
 	local fetcher = r.dropped and not r.planted and nearestBot(r, r.dropped.PrimaryPart.Position)
 	for _, b in ipairs(r.bots) do
@@ -360,8 +402,9 @@ local function botAttackers(r)
 				Bots.goal(b, plantSpot(r.botBomb), 1.8, eyeLevel(r.botBomb.pos))
 				if Bots.there(b) and not r.planting then
 					r.planting = {plr = b}
-					r.botPlant = {bot = b, bomb = r.botBomb, t0 = now, snd = Sfx.Play("DefuserWork", rootOf(b))}
-					Bots.busy(b, true, eyeLevel(r.botBomb.pos))
+					r.botPlant = {bot = b, bomb = r.botBomb, t0 = now, at = caseSpot(b, r.botBomb)}
+					working(b, "Plant", r.botPlant.at)
+					Bots.busy(b, true, r.botPlant.at.Position)
 					event:FireAllClients("BotPlanting", r.botBomb.label)
 				end
 			else
@@ -382,18 +425,19 @@ local function botDefenders(r)
 	local device = r.planted and r.device.PrimaryPart.Position
 	local bd = r.botDisable
 	if bd and now - bd.t0 >= CFG.Disable then
-		r.botDisable = nil; r.disabled = true
-		Sfx.Stop(bd.snd); Bots.busy(bd.bot, false)
+		r.botDisable = nil; r.disabled = true; r.device:SetAttribute("State", "Dead")
+		working(bd.bot, nil); Bots.busy(bd.bot, false)
 		return
 	end
 	if device and not (r.botRunner and isAlive(r.botRunner)) then r.botRunner = nearestBot(r, device) end
 	for _, b in ipairs(r.bots) do
 		if isAlive(b) then
 			if device and b == r.botRunner then
-				Bots.goal(b, device, 4, eyeLevel(device), r.deadline - now < 20) -- short of time: stops for nobody
+				Bots.goal(b, device, 2.6, eyeLevel(device), r.deadline - now < 20) -- short of time: stops for nobody
 				if not r.botDisable and Bots.there(b) then
-					r.botDisable = {bot = b, t0 = now, snd = Sfx.Play("DefuserWork", r.device.PrimaryPart)}
-					Bots.busy(b, true, eyeLevel(device))
+					r.botDisable = {bot = b, t0 = now}
+					working(b, "Disable", facing(r.device, b))
+					Bots.busy(b, true, device)
 					event:FireAllClients("Disabling")
 				end
 			else
@@ -495,8 +539,8 @@ local function playRound()
 
 	r.over = true
 	for p in pairs(r.living) do r.stopPlant(p); if r.stopDisable then r.stopDisable(p) end end
-	if r.botPlant then Sfx.Stop(r.botPlant.snd); r.botPlant = nil end
-	if r.botDisable then Sfx.Stop(r.botDisable.snd); r.botDisable = nil end
+	if r.botPlant then working(r.botPlant.bot, nil); r.botPlant = nil end
+	if r.botDisable then working(r.botDisable.bot, nil); r.botDisable = nil end
 	for _, d in ipairs(folder:GetDescendants()) do if d:IsA("ProximityPrompt") then d:Destroy() end end
 	local winTeam = teamOf(winRole)
 	match.score[winTeam] += 1

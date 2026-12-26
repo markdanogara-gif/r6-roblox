@@ -63,6 +63,9 @@
         "ShotFx": { "$path": "src/shared/Guns/ShotFx.lua" },
         "MeleeBody": { "$path": "src/shared/Guns/MeleeBody.lua" },
         "RopeKit": { "$path": "src/shared/Guns/RopeKit.lua" },
+        "DefuserKit": { "$path": "src/shared/Guns/DefuserKit.lua" },
+        "DefuserMeshA": { "$path": "src/shared/Guns/DefuserMeshA.lua" },
+        "DefuserMeshB": { "$path": "src/shared/Guns/DefuserMeshB.lua" },
         "Gadgets": { "$path": "src/shared/Guns/Gadgets.lua" },
         "Plate": { "$path": "src/shared/Guns/Plate.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }
@@ -90,6 +93,7 @@
         "RappelClient": { "$path": "src/client/RappelClient.client.lua" },
         "OperatorClient": { "$path": "src/client/OperatorClient.client.lua" },
         "BombClient": { "$path": "src/client/BombClient.client.lua" },
+        "DefuserClient": { "$path": "src/client/DefuserClient.client.lua" },
         "MainMenu": { "$path": "src/client/MainMenu.client.lua" },
         "AttachClient": { "$path": "src/client/AttachClient.client.lua" },
         "TestMenu": { "$path": "src/client/TestMenu.client.lua" },

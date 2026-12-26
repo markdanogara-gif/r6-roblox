@@ -45,17 +45,25 @@ function M.bomb(cf, label)
 	return m, core
 end
 
--- pos = floor point. A briefcase-sized unit with a lit screen and two aerials.
-function M.defuser(cf, armed)
+-- cf = floor point, whoever set it down on its +Z side. state = "Dropped" (still in its pack) or "Armed" (open, screen on the far
+-- side). Players see DefuserClient's detailed models instead (Guns/DefuserKit, the same sizes); without them, these show.
+function M.defuser(cf, state, seconds)
 	local m = Instance.new("Model"); m.Name = "Defuser"
-	local base = part(m, "Base", Vector3.new(1.3, 0.35, 0.9), cf * CFrame.new(0, 0.18, 0), DARK, Enum.Material.SmoothPlastic)
+	local SAND, INK = Color3.fromRGB(176, 158, 122), Color3.fromRGB(20, 21, 22)
+	local base
+	if state == "Dropped" then
+		base = part(m, "Base", Vector3.new(1.1, 0.7, 1.45), cf * CFrame.new(0, 0.35, 0), Color3.fromRGB(140, 140, 128), Enum.Material.Fabric)
+	else
+		base = part(m, "Base", Vector3.new(1.5, 0.37, 1.17), cf * CFrame.new(0, 0.19, 0), SAND, Enum.Material.SmoothPlastic)
+		local lid = cf * CFrame.new(0, 0.37, -0.585) * CFrame.Angles(math.rad(-14), 0, 0) * CFrame.new(0, 0.585, -0.09)
+		part(m, "Lid", Vector3.new(1.5, 1.17, 0.18), lid, SAND, Enum.Material.SmoothPlastic)
+		part(m, "Screen", Vector3.new(1, 0.7, 0.03), lid * CFrame.new(-0.15, 0.05, 0.1), Color3.fromRGB(150, 40, 30), Enum.Material.Neon)
+		part(m, "Keys", Vector3.new(1.3, 0.03, 0.7), cf * CFrame.new(0, 0.39, 0.1), INK, Enum.Material.SmoothPlastic)
+	end
 	m.PrimaryPart = base
-	part(m, "Panel", Vector3.new(1.2, 0.8, 0.12), cf * CFrame.new(0, 0.7, 0.38) * CFrame.Angles(math.rad(-15), 0, 0), DARK, Enum.Material.SmoothPlastic)
-	part(m, "Screen", Vector3.new(0.9, 0.5, 0.05), cf * CFrame.new(0, 0.72, 0.3) * CFrame.Angles(math.rad(-15), 0, 0),
-		armed and Color3.fromRGB(120, 190, 90) or Color3.fromRGB(70, 78, 84), Enum.Material.Neon)
-	for _, x in ipairs({-0.5, 0.5}) do part(m, "Aerial", Vector3.new(0.06, 0.9, 0.06), cf * CFrame.new(x, 1.3, 0.46), STEEL) end
-	for i = -1, 1 do part(m, "Key", Vector3.new(0.22, 0.05, 0.22), cf * CFrame.new(i * 0.34, 0.37, -0.15), STEEL) end
 	for _, p in ipairs(m:GetChildren()) do p.CanCollide = false end
+	m:SetAttribute("Base", cf); m:SetAttribute("State", state); m:SetAttribute("Time", seconds)
+	game:GetService("CollectionService"):AddTag(m, "DefuserCase")
 	return m, base
 end
 

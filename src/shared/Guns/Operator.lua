@@ -153,6 +153,7 @@ function O.Advance(a, char, root, hum, dt)
 		if g and g ~= a.gait then a.gait = g; a.off = (g - a.phase + math.pi) % (2 * math.pi) - math.pi end
 		if a.off then local k = a.off * (1 - math.exp(-6 * dt)); a.phase += k; a.off -= k end
 	end
+	a.work = go(a.work or 0, char:GetAttribute("DefuserWork") and 1 or 0, 0.45) -- down on a knee over the defuser
 	O.OnRope(a, char, root, go, dt)
 	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
 	local w = 21
@@ -190,18 +191,20 @@ function O.Stand(o, a, char, held) -- poses him like that; returns where his fee
 	local rope
 	if a.rope and a.rope > 0 and a.wallN then rope = {k = ss(a.rope), kick = ss(a.kick), v = a.ropeV or Vector3.zero, run = a.ropeRun or 0, n = a.wallN, d = a.wallD} end
 	if a.land and a.land > 0 then low = math.max(low, 0.6 * math.sin(math.pi * math.min(1, a.land * 1.15))) end
-	O.Pose(o, at, {move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
+	local bow = ss(a.work or 0); low = math.max(low, bow)
+	O.Pose(o, at, {bow = bow, move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
 	return at
 end
 
 -- s.held = {[1] = CFrame, [-1] = CFrame}, where the hands go on something that isn't a gun
 -- s.move = velocity in the operator's own space, s.phase = steps taken (radians), s.crouch / s.prone = 0 to 1, how far into it,
--- s.lean = -1 to 1, s.aim = look up/down in radians
+-- s.bow = 0 to 1, bent right over something on the floor, s.lean = -1 to 1, s.aim = look up/down in radians
 function O.Pose(o, ground, s)
 	local speed = V(s.move.X, 0, s.move.Z).Magnitude
 	local lean = s.lean or 0
 	local low = ss(s.prone or 0)
 	local crouch = ss(s.crouch or 0) * (1 - low)
+	local bow = (s.bow or 0) * (1 - low)
 	local walk = math.clamp(speed / (6 - 3.5 * crouch - 4 * low), 0, 1)
 	local sneak, crawl = walk * crouch, walk * low -- how much of a crouch-walk or a crawl it is
 	local ahead = s.move.Z > 0.5 and speed > 0.1 and s.move.Z > 0.5 * speed and -1 or 1 -- backwards the same steps run the other way
@@ -212,11 +215,11 @@ function O.Pose(o, ground, s)
 	if low > 0 then body = ground * CF(0, 0.42 * low, 3.6 * low) * ANG(-math.rad(86) * low, 0, 0) end
 	local blade = o.gun and o.gunId ~= "Warden" and math.rad(-30) * (1 - low) or 0 -- left shoulder forward behind a rifle
 	local function upper(pelvisAt)
-		local pelvis = body * CF(pelvisAt) * ANG(-0.05 - 0.48 * crouch - 0.10 * walk * (1 - low) - 0.14 * sneak - 0.35 * between, blade * 0.45 + 0.17 * sin * ahead * sneak - 0.16 * cos * crawl,
+		local pelvis = body * CF(pelvisAt) * ANG(-0.05 - 0.48 * crouch - 0.22 * bow - 0.10 * walk * (1 - low) - 0.14 * sneak - 0.35 * between, blade * 0.45 + 0.17 * sin * ahead * sneak - 0.16 * cos * crawl,
 			0.05 * sin * walk * (1 - low) + 0.06 * cos * sneak + 0.13 * sin * crawl - lean * 0.12)
-		local chest = pelvis * CF(WAIST) * ANG(-0.05 - 0.22 * crouch - 0.06 * sneak + 0.3 * low + (s.aim or 0) * 0.5, blade * 0.55 - 0.13 * sin * ahead * sneak + 0.24 * cos * crawl,
+		local chest = pelvis * CF(WAIST) * ANG(-0.05 - 0.22 * crouch - 0.38 * bow - 0.06 * sneak + 0.3 * low + (s.aim or 0) * 0.5, blade * 0.55 - 0.13 * sin * ahead * sneak + 0.24 * cos * crawl,
 			-lean * 0.42 + 0.03 * sin * walk * (1 - low) - 0.05 * cos * sneak - 0.22 * sin * crawl)
-		local facing = body.Rotation * ANG((s.aim or 0) * 0.6 + math.rad(76) * low - 0.03, 0, -lean * 0.3 + (o.gun and -0.07 * (1 - low) or 0))
+		local facing = body.Rotation * ANG((s.aim or 0) * 0.6 - 0.6 * bow + math.rad(76) * low - 0.03, 0, -lean * 0.3 + (o.gun and -0.07 * (1 - low) or 0))
 		return pelvis, chest, CF((chest * CF(NECK)).Position) * facing
 	end
 	local hipAt = V(0, hipY, 0.10 * crouch)
@@ -224,7 +227,7 @@ function O.Pose(o, ground, s)
 	-- slide the hips so the head ends up where the stance and the lean say
 	local rope = s.rope
 	local at = ground:PointToObjectSpace(head * V(0, HEADMID, 0))
-	local want = V(at.X, at.Y, at.Z):Lerp(V(0, EYE.crouch[1], -EYE.crouch[2]), crouch):Lerp(V(0, EYE.prone[1], -EYE.prone[2]), low)
+	local want = V(at.X, at.Y, at.Z):Lerp(V(0, EYE.crouch[1], -EYE.crouch[2]), crouch):Lerp(V(0, EYE.prone[1], -EYE.prone[2]), low):Lerp(V(0, 2.3, -1.0), bow)
 	want = V(want.X * (1 - math.abs(lean)) + LEAN_OUT * lean, want.Y - 0.1 * math.abs(lean), want.Z)
 	-- up over the leg he stands on, down as the feet change over, and across onto that leg. The head goes along with a little of it
 	local bob = V(0.07 * cos * sneak + 0.05 * sin * crawl, (0.5 - cos * cos) * 0.09 * sneak + (0.5 - cos * cos) * 0.05 * crawl, 0)

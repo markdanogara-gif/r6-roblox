@@ -11,6 +11,7 @@ local M = require(RS.Guns:WaitForChild("Models"))
 local Skin = require(RS.Guns:WaitForChild("Skin"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
+local shotReticle = require(RS.Guns:WaitForChild("ShotReticle")) -- shotguns' crosshair
 local Binds = require(RS:WaitForChild("Binds"))
 local R = RS.Guns:WaitForChild("Remotes")
 local mech = RS:WaitForChild("MechRemotes")
@@ -93,6 +94,7 @@ for i = 1, 4 do
 end
 local dot = Instance.new("Frame"); dot.AnchorPoint = Vector2.new(0.5, 0.5); dot.Size = UDim2.fromOffset(2, 2)
 dot.Position = UDim2.fromScale(0.5, 0.5); dot.BorderSizePixel = 0; dot.Parent = gui
+shotReticle = shotReticle.New(gui)
 -- gun name / fire mode / key hints are shown by GameHUD (it reads AmmoText and the FireMode attribute)
 
 -- hide the old fixed crosshair from FPControls (ours spreads with accuracy)
@@ -476,8 +478,9 @@ end
 local function spreadDeg()
 	if not g then return 0 end
 	local k = ease(adsK)
-	return g.HipSpread + (g.AdsSpread - g.HipSpread) * k + C.Shared.MoveSpread * moveFrac() * (1 - k)
+	return g.HipSpread + (g.AdsSpread - g.HipSpread) * k + (g.MoveSpread or C.Shared.MoveSpread) * moveFrac() * (1 - k)
 end
+local function coneDeg() return g.Pellets and C.Cone(g, ease(adsK), moveFrac()) or nil end -- a shotgun's pattern
 
 local function tracer(from, to, width, life)
 	local len = (to - from).Magnitude
@@ -519,15 +522,18 @@ local function shoot()
 	local ang = math.random() * math.pi * 2
 	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
 	local seed = math.random(1, 2 ^ 30)
-	R.Fire:FireServer(cur, cf.Position, dir, seed)
+	local cone = coneDeg()
+	R.Fire:FireServer(cur, cf.Position, dir, seed, cone)
 	-- local effects
 	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {plr.Character, cam}
 	local root = vmRoot()
 	local muzzle = root and root * CFrame.new(spec.Muzzle)
-	for i, d in ipairs(g.Pellets and C.Pellets(g, dir, seed) or {dir}) do
+	for i, d in ipairs(g.Pellets and C.Pellets(g, dir, seed, cone) or {dir}) do
 		local res = workspace:Raycast(cf.Position, d * C.Shared.MaxRange, params)
-		if res and _G.BulletHole then _G.BulletHole(res, d, g.Pellets and seed + i or seed) end -- shown at once, before the server answers
+		-- a shotgun close to a soft wall opens it, so the marks there are left to the server
+		local opens = res and g.Blast and res.Distance < g.Blast.Range and (res.Instance.Name == "Wallskin" or res.Instance:GetAttribute("SoftPanel")) and not res.Instance:GetAttribute("Reinforced")
+		if res and not opens and _G.BulletHole then _G.BulletHole(res, d, g.Pellets and seed + i or seed) end -- shown at once, before the server answers
 		if muzzle and math.random() < 0.6 then tracer(muzzle.Position, res and res.Position or cf.Position + d * C.Shared.MaxRange, 0.035, 0.03) end
 	end
 	if muzzle then flash(muzzle) end
@@ -658,14 +664,15 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	local gap = 6
 	if cur then
 		local half = math.rad(cam.FieldOfView / 2)
-		gap = math.max(4, math.tan(math.rad(spreadDeg())) / math.tan(half) * cam.ViewportSize.Y / 2)
+		gap = math.max(4, math.tan(math.rad(coneDeg() or spreadDeg())) / math.tan(half) * cam.ViewportSize.Y / 2)
 	end
+	local ring = show and g.Blast ~= nil
 	local pos = {{0, -gap - 4}, {0, gap + 4}, {-gap - 4, 0}, {gap + 4, 0}}
 	for i, f in ipairs(cross) do
-		f.Visible = show or noGun
+		f.Visible = show and not ring or noGun
 		f.Position = UDim2.new(0.5, pos[i][1], 0.5, pos[i][2])
 	end
-	dot.Visible = show or noGun
+	dot.Visible = show and not ring or noGun
 	-- cooking a grenade: the crosshair blinks red/white, faster as the fuse runs down
 	local cook = plr:GetAttribute("CookStart")
 	local col = Color3.new(1, 1, 1)
@@ -675,6 +682,7 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	end
 	for _, f in ipairs(cross) do f.BackgroundColor3 = col end
 	dot.BackgroundColor3 = col
+	shotReticle(ring, gap, col)
 	if not vm or not cur then return end
 	-- hide the third-person gun in first person
 	for _, d in ipairs(curTool:GetChildren()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end

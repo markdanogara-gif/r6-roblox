@@ -53,6 +53,11 @@ local function blocked() return _G.MechMenuOpen == true or _G.GadgetBusy == true
 plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() -- prep phase over: rifle out
 	if not plr:GetAttribute("MatchFrozen") and plr:GetAttribute("MatchRole") then equip(gunTool(GUNS[1])) end
 end)
+plr:GetAttributeChangedSignal("Downed"):Connect(function() -- back up: rifle out
+	if plr:GetAttribute("Downed") or not plr:GetAttribute("MatchRole") then return end
+	task.wait(0.5)
+	if not blocked() and not currentGun() then equip(gunTool(GUNS[1])) end
+end)
 task.spawn(function() -- defenders aren't held in prep: rifle out as soon as the round starts
 	remotes:WaitForChild("Match").OnClientEvent:Connect(function(what)
 		if what ~= "RoundStart" or plr:GetAttribute("MatchRole") ~= "Defense" then return end

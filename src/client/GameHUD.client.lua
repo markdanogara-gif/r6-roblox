@@ -443,6 +443,7 @@ local function fillSlot(slot, data, team)
 		emblem(c, data.op, not alive)
 	end
 	if alive and team == "Blue" then
+		if data.down then box(p, UDim2.new(0, 0, 0, 0), UDim2.fromScale(1, 1), Color3.fromRGB(200, 34, 30), 0.35) end -- bleeding out
 		-- alive teammate: short white health marks under the portrait
 		local m = canvas(slot.bg, UDim2.fromOffset(SLOT_W / 2, TB_H - 13), 34, 3)
 		rect(m, 0, 0, 15, 3, WHITE); rect(m, 18, 0, 11, 3, WHITE); rect(m, 31, 0, 3, 3, WHITE)
@@ -461,7 +462,7 @@ local function rosterData(team, i)
 	local s = f and f:FindFirstChild("Slot" .. i)
 	if not s then return {alive = false, op = "", unknown = true} end
 	local d = {alive = s:GetAttribute("Alive") == true, op = s:GetAttribute("Operator"), unknown = s:GetAttribute("Unknown") == true,
-		self = s:GetAttribute("Self") == true}
+		self = s:GetAttribute("Self") == true, down = s:GetAttribute("Down") == true}
 	if not training() then
 		d.self = s:GetAttribute("UserId") == plr.UserId; d.empty = s:GetAttribute("Empty") == true
 	elseif d.self then

@@ -13,6 +13,7 @@ local cam = workspace.CurrentCamera
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local event = RS:WaitForChild("MechRemotes"):WaitForChild("Match")
 local Binds = require(RS:WaitForChild("Binds"))
+local Hitbox = require(RS:WaitForChild("Guns"):WaitForChild("Hitbox"))
 
 local WHITE, DARK = Color3.fromRGB(245, 245, 240), Color3.fromRGB(16, 16, 16)
 local FAM = "rbxasset://fonts/families/BuilderSans.json"
@@ -71,6 +72,15 @@ local function usable(pr)
 	local role, phase = plr:GetAttribute("MatchRole"), MS:GetAttribute("Phase")
 	local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool")
 	if tool and tool.Name == "Breach Charge" then return false end -- Interact places the charge while it's out
+	if pr.Name == "RevivePrompt" then -- a teammate on the floor, not through a wall or a ceiling
+		local char, r = pr:FindFirstAncestorOfClass("Model"), myRoot()
+		local at = char and char:FindFirstChild("HumanoidRootPart")
+		if not r or not at or char == plr.Character or plr:GetAttribute("Downed") or not char:GetAttribute("Downed") then return false end
+		local mate = Players:GetPlayerFromCharacter(char) or char
+		if not role or mate:GetAttribute("HUDTeam") ~= plr:GetAttribute("HUDTeam") then return false end
+		if plr.Character:GetAttribute("Reviving") then return true end
+		return not char:GetAttribute("Treated") and (at.Position - r.Position).Magnitude < 9 and Hitbox.Reach(plr.Character, char)
+	end
 	if pr.Name == "DefuserPickup" then return role == "Attack" and phase == "Action" end
 	if pr.Name == "DefuserDisable" then return role == "Defense" and phase == "Planted" end
 	if pr.Name == "DefuserPlant" then
@@ -96,7 +106,7 @@ task.spawn(function()
 end)
 
 -- ===== progress bar =====
-local WORK = {DefuserPlant = "PLANTING DEFUSER", DefuserDisable = "DISABLING DEFUSER"}
+local WORK = {DefuserPlant = "PLANTING DEFUSER", DefuserDisable = "DISABLING DEFUSER", RevivePrompt = "REVIVING"}
 local workT0, workDur
 PPS.PromptButtonHoldBegan:Connect(function(pr)
 	if not WORK[pr.Name] then return end

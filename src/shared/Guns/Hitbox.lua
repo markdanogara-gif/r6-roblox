@@ -77,6 +77,14 @@ function H.Near(at, origin, dir, room)
 	return (to - dir * along).Magnitude < (room or 4.5)
 end
 
+-- can one person get their hands on the other, or is there a wall or a floor between them? (reviving)
+function H.Reach(a, b)
+	local ra, rb = a:FindFirstChild("HumanoidRootPart"), b:FindFirstChild("HumanoidRootPart")
+	if not ra or not rb then return false end
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {a, b}; rp.RespectCanCollide = true
+	return workspace:Raycast(ra.Position, rb.Position - ra.Position, rp) == nil
+end
+
 if not RunService:IsServer() then return H end
 
 -- ===== the server's own copy of everybody's pose =====
@@ -124,6 +132,7 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 local function gunOf(char)
+	if char:GetAttribute("Downed") or char:GetAttribute("Reviving") then return nil end
 	local p = Players:GetPlayerFromCharacter(char)
 	if not p then return "Ridgeback" end
 	local tool = char:FindFirstChildOfClass("Tool")

@@ -27,7 +27,7 @@ remote.OnServerEvent:Connect(function(plr, what, a, b, c)
 	if what == "Stop" or not root then stop(plr); return end
 	if what == "Start" then
 		if plr:GetAttribute("TestSide") ~= "Attack" or typeof(a) ~= "Vector3" or typeof(b) ~= "Vector3" or type(c) ~= "number" then return end
-		if plr:GetAttribute("MatchFrozen") or plr:GetAttribute("InMenu") then return end
+		if plr:GetAttribute("MatchFrozen") or plr:GetAttribute("InMenu") or plr:GetAttribute("Downed") then return end
 		b = Vector3.new(b.X, 0, b.Z)
 		if not ((a - root.Position).Magnitude < 16 and b.Magnitude > 0.5 and c > a.Y - 1 and c < a.Y + 80) then return end -- (NaN fails too)
 		b = b.Unit

@@ -252,6 +252,7 @@ plr.CharacterAdded:Connect(function(c) leave(); hook(c) end)
 if plr.Character then task.spawn(hook, plr.Character) end
 plr:GetAttributeChangedSignal("InMenu"):Connect(function() if plr:GetAttribute("InMenu") then leave() end end)
 MS:GetAttributeChangedSignal("Mode"):Connect(leave)
+plr:GetAttributeChangedSignal("Downed"):Connect(function() if plr:GetAttribute("Downed") then leave() end end)
 plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() if not plr:GetAttribute("MatchFrozen") then leave() end end) -- prep is over: back to yourself, as in Siege
 
 -- ===== driving: a small ball that slides along whatever it touches =====

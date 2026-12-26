@@ -282,7 +282,7 @@ warm()
 -- FPControls shows gloved hands pushing the plate; the held tool is unequipped for the hold
 -- (so no second pair of arms, and other players see it put away), then re-equipped after.
 local PPS = game:GetService("ProximityPromptService")
-local STOW = {ReinforcePrompt = true, BarricadePrompt = true, BarricadeRemovePrompt = true, DefuserPlant = true, DefuserDisable = true}
+local STOW = {ReinforcePrompt = true, BarricadePrompt = true, BarricadeRemovePrompt = true, DefuserPlant = true, DefuserDisable = true, RevivePrompt = true}
 local function stowPrompt(pr) return STOW[pr.Name] == true end
 local function myHum() local c = plr.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 PPS.PromptButtonHoldBegan:Connect(function(pr)

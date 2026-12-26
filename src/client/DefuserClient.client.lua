@@ -103,7 +103,7 @@ local let -- hands going back down: {t0, [side] = {pose, CFrame in view}}
 local prompt -- the one being held, and where its attachment belongs
 local PPS = game:GetService("ProximityPromptService")
 PPS.PromptButtonHoldBegan:Connect(function(pr)
-	if (pr.Name == "DefuserPlant" or pr.Name == "DefuserDisable") and pr.Parent:IsA("Attachment") then prompt = {pr = pr, att = pr.Parent, at = pr.Parent.Position} end
+	if (pr.Name == "DefuserPlant" or pr.Name == "DefuserDisable" or pr.Name == "RevivePrompt") and pr.Parent:IsA("Attachment") then prompt = {pr = pr, att = pr.Parent, at = pr.Parent.Position} end
 end)
 PPS.PromptButtonHoldEnded:Connect(function(pr) if prompt and prompt.pr == pr then prompt.att.Position = prompt.at; prompt = nil end end)
 local function myHum() local c = plr.Character; local h = c and c:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and h or nil end

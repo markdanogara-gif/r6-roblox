@@ -505,7 +505,7 @@ local function validOrigin(char, origin)
 	return origin
 end
 local function alive(char)
-	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0
+	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and not char:GetAttribute("Downed")
 end
 
 
@@ -744,12 +744,12 @@ end
 
 remotes.Lean.OnServerEvent:Connect(function(plr, dir)
 	if dir ~= -1 and dir ~= 0 and dir ~= 1 then return end
-	local char = plr.Character; if not char then return end
+	local char = plr.Character; if not char or char:GetAttribute("Downed") then return end
 	char:SetAttribute("Lean", dir)
 	applyPose(char)
 end)
 
-stanceRemote.OnServerEvent:Connect(function(plr, name)
+local function setStance(plr, name)
 	local st = STANCE[name]; if not st then return end
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -762,7 +762,12 @@ stanceRemote.OnServerEvent:Connect(function(plr, name)
 	local root = char:FindFirstChild("HumanoidRootPart")
 	if root then root.CanQuery = name ~= "Prone" end -- the invisible middle block stays upright: no hits on it above someone lying down
 	applyPose(char)
+end
+stanceRemote.OnServerEvent:Connect(function(plr, name)
+	if plr.Character and plr.Character:GetAttribute("Downed") then return end -- stays on the floor
+	setStance(plr, name)
 end)
+_G.SetStance = setStance
 local function stanceReset(p, char)
 	p:SetAttribute("Stance", "Stand")
 	if char then sameSize(char) end
@@ -843,6 +848,7 @@ end
 grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local char = plr.Character
 	if action == "Cancel" then cooking[plr] = nil; return end
+	if char and char:GetAttribute("Downed") then return end -- (a frag already cooking goes off in their hand)
 	if not alive(char) or frozen(plr) then cooking[plr] = nil; return end
 	if action == "Cook" then
 		local kind = kindOf(a1)

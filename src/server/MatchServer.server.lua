@@ -9,11 +9,11 @@
 -- What other scripts read:
 --   ReplicatedStorage.HUD.MatchState  Mode ("Training" / "Match"), Phase (Pick / Prep / Action / Planted /
 --     RoundEnd / MatchEnd), Round, TimeLeft, Status, BlueScore, OrangeScore, BlueRole, WinScore, TeamReinforcements, FriendlyFire,
---     Sites and Spawns (names to choose from, "|" between them), and one Slot1-5 per team (Alive, Empty, UserId)
+--     Sites and Spawns (names to choose from, "|" between them), and one Slot1-5 per team (Alive, Down, Empty, UserId)
 --   Pick is the loadout menu before every round (TestMenu): players choose what they carry (TestGround), defenders vote for a site
 --     and attackers choose where they start (remote MatchPick; attributes PickSite / PickSpawn / Ready)
 --   player attributes  HUDTeam, MatchRole, HasDefuser, MatchFrozen (attackers during prep: can't move or use
---     anything but drones), MatchBusy (planting / disabling: can't move)
+--     anything but drones), MatchBusy (planting / disabling / reviving, or down: can't move or use anything), Downed (see Downed.lua)
 --   player attributes  MatchKills, MatchDeaths (HUDServer counts them)
 --   MechRemotes.Match  one-off events for the client's banners and effects (MatchClient)
 -- Bots stand in for missing players (Rules.botsFor). They shoot back; attacking bots
@@ -27,6 +27,8 @@ local Rules = require(script.Parent:WaitForChild("MatchRules"))
 local Maps = require(script.Parent:WaitForChild("MatchMap"))
 local Props = require(script.Parent:WaitForChild("MatchProps"))
 local Bots = require(script.Parent:WaitForChild("MatchBots"))
+local Downed = require(script.Parent:WaitForChild("Downed"))
+local Reach = require(RS:WaitForChild("Guns"):WaitForChild("Hitbox")).Reach
 local Sfx = require(RS:WaitForChild("Sfx"))
 local CFG = Rules.CFG
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
@@ -45,6 +47,7 @@ local round           -- the running round, see playRound
 local function humOf(char) return char and char:FindFirstChildOfClass("Humanoid") end
 local function rootOf(char) return char and char:FindFirstChild("HumanoidRootPart") end
 local function isAlive(char) local h = humOf(char); return h ~= nil and h.Health > 0 and char.Parent ~= nil end
+local function isUp(char) return isAlive(char) and not char:GetAttribute("Downed") end -- on their feet, not bleeding on the floor
 local function teamPlayers(team)
 	local t = {}
 	for _, p in ipairs(Players:GetPlayers()) do if p:GetAttribute("HUDTeam") == team then table.insert(t, p) end end
@@ -94,16 +97,16 @@ end
 local function publishRosters()
 	for _, team in ipairs(TEAMS) do
 		local list = {}
-		for _, p in ipairs(teamPlayers(team)) do table.insert(list, {id = p.UserId, alive = round ~= nil and round.living[p] == true}) end
+		for _, p in ipairs(teamPlayers(team)) do table.insert(list, {id = p.UserId, alive = round ~= nil and round.living[p] == true, down = p:GetAttribute("Downed") == true}) end
 		for _, b in ipairs(round and round.bots or {}) do
-			if b:GetAttribute("HUDTeam") == team then table.insert(list, {id = 0, alive = isAlive(b)}) end
+			if b:GetAttribute("HUDTeam") == team then table.insert(list, {id = 0, alive = isAlive(b), down = b:GetAttribute("Downed") == true}) end
 		end
 		local folder = MS:FindFirstChild(team)
 		for i = 1, 5 do
 			local s = folder and folder:FindFirstChild("Slot" .. i)
 			if s then
 				local e = list[i]
-				s:SetAttribute("Empty", e == nil); s:SetAttribute("Alive", e ~= nil and e.alive)
+				s:SetAttribute("Empty", e == nil); s:SetAttribute("Alive", e ~= nil and e.alive); s:SetAttribute("Down", e ~= nil and e.alive and e.down)
 				s:SetAttribute("UserId", e and e.id or 0); s:SetAttribute("Unknown", false)
 			end
 		end
@@ -138,7 +141,7 @@ local function dropDefuser(pos)
 	CS:AddTag(base, "HUDObjective")
 	local pr = prompt(base, "DefuserPickup", "Pick up defuser", 0.4)
 	pr.Triggered:Connect(function(plr)
-		if round and round.dropped == m and round.living[plr] and plr:GetAttribute("MatchRole") == "Attack" then giveDefuser(plr) end
+		if round and round.dropped == m and round.living[plr] and isUp(plr.Character) and plr:GetAttribute("MatchRole") == "Attack" then giveDefuser(plr) end
 	end)
 	m.Parent = round.folder
 	round.dropped = m
@@ -220,7 +223,7 @@ local function defuserPlanted(bomb, at, by)
 		if hold and hold.plr == plr then working(hold.char, nil); plr:SetAttribute("MatchBusy", nil); hold = nil end
 	end
 	pr.PromptButtonHoldBegan:Connect(function(plr)
-		if hold or round ~= r or r.over or not r.living[plr] or plr:GetAttribute("MatchRole") ~= "Defense" then return end
+		if hold or round ~= r or r.over or not r.living[plr] or not isUp(plr.Character) or plr:GetAttribute("MatchRole") ~= "Defense" then return end
 		hold = {plr = plr, t0 = os.clock(), char = plr.Character}
 		working(hold.char, "Disable", facing(m, plr.Character))
 		plr:SetAttribute("MatchBusy", true)
@@ -261,7 +264,7 @@ local function buildBombs(site)
 		pr.PromptButtonHoldBegan:Connect(function(plr)
 			local root = rootOf(plr.Character)
 			if round ~= r or r.over or r.planting or r.planted or MS:GetAttribute("Phase") ~= "Action" then return end
-			if r.carrier ~= plr or not r.living[plr] or not root or not Maps.inZone(b, root.Position) then return end
+			if r.carrier ~= plr or not r.living[plr] or not isUp(plr.Character) or not root or not Maps.inZone(b, root.Position) then return end
 			r.planting = {plr = plr, t0 = os.clock(), char = plr.Character, at = caseSpot(plr.Character, b)}
 			working(plr.Character, "Plant", r.planting.at)
 			plr:SetAttribute("MatchBusy", true)
@@ -286,33 +289,118 @@ local function buildBombs(site)
 	end
 end
 
+-- ===== down but not out (what happens to them: Downed) =====
+local function living(role) -- characters still in the round, on their feet or not
+	local t = {}
+	for p in pairs(round.living) do if p:GetAttribute("MatchRole") == role and isAlive(p.Character) then table.insert(t, p.Character) end end
+	for _, b in ipairs(round.sideBots[role]) do if isAlive(b) then table.insert(t, b) end end
+	return t
+end
+local function roleOfChar(char)
+	local p = Players:GetPlayerFromCharacter(char)
+	if p then return p:GetAttribute("MatchRole") end
+	return char:GetAttribute("Side")
+end
+-- nobody of a side left standing: those on the floor are out too, and that's the round. Once it's planted the attackers don't need to
+local function checkStanding()
+	local r = round
+	if not r or r.over then return end
+	for _, role in ipairs({"Attack", "Defense"}) do
+		local up, down = 0, {}
+		for _, c in ipairs(living(role)) do if isUp(c) then up += 1 else table.insert(down, c) end end
+		if up == 0 and not (role == "Attack" and r.planted) then for _, c in ipairs(down) do Downed.kill(c) end end
+	end
+end
+function Downed.can(char)
+	local r, phase, role = round, MS:GetAttribute("Phase"), roleOfChar(char)
+	if not r or r.over or phase ~= "Action" and phase ~= "Planted" or role ~= "Attack" and role ~= "Defense" then return false end
+	local mine, others = false, 0
+	for _, c in ipairs(living(role)) do if c == char then mine = true elseif isUp(c) then others += 1 end end
+	return mine and (others > 0 or role == "Attack" and r.planted == true)
+end
+local function botStops(bot) -- whatever it was in the middle of
+	local r = round
+	if r.botDisable and r.botDisable.bot == bot then working(bot, nil); r.botDisable = nil end
+	if r.botPlant and r.botPlant.bot == bot then working(bot, nil); r.botPlant = nil; r.planting = nil end
+	if r.carrier == bot then dropDefuser(rootOf(bot).Position) end
+end
+function Downed.onDown(char)
+	local r, plr = round, Players:GetPlayerFromCharacter(char)
+	Downed.stop(char)
+	if plr then
+		r.stopPlant(plr)
+		if r.stopDisable then r.stopDisable(plr) end
+		if r.carrier == plr then dropDefuser(rootOf(char).Position) end
+		char:SetAttribute("Lean", 0)
+		if _G.SetStance then _G.SetStance(plr, "Prone") end
+		plr:SetAttribute("MatchBusy", true); plr:SetAttribute("Downed", true)
+	else
+		botStops(char)
+		char:SetAttribute("Stance", "Prone")
+		Bots.busy(char, true)
+		Downed.hold(char) -- they lie still
+	end
+	local pr = prompt(rootOf(char), "RevivePrompt", "Revive", Downed.REVIVE)
+	pr.PromptButtonHoldBegan:Connect(function(who)
+		local c = who.Character
+		if round ~= r or r.over or not r.living[who] or c == char or not isUp(c) or who:GetAttribute("MatchBusy") then return end
+		if who:GetAttribute("MatchRole") ~= roleOfChar(char) or not Downed.close(char, c) or not Reach(c, char) then return end
+		if Downed.begin(char, c) then who:SetAttribute("MatchBusy", true) end
+	end)
+	pr.PromptButtonHoldEnded:Connect(function(who) task.delay(0.15, function() if who.Character then Downed.stop(who.Character) end end) end)
+	pr.Triggered:Connect(function(who)
+		local medic, t0 = Downed.medicOf(char)
+		if not medic or medic ~= who.Character or r.over or os.clock() - t0 < Downed.REVIVE * 0.9 then return end
+		Downed.up(char)
+		Score:FireClient(who, 50, "Teammate Revived")
+	end)
+	local hum = humOf(char)
+	local by = Players:GetPlayerByUserId(hum:GetAttribute("LastHitBy") or 0)
+	if by and by:GetAttribute("MatchRole") ~= roleOfChar(char) then Score:FireClient(by, 50, "Enemy Injured") end
+	publishRosters()
+end
+function Downed.onStop(medic) -- hands free again
+	local plr = Players:GetPlayerFromCharacter(medic)
+	if plr then plr:SetAttribute("MatchBusy", plr:GetAttribute("Downed") or nil) else Bots.busy(medic, false) end
+end
+function Downed.onEnd(char, revived)
+	local root, plr = rootOf(char), Players:GetPlayerFromCharacter(char)
+	local at = root and root:FindFirstChild("PromptAtt")
+	if at then at:Destroy() end
+	if plr then plr:SetAttribute("Downed", nil); plr:SetAttribute("MatchBusy", nil)
+	elseif revived then char:SetAttribute("Stance", nil); Bots.busy(char, false) end
+	if round then publishRosters() end
+end
+
 -- ===== deaths =====
 local function playerOut(plr)
 	local r = round
 	if not r or not r.living[plr] then return end
 	r.living[plr] = nil
+	if plr.Character then Downed.stop(plr.Character) end
 	r.stopPlant(plr)
 	if r.stopDisable then r.stopDisable(plr) end
-	plr:SetAttribute("MatchBusy", nil)
+	plr:SetAttribute("MatchBusy", nil); plr:SetAttribute("Downed", nil)
 	if r.carrier == plr then
 		local root = rootOf(plr.Character)
 		dropDefuser(root and root.Position or r.attackSpot)
 	end
 	publishRosters()
+	checkStanding()
 end
 local function botOut(bot)
 	local r = round
 	if not r then return end
-	if r.botDisable and r.botDisable.bot == bot then working(bot, nil); r.botDisable = nil end
-	if r.botPlant and r.botPlant.bot == bot then working(bot, nil); r.botPlant = nil; r.planting = nil end
-	if r.carrier == bot then dropDefuser(rootOf(bot).Position) end
+	Downed.stop(bot)
+	botStops(bot)
 	publishRosters()
+	checkStanding()
 end
 
 -- ===== spawning =====
 local function spawnPlayer(plr, cf, frozen)
 	plr:SetAttribute("MatchFrozen", frozen or nil)
-	plr:SetAttribute("MatchBusy", nil); plr:SetAttribute("HasDefuser", nil)
+	plr:SetAttribute("MatchBusy", nil); plr:SetAttribute("HasDefuser", nil); plr:SetAttribute("Downed", nil)
 	plr:LoadCharacter()
 	local char = plr.Character
 	local hum = char and char:WaitForChild("Humanoid", 5)
@@ -363,7 +451,7 @@ local function pick(range) return rng:NextNumber(range[1], range[2]) end
 local function nearestBot(list, pos)
 	local best, bestD
 	for _, b in ipairs(list) do
-		if isAlive(b) then
+		if isUp(b) then
 			local d = (rootOf(b).Position - pos).Magnitude
 			if not bestD or d < bestD then best, bestD = b, d end
 		end
@@ -377,6 +465,40 @@ local function plantSpot(bomb)
 	local mid = bomb.core:GetAttribute("ZonePos")
 	local dir = Vector3.new(mid.X - bomb.pos.X, 0, mid.Z - bomb.pos.Z)
 	return bomb.pos + (dir.Magnitude > 0.5 and dir.Unit or Vector3.xAxis) * 3.2
+end
+
+-- a teammate on the floor near enough: one bot goes over and helps. Returns the bots that are doing that
+local HELP = 60 -- studs
+local function botMedics(r, role, spare) -- spare(bot) -> it has something better to do
+	local on = {}
+	r.medics = r.medics or {}
+	for c in pairs(table.clone(r.medics)) do if not isAlive(c) or isUp(c) then r.medics[c] = nil end end
+	local taken = {}
+	for _, m in pairs(r.medics) do taken[m] = true end
+	for _, c in ipairs(living(role)) do
+		if isUp(c) then continue end
+		local m, medic = r.medics[c], Downed.medicOf(c)
+		if medic and medic ~= m then r.medics[c] = nil; continue end -- somebody else has it
+		if m and (not isUp(m) or spare(m)) then m = nil end
+		if not m then
+			local at, best = rootOf(c).Position, HELP
+			for _, b in ipairs(r.sideBots[role]) do
+				local d = isUp(b) and not taken[b] and not spare(b) and (rootOf(b).Position - at).Magnitude
+				if d and d < best then m, best = b, d end
+			end
+			r.medics[c] = m
+			if m then taken[m] = true end
+		end
+		if m then
+			on[m] = true
+			if not medic then
+				local at = (rootOf(c).CFrame * CFrame.new(0, 0, 0.6)).Position -- beside the body, not the head
+				Bots.goal(m, at, 2.6, eyeLevel(at))
+				if Bots.there(m) and not Bots.fighting(m) and Reach(m, c) and Downed.begin(c, m, true) then Bots.busy(m, true, at) end
+			end
+		end
+	end
+	return on
 end
 
 -- attackers: walk to the site one after another, the defuser last. After the plant they guard it.
@@ -398,8 +520,9 @@ local function botAttackers(r)
 		Bots.busy(bp.bot, false); working(bp.bot, nil)
 	end
 	local fetcher = r.dropped and not r.planted and nearestBot(r.sideBots.Attack, r.dropped.PrimaryPart.Position)
+	local helping = botMedics(r, "Attack", function(b) return b == fetcher and now >= r.botGo[b] or r.botPlant ~= nil and r.botPlant.bot == b end)
 	for _, b in ipairs(r.sideBots.Attack) do
-		if isAlive(b) and now >= r.botGo[b] and not (r.botPlant and r.botPlant.bot == b) then
+		if isUp(b) and not helping[b] and now >= r.botGo[b] and not (r.botPlant and r.botPlant.bot == b) then
 			if r.planted then
 				Bots.goal(b, r.botSpots[b], 2, eyeLevel(r.device.PrimaryPart.Position))
 			elseif b == fetcher then
@@ -437,9 +560,10 @@ local function botDefenders(r)
 		working(bd.bot, nil); Bots.busy(bd.bot, false)
 		return
 	end
-	if device and not (r.botRunner and isAlive(r.botRunner)) then r.botRunner = nearestBot(r.sideBots.Defense, device) end
+	if device and not (r.botRunner and isUp(r.botRunner)) then r.botRunner = nearestBot(r.sideBots.Defense, device) end
+	local helping = botMedics(r, "Defense", function(b) return device ~= nil and b == r.botRunner end)
 	for _, b in ipairs(r.sideBots.Defense) do
-		if isAlive(b) then
+		if isUp(b) and not helping[b] then
 			if device and b == r.botRunner then
 				Bots.goal(b, device, 2.6, eyeLevel(device), r.deadline - now < 20) -- short of time: stops for nobody
 				if not r.botDisable and Bots.there(b) then
@@ -563,8 +687,8 @@ local function playRound()
 	Bots.run(function() return round == r and not r.over end, function(team)
 		local foes = {}
 		if MS:GetAttribute("Phase") ~= "Prep" then
-			for p in pairs(r.living) do if p:GetAttribute("HUDTeam") ~= team and p.Character then table.insert(foes, p.Character) end end
-			for _, b in ipairs(r.bots) do if b:GetAttribute("HUDTeam") ~= team and isAlive(b) then table.insert(foes, b) end end
+			for p in pairs(r.living) do if p:GetAttribute("HUDTeam") ~= team and isUp(p.Character) then table.insert(foes, p.Character) end end -- (they leave the ones on the floor alone)
+			for _, b in ipairs(r.bots) do if b:GetAttribute("HUDTeam") ~= team and isUp(b) then table.insert(foes, b) end end
 		end
 		return foes
 	end)
@@ -599,6 +723,7 @@ local function playRound()
 	if match.stop then return end
 
 	r.over = true
+	Downed.clear()
 	for p in pairs(r.living) do r.stopPlant(p); if r.stopDisable then r.stopDisable(p) end end
 	if r.botPlant then working(r.botPlant.bot, nil); r.botPlant = nil end
 	if r.botDisable then working(r.botDisable.bot, nil); r.botDisable = nil end
@@ -622,6 +747,7 @@ end
 local function endRound()
 	if not round then return end
 	round.over = true
+	Downed.clear()
 	round.folder:Destroy()
 	Bots.clear()
 	round = nil
@@ -629,7 +755,7 @@ end
 
 -- ===== a match =====
 local placeholders = {} -- the map's own HUDObjective markers, hidden while real bombs are out
-local PLAYER = {"HUDTeam", "MatchRole", "HasDefuser", "MatchFrozen", "MatchBusy", "PickSite", "PickSpawn", "Ready"}
+local PLAYER = {"HUDTeam", "MatchRole", "HasDefuser", "MatchFrozen", "MatchBusy", "Downed", "PickSite", "PickSpawn", "Ready"}
 local function playing() return #teamPlayers("Blue") + #teamPlayers("Orange") end
 local function watchTeams(m) -- everybody gone: over. Ranked: a team that stays away loses
 	local gone = {Blue = 0, Orange = 0}

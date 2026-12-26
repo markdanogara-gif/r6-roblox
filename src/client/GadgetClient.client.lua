@@ -373,7 +373,7 @@ local rattle = 0
 RunService.Heartbeat:Connect(function()
 	local char = plr.Character
 	-- no prompts with a gadget or breach charge in hand (nor while watching cameras), and not until F has been let go after
-	local prompts = not out and not _G.CamsOpen and not (char and char:FindFirstChild("Breach Charge") and not plr:GetAttribute("ChargePlanted")) and (PPS.Enabled or not Binds.down("Interact"))
+	local prompts = not plr:GetAttribute("Downed") and not out and not _G.CamsOpen and not (char and char:FindFirstChild("Breach Charge") and not plr:GetAttribute("ChargePlanted")) and (PPS.Enabled or not Binds.down("Interact"))
 	if PPS.Enabled ~= prompts then PPS.Enabled = prompts end
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local slow

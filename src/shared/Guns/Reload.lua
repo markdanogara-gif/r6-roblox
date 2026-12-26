@@ -21,11 +21,15 @@ local PISTOL = {
 local function steps(g, empty) return (g.Class == "Pistol" and PISTOL or RIFLE)[empty and "empty" or "tac"] end
 
 -- when to play what, in seconds: {{0.5, "MagOut"}, ...}
-function L.Cues(g, dur, empty)
+function L.Cues(g, spec, dur, empty)
 	local s = steps(g, empty)
 	local k = dur / s.len
 	local out = {{s.strip * k, "MagOut"}, {s.line * k, "MagIn"}}
-	if empty then table.insert(out, {(s.pull - 0.05) * k, "Chamber"}) end
+	if empty and g.Class == "Pistol" then table.insert(out, {(s.free - 0.02) * k, "Slide"})
+	elseif empty then
+		if spec.Finish and spec.Finish.how == "Pull" then table.insert(out, {(s.bolt + .12) * k, "BoltBack"}) end
+		table.insert(out, {s.free * k, "BoltHome"})
+	end
 	return out
 end
 

@@ -157,7 +157,7 @@ M.Specs = {
 		Sight = V(0,.435,-.32), Muzzle = V(0,.265,-3.08), LeftPose = "Support", LeftHand = CFrame.new(-.02,.0,-1.5),
 		RightHand = CFrame.new(0,.1,.2) * CFrame.Angles(math.rad(-42),0,0) * CFrame.new(0,.1,-.08),
 		Moves = {Bolt = {d = V(0,0,.32)}, Pump = {d = V(0,0,.42)}, Trigger = {pivot = V(0,.08,-.17), turn = 14}},
-		Port = V(.12,.26,-.6), Feed = CFrame.new(0,.05,-.58) * CFrame.Angles(math.rad(8),0,0), FeedPush = .3, FeedHand = CFrame.new(-.02,.02,.1) * CFrame.Angles(math.rad(-60),0,0),
+		Port = V(.12,.26,-.6), Feed = CFrame.new(0,.05,-.58) * CFrame.Angles(math.rad(8),0,0), FeedPush = .3, FeedHand = CFrame.new(-.03,.0,.02) * CFrame.Angles(math.rad(-38),0,math.rad(12)),
 	},
 	TCSG12 = {
 		parts = {

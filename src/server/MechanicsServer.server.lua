@@ -433,7 +433,7 @@ local function useMap(name) -- then call resetRange to have it built
 		scenery[name] = {}
 		for _, m in ipairs(model:GetChildren()) do if m.Name ~= "MechanicsRange" then table.insert(scenery[name], m) end end
 		for _, m in ipairs(scenery[name]) do
-			if m:IsA("Model") then m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent end -- the whole of it, for every player
+			pcall(function() m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent end) -- the whole of it, for every player
 			m:SetAttribute("Pieces", #m:GetDescendants()) -- so a client can tell when all of it has arrived (MapLook)
 		end
 	end

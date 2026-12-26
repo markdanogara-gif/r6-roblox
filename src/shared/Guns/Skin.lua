@@ -217,8 +217,8 @@ local function load(name)
 end
 
 local working = false
-local function push(job)
-	table.insert(queue, job)
+local function push(job, first)
+	table.insert(queue, if first then 1 else #queue + 1, job)
 	if working then return end
 	working = true
 	task.spawn(function()
@@ -239,7 +239,7 @@ end
 local function want(name)
 	if wanted[name] then return end
 	wanted[name] = true
-	push(name)
+	push(name, CLOTH[name] ~= nil) -- your own hands and sleeves jump the queue: every gun and gadget shows them
 end
 
 function S.Get(name, polished)

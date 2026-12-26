@@ -25,7 +25,7 @@ local bodies = {} -- {o, gone = when to clear it away, at = where he died}, olde
 local actors = {} -- character -> {o, root, hum, phase, ...}
 local LOOK = {Attack = "Attacker", Defense = "Defender"}
 
-for _, name in ipairs({"Hands", "Ridgeback", "Attacker", "Defender", "Hornet"}) do Skin.Get(name) end -- in this order, in the background
+for _, name in ipairs({"SleeveDefense", "SleeveAttack", "Hands", "Ridgeback", "Attacker", "Defender", "Hornet"}) do Skin.Get(name) end -- in the background; the arms jump the queue (Skin)
 
 local function lookOf(char)
 	local p = Players:GetPlayerFromCharacter(char)

@@ -22,6 +22,7 @@ local POINTS = { -- radius against the map, weight
 	el1 = {0.2, 0.9}, ["el-1"] = {0.2, 0.9}, wr1 = {0.16, 0.6}, ["wr-1"] = {0.16, 0.6},
 	kn1 = {0.26, 1.8}, ["kn-1"] = {0.26, 1.8}, an1 = {0.24, 1}, ["an-1"] = {0.24, 1}, to1 = {0.15, 0.4}, ["to-1"] = {0.15, 0.4},
 }
+local UPPER = {sh1 = true, ["sh-1"] = true, neck = true, head = true}
 local OVER = {hip1 = true, ["hip-1"] = true, sh1 = true, ["sh-1"] = true, neck = true, head = true}
 local NAMES = {}
 for name in pairs(POINTS) do table.insert(NAMES, name) end
@@ -114,7 +115,7 @@ function R.New(S, j, velocity, push, how)
 	local f = {S = S, p = {}, was = {}, bones = bonesOf(S), age = 0, still = 0, left = 0, how = how}
 	local running = V(velocity.X, 0, velocity.Z).Magnitude
 	local function point(name, at, carry, share, extra)
-		local v = velocity * carry + push * share + (extra or Vector3.zero) + V(rng:NextNumber(-0.4, 0.4), 0, rng:NextNumber(-0.4, 0.4))
+		local v = velocity * (carry * 0.8) + push * share + (extra or Vector3.zero) + V(rng:NextNumber(-0.4, 0.4), 0, rng:NextNumber(-0.4, 0.4))
 		if v.Magnitude > SPEED_MAX then v = v.Unit * SPEED_MAX end
 		f.p[name] = at; f.was[name] = at - v * RATE
 	end
@@ -123,16 +124,18 @@ function R.New(S, j, velocity, push, how)
 	local spin = rng:NextNumber(-0.35, 0.35) -- one side takes more of it: he turns as he goes
 	local up = math.clamp((j.pelvis.Position.Y - math.min(j[1].ankle.Y, j[-1].ankle.Y)) / 2.3, 0, 1) -- how much standing there is to lose
 	local all = how.blast -- a blast takes the whole of him; a bullet only where it goes in
+	local first = rng:NextNumber() < 0.5 and 1 or -1 -- one knee gives before the other, and he sags that way
+	local sag = j.pelvis.RightVector * V(1, 0, 1) * (first * 1.3 * up)
 	local drop = V(0, -1.6 * up, 0)
-	point("neck", j.neck, 0.9, how.head and 0.6 or 1); point("head", j.head, 0.95, how.head and 2.2 or 0.7)
+	point("neck", j.neck, 1.1, how.head and 0.6 or 1, sag); point("head", j.head, 1.15, how.head and 2.2 or 0.7, sag)
 	for _, s in ipairs(SIDES) do
 		local side, twist = j[s], 1 + s * spin
-		local give = front * (2.6 * up) * rng:NextNumber(0.6, 1.3) + V(0, -0.6 * up, 0) -- the knees go first
-		point("sh" .. s, side.shoulder, 0.9, (how.head and 0.4 or 1) * twist)
+		local give = front * (2.6 * up) * (s == first and 1.5 or 0.4) * rng:NextNumber(0.8, 1.2) + V(0, -0.6 * up, 0) -- the knees go first
+		point("sh" .. s, side.shoulder, 1.1, (how.head and 0.4 or 1) * twist, sag)
 		point("hip" .. s, side.hip, 0.8, all and 0.9 or 0.3, drop)
-		point("el" .. s, side.elbow, 0.85, all and 1 or 0.5); point("wr" .. s, side.wrist, 0.85, all and 1 or 0.4)
-		point("kn" .. s, side.knee, 0.6, all and 0.8 or 0.1, give)
-		local plant = running > 6 and 0.35 or 0.2 -- the feet catch on the floor
+		point("el" .. s, side.elbow, 0.85, all and 1 or 0.5, V(0, -2, 0)); point("wr" .. s, side.wrist, 0.85, all and 1 or 0.4, V(0, -3, 0))
+		point("kn" .. s, side.knee, 0.45, all and 0.8 or 0.1, give)
+		local plant = running > 6 and 0.25 or 0.2 -- the feet catch on the floor
 		point("an" .. s, side.ankle, plant, all and 0.6 or 0); point("to" .. s, side.toe, plant, all and 0.6 or 0)
 	end
 	-- he may die bent further than a dead man lies: the limits close in from the pose he was in
@@ -141,11 +144,12 @@ function R.New(S, j, velocity, push, how)
 		b.lo0, b.hi0 = math.min(b.lo, d), math.max(b.hi, d)
 	end
 	-- how he comes to lie: limbs loosen out rather than staying balled up, one leg straighter than the other
-	local bent = rng:NextNumber() < 0.5 and 1 or -1
+	local bent = first
+	f.side = j.pelvis.RightVector * V(first, 0, first)
 	f.loose, f.over = {}, spin < 0 and -1 or 1
 	for _, s in ipairs(SIDES) do
 		table.insert(f.loose, {"hip" .. s, "an" .. s, s == bent and rng:NextNumber(1.65, 1.95) or rng:NextNumber(2.1, 2.26)})
-		table.insert(f.loose, {"kn" .. s, "neck", s == bent and rng:NextNumber(2.0, 2.4) or rng:NextNumber(2.5, 2.7)})
+		table.insert(f.loose, {"kn" .. s, "neck", s == bent and rng:NextNumber(2.0, 2.4) or rng:NextNumber(2.5, 2.7), 2})
 		table.insert(f.loose, {"sh" .. s, "wr" .. s, rng:NextNumber(1.0, 1.6)})
 	end
 	return f
@@ -176,11 +180,15 @@ local function step(f, params)
 	local since = f.downAt and f.age - f.downAt or 0
 	local quiet = math.clamp((since - 0.25) / 0.45, 0, 1) -- how settled he should be by now
 	local hips, feet = (p.hip1 + p["hip-1"]) / 2, math.min(p.kn1.Y, p["kn-1"].Y, p.an1.Y, p["an-1"].Y)
-	local tip = f.downAt and since < 3 and hips.Y - feet > 0.75 and (p.hip1 - p["hip-1"]) * V(1, 0, 1) * (f.over * 24 * RATE * RATE) or nil -- never left balanced on his knees: over he goes
+	local tip = f.downAt and since < 3 and hips.Y - feet > 0.6 and (p.hip1 - p["hip-1"]) * V(1, 0, 1) * (f.over * 45 * RATE * RATE) or nil -- never left balanced on his knees: over he goes
+	local sat = p.neck - hips -- nor sitting up with nothing behind him
+	local lean = f.downAt and since < 3 and sat.Y > 0.55 and (sat * V(1, 0, 1) + f.side * 0.15).Unit * (30 * RATE * RATE) or nil
+	f.tipping = tip ~= nil or lean ~= nil
 	local had = 0 -- energy, in steps
 	for name, at in pairs(p) do
 		v[name] = at - was[name]
 		if tip and OVER[name] then v[name] += tip end
+		if lean and UPPER[name] then v[name] += lean end
 		had += POINTS[name][2] * v[name]:Dot(v[name]) / 2
 	end
 	for _, s in ipairs(SIDES) do
@@ -206,8 +214,9 @@ local function step(f, params)
 		for _, l in ipairs(f.loose) do
 			local d = p[l[2]] - p[l[1]]
 			local len = d.Magnitude
+			-- (along the floor only: a dead man doesn't push himself up)
 			if loosen > 0 and len < l[3] and len > 1e-3 then
-				local fix = d * ((len - l[3]) / len * loosen * 0.5)
+				local fix = d * V(1, 0, 1) * ((len - l[3]) / len * loosen * 0.5 * (l[4] or 1))
 				p[l[1]] += fix; p[l[2]] -= fix
 			end
 		end
@@ -288,7 +297,7 @@ function R.Step(f, dt, params)
 	if f.asleep then
 		if f.age > f.asleep then -- still something under him?
 			f.asleep = f.age + 0.5
-			if not workspace:Raycast((f.p.hip1 + f.p["hip-1"]) / 2, V(0, -1.2, 0), params) then f.asleep = nil; f.still = 0; f.downAt = nil end
+			if not workspace:Raycast((f.p.hip1 + f.p["hip-1"]) / 2, V(0, -1.2, 0), params) then f.asleep = nil; f.still = 0; f.downAt = f.age end
 		end
 		if f.asleep then return false end
 	end
@@ -298,7 +307,7 @@ function R.Step(f, dt, params)
 		f.left -= RATE
 		f.still = step(f, params) < 0.45 and f.still + RATE or 0
 	end
-	if f.still > 0.12 or f.downAt and f.age - f.downAt > 2 then f.asleep = f.age + 0.5 end
+	if f.still > (f.tipping and 0.6 or 0.12) or f.downAt and f.age - f.downAt > 1.6 then f.asleep = f.age + 0.5 end
 	return true
 end
 

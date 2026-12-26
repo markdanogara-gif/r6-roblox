@@ -10,7 +10,8 @@ local AssetService = game:GetService("AssetService")
 local Art = require(RS:WaitForChild("Guns"):WaitForChild("WallArt"))
 local remote = RS:WaitForChild("WallRemote")
 
-local BUDGET = 0.0015   -- seconds a frame spent dressing walls
+local BUDGET = 0.0015   -- seconds a frame spent dressing walls,
+local RUSH = 0.005      -- or fresh hole edges and broken ends, so a new hole is finished within a few frames
 local PAINT_TILE = 1.6  -- studs
 local GRAIN_TILE = 2.2
 local MAX_PIECES = 240  -- lying and flying together; the oldest go first
@@ -142,7 +143,7 @@ local Holes = require(RS:WaitForChild("Guns"):WaitForChild("HoleArt"))
 function dress.BulletMark(p, wall)
 	local pic = _G.HolePicture and _G.HolePicture(Holes.LOOKS.wood[1] + pick(p.Position, Holes.LOOKS.wood[2])) -- HoleClient's
 	if not pic then return end
-	local c = ghost(); c.Name = "BulletMark"; c.Transparency = 1; c.Size = Vector3.new(0.2, 0.2, 0.02)
+	local c = ghost(); c.Name = "SplitHole"; c.Transparency = 1; c.Size = Vector3.new(0.2, 0.2, 0.02)
 	local z = p.CFrame.ZVector
 	c.CFrame = wall and wall.run and CFrame.fromMatrix(p.Position, wall.run, z:Cross(wall.run), z) or p.CFrame
 	local d = Instance.new("Decal"); d.Face = F.Front; d.ColorMapContent = pic; d.Parent = c
@@ -160,7 +161,7 @@ local function next_()
 end
 local function work()
 	if not ready then return end
-	local till = os.clock() + BUDGET
+	local start = os.clock()
 	repeat
 		local j = next_()
 		if not j then return end
@@ -169,7 +170,7 @@ local function work()
 			local ok, err = pcall(j[2], p, j[3])
 			if not ok then broken = true; ready = false; warn("WallClient: plain walls from here on: " .. tostring(err)); return end
 		end
-	until os.clock() > till
+	until os.clock() - start > (from1 <= #first and RUSH or BUDGET)
 end
 RunService.Heartbeat:Connect(work)
 

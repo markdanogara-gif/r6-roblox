@@ -2,19 +2,29 @@
 -- Teams are "Blue" / "Orange" for the whole match; roles ("Attack" / "Defense") swap between rounds.
 local M = {}
 
+-- Siege's numbers. A match copies its own settings over these (apply), so everything that reads CFG follows the host's choices.
 M.CFG = {
-	Prep = 45, PrepAttackVsBots = 30, -- seconds; the short one is for a lone attacker with nobody to wait for: time to drone
-	Action = 180,
+	Pick = 20,                        -- seconds to choose a loadout, a spawn or a site before each round
+	Prep = 45, Action = 180,
 	Defuser = 45,                     -- planted defuser needs this long to finish
 	Plant = 7, Disable = 7,           -- hold times
 	RoundEnd = 7, MatchEnd = 8,
-	WinScore = 4,
-	SwapEvery = 3, SwapEveryVsBots = 1, -- rounds before the teams change sides
+	Rounds = 6,                       -- before overtime: more than half of them wins
+	SwapEvery = "Half",               -- rounds before the teams change sides ("Half" = once, half way). Overtime swaps every round
+	Overtime = true,                  -- level after the last round: first to two more than half (5 of 6: 5-3 or 5-4). Off = a draw
 	Reinforcements = 10,              -- shared by the defending team each round
-	Bots = 3,                         -- stand-ins for a team with no players
+	FriendlyFire = 1,                 -- how much of the damage a teammate takes (none in the preparation phase)
+	Site = "Vote",
+	Bots = "Empty",                   -- "Empty" = BotsEmpty stand-ins for a team with no players, or a number to fill both teams to
+	BotsEmpty = 3,
 	BotSetOff = {4, 16},              -- bot attackers leave their spawn this long after prep; the defuser goes last
 	BotMoveSpot = {12, 24},           -- bot defenders change post this often
 }
+local BASE = table.clone(M.CFG)
+function M.apply(settings) -- nil = back to the numbers above
+	for k, v in pairs(BASE) do M.CFG[k] = v end
+	for k, v in pairs(settings or {}) do if BASE[k] ~= nil then M.CFG[k] = v end end
+end
 
 -- How good the bots are. Angles in degrees, times in seconds.
 M.BOT = {
@@ -31,9 +41,35 @@ M.BOT = {
 
 function M.other(team) return team == "Blue" and "Orange" or "Blue" end
 
--- Blue attacks first
-function M.blueRole(round, swapEvery)
-	return ((round - 1) // swapEvery) % 2 == 0 and "Attack" or "Defense"
+-- Blue attacks first. In overtime the sides swap after every round, carrying on from the last one.
+function M.blueRole(round, cfg)
+	cfg = cfg or M.CFG
+	local every = cfg.SwapEvery == "Half" and math.max(1, cfg.Rounds // 2) or cfg.SwapEvery
+	local function regular(r) return ((r - 1) // every) % 2 == 0 end
+	local attack = regular(math.min(round, cfg.Rounds))
+	if round > cfg.Rounds and (round - cfg.Rounds) % 2 == 1 then attack = not attack end
+	return attack and "Attack" or "Defense"
+end
+
+function M.overtime(blue, orange, cfg) cfg = cfg or M.CFG; return cfg.Overtime and blue + orange >= cfg.Rounds and math.min(blue, orange) >= cfg.Rounds // 2 end
+-- rounds a team needs at this score
+function M.target(blue, orange, cfg)
+	cfg = cfg or M.CFG
+	return cfg.Rounds // 2 + (M.overtime(blue, orange, cfg) and 2 or 1)
+end
+-- "Blue", "Orange" or "Draw" once it's decided
+function M.matchWinner(blue, orange, cfg)
+	cfg = cfg or M.CFG
+	local need = M.target(blue, orange, cfg)
+	if blue >= need then return "Blue" elseif orange >= need then return "Orange" end
+	if blue + orange >= cfg.Rounds and not cfg.Overtime then return "Draw" end
+	return nil
+end
+-- how many bots a team with this many players gets
+function M.botsFor(players, cfg)
+	cfg = cfg or M.CFG
+	if cfg.Bots == "Empty" then return players == 0 and cfg.BotsEmpty or 0 end
+	return math.max(0, cfg.Bots - players)
 end
 
 -- s = {planted, disabled, planting, timeLeft, attackers, defenders} -> winning role, reason (or nil: play on)
@@ -54,10 +90,12 @@ end
 -- smaller team first, Blue on a tie
 function M.pickTeam(blue, orange) return orange < blue and "Orange" or "Blue" end
 
-function M.status(phase, blueScore, orangeScore, winScore)
+function M.status(phase, blueScore, orangeScore)
+	if phase == "Pick" then return "CHOOSE YOUR LOADOUT" end
 	if phase == "Prep" then return "PREPARATION PHASE" end
 	if phase == "Planted" then return "DEFUSER PLANTED" end
-	if blueScore == winScore - 1 or orangeScore == winScore - 1 then return "MATCH POINT" end
+	if math.max(blueScore, orangeScore) >= M.target(blueScore, orangeScore) - 1 then return "MATCH POINT" end
+	if M.overtime(blueScore, orangeScore) then return "OVERTIME" end
 	return ""
 end
 

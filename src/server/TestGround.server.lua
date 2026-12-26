@@ -1,8 +1,9 @@
 -- The testing ground: Testing map 1 played like a clear-the-house drill, apart from live bomb matches (MatchServer).
 -- You start on the selection menu (TestMenu: side, operator, loadout) and only enter once you deploy. The house
 -- then has to be cleared of targets, one floor at a time; when it's empty the drill starts again.
--- The drill only runs while MatchState.Mode is "Training". A match closes the menu; each round MatchServer asks for
--- everyone's kit here (matchKit): what they last picked for the side they're on, with a limited number of each.
+-- The drill only runs while MatchState.Mode is "Training" and this isn't a server for matches (MatchState.Room). A match closes the
+-- menu. Before each round it opens again for the side you're on (Phase "Pick", TestMenu sends "Pick"), then MatchServer asks for
+-- everyone's kit here (matchKit): what they last picked for that side, with a limited number of each.
 -- Player attributes: InMenu, TestSide, Operator, TestPrimary, TestSecondary, Kit ("Frag,Claymore"), Att_<gun> ("Holo,FlashHider,VGrip,None"). Drill state: MatchState HouseFloor /
 -- HouseLeft / HouseTotal / HouseEnds. Targets are tagged HouseTarget (TestGroundClient draws their markers).
 local Players = game:GetService("Players")
@@ -14,6 +15,7 @@ local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
 local Attach = require(RS.Guns:WaitForChild("Models")).Attach
 local remotes = RS:WaitForChild("MechRemotes")
+local Travel = require(script.Parent:WaitForChild("Travel"))
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local remote = Instance.new("RemoteEvent"); remote.Name = "TestMenu"; remote.Parent = remotes
 
@@ -26,6 +28,7 @@ local FLOORS = {
 }
 
 local function training() return MS:GetAttribute("Mode") ~= "Match" end
+local function room() return MS:GetAttribute("Room") ~= nil end -- a custom game's or a ranked match's server: no drill, only the menu
 
 -- ===== the drill =====
 local run = 0         -- goes up every time targets are cleared away or a drill starts
@@ -67,7 +70,7 @@ local function nextFloor()
 end
 function startDrill()
 	clearTargets()
-	if not training() then return end
+	if not training() or room() then return end
 	MS:SetAttribute("HouseEnds", workspace:GetServerTimeNow() + DRILL_TIME)
 	local mine = run
 	task.delay(DRILL_TIME, function() if run == mine then startDrill() end end)
@@ -131,7 +134,9 @@ local function applyKit(plr, char)
 end
 local function onCharacter(plr, char)
 	char:WaitForChild("HumanoidRootPart", 10)
-	if plr:GetAttribute("InMenu") then hold(plr, true) else applyKit(plr, char) end
+	if not plr:GetAttribute("InMenu") then applyKit(plr, char)
+	elseif chosen[plr] then hold(plr, true)
+	else plr.Character = nil; char:Destroy() end -- still on the menus: nobody stands about in somebody else's house
 end
 local function onPlayer(plr)
 	if training() then plr:SetAttribute("InMenu", true) end
@@ -142,14 +147,24 @@ end
 -- ===== the menu =====
 local lastAsk = {}
 remote.OnServerEvent:Connect(function(plr, what, choice)
-	if not training() then return end
 	if lastAsk[plr] and os.clock() - lastAsk[plr] < 0.3 then return end
 	lastAsk[plr] = os.clock()
-	if what == "Open" then
+	if not training() then
+		local kit = what == "Pick" and MS:GetAttribute("Phase") == "Pick" and L.Check(choice)
+		if kit and kit.Side == plr:GetAttribute("MatchRole") then
+			bySide[plr] = bySide[plr] or {}; bySide[plr][kit.Side] = kit
+		end
+		return
+	end
+	if room() then return end
+	if what == "Practice" then -- Clear House, but somebody else is here: a server of their own
+		if #Players:GetPlayers() < 2 or not Travel.can() or plr:GetAttribute("Travelling") or plr:GetAttribute("Queue") then return end
+		Travel.note(plr, "Opening your own house")
+		local id = Travel.reserve({kind = "House"})
+		if id then Travel.send({plr}, {reserved = id}, "Opening your own house") else Travel.note(plr, "Couldn't open one. Try again in a moment.") end
+	elseif what == "Open" then
 		if plr:GetAttribute("InMenu") then return end
 		plr:SetAttribute("InMenu", true); hold(plr, true)
-	elseif what == "Play" then -- the main menu: a bomb match, which closes everyone's menus (or the one already starting)
-		if plr:GetAttribute("InMenu") and _G.StartMatch then task.spawn(_G.StartMatch) end
 	elseif what == "Close" then -- back without changing anything (only once you've been in)
 		if not chosen[plr] or not plr:GetAttribute("InMenu") then return end
 		plr:SetAttribute("InMenu", nil); hold(plr, false)
@@ -171,17 +186,25 @@ local function matchKit(plr, side) -- MatchServer, at the start of each round
 	inRound[plr] = mine[side] or L.Check({Side = side, Primary = last.Primary, Secondary = last.Secondary, Attach = last.Attach}) -- never picked for this side: the first two gadgets
 	carry(plr, inRound[plr])
 end
+if Travel.here().kind == "House" then MS:SetAttribute("Practice", true) end -- straight to the loadout menu (MainMenu)
 _G.TestGround = {restart = startDrill, matchKit = matchKit} -- the Reset pedestal starts the drill again too
 Players.PlayerAdded:Connect(onPlayer)
 for _, p in ipairs(Players:GetPlayers()) do onPlayer(p) end
 Players.PlayerRemoving:Connect(function(p) chosen[p], lastAsk[p], bySide[p], inRound[p] = nil, nil, nil, nil end)
 
 -- a live match takes over the map and the players; the testing ground comes back when it ends
+MS:GetAttributeChangedSignal("Room"):Connect(function()
+	if not training() then return end
+	clearTargets()
+	if room() then for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("InMenu", true) end
+	elseif next(chosen) then startDrill() end
+end)
 MS:GetAttributeChangedSignal("Mode"):Connect(function()
 	if training() then
 		for _, p in ipairs(Players:GetPlayers()) do
 			local kit = chosen[p]
-			if kit then carry(p, kit) else p:SetAttribute("TestSide", nil); p:SetAttribute("InMenu", true) end -- (nil: joined during the match)
+			if room() then p:SetAttribute("InMenu", true)
+			elseif kit then carry(p, kit) else p:SetAttribute("TestSide", nil); p:SetAttribute("InMenu", true) end -- (nil: joined during the match)
 		end
 		table.clear(inRound)
 		startDrill()

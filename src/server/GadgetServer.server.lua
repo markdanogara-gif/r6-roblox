@@ -663,7 +663,12 @@ local CAMERAS = {
 }
 function api.cameras()
 	for _, it in pairs(table.clone(items)) do if it.kind == "SecCam" then remove(it) end end
-	for i, c in ipairs(CAMERAS) do
+	local spots, range = CAMERAS, workspace:FindFirstChild("MechanicsRange")
+	if range and range:FindFirstChild("Cameras") then -- a map with its own: parts facing out of the wall, attributes Label and Target
+		spots = {}
+		for _, p in ipairs(range.Cameras:GetChildren()) do table.insert(spots, {p:GetAttribute("Label"), p.Position, p:GetAttribute("Target"), p.CFrame.LookVector}) end
+	end
+	for i, c in ipairs(spots) do
 		local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {folder, unpack(chars())}
 		local hit = workspace:Raycast(c[2] + c[4] * 1.5, -c[4] * 3, rp) -- sit right on the wall
 		local at = hit and hit.Position or c[2]

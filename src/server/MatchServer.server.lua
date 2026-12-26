@@ -1,15 +1,22 @@
 -- Bomb mode: teams, rounds, scores, the two bombs and the attackers' defuser.
--- Starts from the MATCH pedestal at the spawn; until then the place stays in Training (no timer, respawns on).
+-- _G.StartMatch(settings, options) plays one match and returns the result; LobbyServer starts custom games with it, RankedServer
+-- ranked ones. Until then the place stays in Training (no timer, respawns on). Who plays is decided before: a player with the
+-- attribute HUDTeam ("Blue" / "Orange") is on that team, one without it watches. options:
+--   assign(player) -> team or nil     for somebody who turns up while it's going on
+--   ranked = true                     a team with nobody left for FORFEIT seconds loses
 -- Rules and times: MatchRules. Bomb sites and spawns: MatchMap. Models: MatchProps.
 --
 -- What other scripts read:
---   ReplicatedStorage.HUD.MatchState  Mode ("Training" / "Match"), Phase (Prep / Action / Planted / RoundEnd /
---     MatchEnd), Round, TimeLeft, Status, BlueScore, OrangeScore, BlueRole, TeamReinforcements, and one
---     Slot1-5 per team (Alive, Empty, UserId)
+--   ReplicatedStorage.HUD.MatchState  Mode ("Training" / "Match"), Phase (Pick / Prep / Action / Planted /
+--     RoundEnd / MatchEnd), Round, TimeLeft, Status, BlueScore, OrangeScore, BlueRole, WinScore, TeamReinforcements, FriendlyFire,
+--     Sites and Spawns (names to choose from, "|" between them), and one Slot1-5 per team (Alive, Empty, UserId)
+--   Pick is the loadout menu before every round (TestMenu): players choose what they carry (TestGround), defenders vote for a site
+--     and attackers choose where they start (remote MatchPick; attributes PickSite / PickSpawn / Ready)
 --   player attributes  HUDTeam, MatchRole, HasDefuser, MatchFrozen (attackers during prep: can't move or use
 --     anything but drones), MatchBusy (planting / disabling: can't move)
+--   player attributes  MatchKills, MatchDeaths (HUDServer counts them)
 --   MechRemotes.Match  one-off events for the client's banners and effects (MatchClient)
--- A team with no players gets a few bots, so one person can try both sides. They shoot back; attacking bots
+-- Bots stand in for missing players (Rules.botsFor). They shoot back; attacking bots
 -- carry, plant and pick up the defuser, defending bots hold the site and go to disable it. How they see, aim
 -- and walk is in MatchBots; how good they are is Rules.BOT.
 local RS = game:GetService("ReplicatedStorage")
@@ -30,9 +37,9 @@ if not event then event = Instance.new("RemoteEvent"); event.Name = "Match"; eve
 
 local TEAMS = {"Blue", "Orange"}
 local PROMPT_REACH = 9
-local match           -- nil in Training; else {bots = bool, round, score = {Blue, Orange}, map}
+local FORFEIT = 75    -- seconds a ranked team may be gone for
+local match           -- nil in Training; else {round, score = {Blue, Orange}, map, options}
 local round           -- the running round, see playRound
-local startPrompt
 
 -- ===== small helpers =====
 local function humOf(char) return char and char:FindFirstChildOfClass("Humanoid") end
@@ -76,7 +83,7 @@ end
 local function setPhase(phase, seconds)
 	MS:SetAttribute("Phase", phase)
 	MS:SetAttribute("TimeLeft", seconds)
-	MS:SetAttribute("Status", Rules.status(phase, match.score.Blue, match.score.Orange, CFG.WinScore))
+	MS:SetAttribute("Status", Rules.status(phase, match.score.Blue, match.score.Orange))
 end
 local function setPool(n)
 	MS:SetAttribute("TeamReinforcements", n)
@@ -88,8 +95,8 @@ local function publishRosters()
 	for _, team in ipairs(TEAMS) do
 		local list = {}
 		for _, p in ipairs(teamPlayers(team)) do table.insert(list, {id = p.UserId, alive = round ~= nil and round.living[p] == true}) end
-		if round and round.botTeam == team then
-			for _, b in ipairs(round.bots) do table.insert(list, {id = 0, alive = isAlive(b)}) end
+		for _, b in ipairs(round and round.bots or {}) do
+			if b:GetAttribute("HUDTeam") == team then table.insert(list, {id = 0, alive = isAlive(b)}) end
 		end
 		local folder = MS:FindFirstChild(team)
 		for i = 1, 5 do
@@ -105,7 +112,7 @@ end
 local function countAlive(role)
 	local team, n = teamOf(role), 0
 	for p in pairs(round.living) do if p:GetAttribute("HUDTeam") == team then n += 1 end end
-	if round.botTeam == team then for _, b in ipairs(round.bots) do if isAlive(b) then n += 1 end end end
+	for _, b in ipairs(round.bots) do if b:GetAttribute("HUDTeam") == team and isAlive(b) then n += 1 end end
 	return n
 end
 
@@ -310,7 +317,7 @@ local function spawnPlayer(plr, cf, frozen)
 	local char = plr.Character
 	local hum = char and char:WaitForChild("Humanoid", 5)
 	local root = char and char:WaitForChild("HumanoidRootPart", 5)
-	if not hum or not root or not round then return end
+	if not hum or not root or not round or not plr.Parent then return end
 	task.wait() -- let the engine finish its own spawn placement first
 	char:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3.1, 0)) * cf.Rotation)
 	root.Anchored = frozen == true
@@ -318,12 +325,13 @@ local function spawnPlayer(plr, cf, frozen)
 	round.living[plr] = true
 	hum.Died:Connect(function() if plr.Character == char then playerOut(plr) end end)
 end
-local function spawnTeam(team, spots, frozen)
-	local list, left = teamPlayers(team), 0
+local function spawnPlayers(list, spotOf, frozen) -- spotOf(player, number in the list) -> where they start
+	local left = 0
 	for i, p in ipairs(list) do
 		left += 1
+		local cf = spotOf(p, i)
 		task.spawn(function()
-			local ok, err = pcall(spawnPlayer, p, spots[(i - 1) % #spots + 1], frozen)
+			local ok, err = pcall(spawnPlayer, p, cf, frozen)
 			if not ok then warn("MatchServer: spawn failed: " .. tostring(err)) end
 			left -= 1
 		end)
@@ -331,17 +339,17 @@ local function spawnTeam(team, spots, frozen)
 	local t0 = os.clock()
 	while left > 0 and os.clock() - t0 < 10 do task.wait(0.1) end
 end
-local function spawnBots(team, spots)
-	round.botTeam = team
-	for i = 1, CFG.Bots do
-		local cf = spots[(i - 1) % #spots + 1]
+local function spawnBots(role, count, spots, from) -- from: how many players already stand on those spots
+	local team = teamOf(role)
+	for i = 1, count do
+		local cf = spots[(from + i - 1) % #spots + 1]
 		local bot = _G.MechRange.dummy()
-		bot.Name = (roleOf(team) == "Attack" and "Attacker " or "Defender ") .. i
-		bot:SetAttribute("HUDTeam", team); bot:SetAttribute("Side", roleOf(team))
+		bot.Name = (role == "Attack" and "Attacker " or "Defender ") .. i
+		bot:SetAttribute("HUDTeam", team); bot:SetAttribute("Side", role)
 		bot:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3, 0)) * cf.Rotation)
 		bot.Parent = round.folder
-		Bots.add(bot, roleOf(team))
-		table.insert(round.bots, bot)
+		Bots.add(bot, role)
+		table.insert(round.bots, bot); table.insert(round.sideBots[role], bot)
 		humOf(bot).Died:Connect(function()
 			botOut(bot)
 			task.delay(5, function() bot:Destroy() end) -- out of the way until then (MechanicsServer)
@@ -352,9 +360,9 @@ end
 -- ===== what the bots are up to =====
 local rng = Random.new()
 local function pick(range) return rng:NextNumber(range[1], range[2]) end
-local function nearestBot(r, pos)
+local function nearestBot(list, pos)
 	local best, bestD
-	for _, b in ipairs(r.bots) do
+	for _, b in ipairs(list) do
 		if isAlive(b) then
 			local d = (rootOf(b).Position - pos).Magnitude
 			if not bestD or d < bestD then best, bestD = b, d end
@@ -376,12 +384,12 @@ local function botAttackers(r)
 	local now = os.clock()
 	if not r.botSpots then
 		r.botSpots, r.botGo = {}, {}
-		for i, b in ipairs(r.bots) do
+		for i, b in ipairs(r.sideBots.Attack) do
 			r.botSpots[b] = r.site.defend[(i - 1) % #r.site.defend + 1].Position
-			r.botGo[b] = now + CFG.BotSetOff[1] + (CFG.BotSetOff[2] - CFG.BotSetOff[1]) * (i - 1) / math.max(1, #r.bots - 1)
+			r.botGo[b] = now + CFG.BotSetOff[1] + (CFG.BotSetOff[2] - CFG.BotSetOff[1]) * (i - 1) / math.max(1, #r.sideBots.Attack - 1)
 		end
 		r.botBomb = r.bombs[rng:NextInteger(1, #r.bombs)]
-		giveDefuser(r.bots[#r.bots])
+		if not r.carrier and not r.dropped then giveDefuser(r.sideBots.Attack[#r.sideBots.Attack]) end -- (a player has it if there is one)
 	end
 	local bp = r.botPlant
 	if bp and now - bp.t0 >= CFG.Plant then
@@ -389,8 +397,8 @@ local function botAttackers(r)
 		defuserPlanted(bp.bomb, bp.at, nil)
 		Bots.busy(bp.bot, false); working(bp.bot, nil)
 	end
-	local fetcher = r.dropped and not r.planted and nearestBot(r, r.dropped.PrimaryPart.Position)
-	for _, b in ipairs(r.bots) do
+	local fetcher = r.dropped and not r.planted and nearestBot(r.sideBots.Attack, r.dropped.PrimaryPart.Position)
+	for _, b in ipairs(r.sideBots.Attack) do
 		if isAlive(b) and now >= r.botGo[b] and not (r.botPlant and r.botPlant.bot == b) then
 			if r.planted then
 				Bots.goal(b, r.botSpots[b], 2, eyeLevel(r.device.PrimaryPart.Position))
@@ -420,7 +428,7 @@ local function botDefenders(r)
 	local now, posts = os.clock(), r.site.defend
 	if not r.botPost then
 		r.botPost, r.botMove = {}, {}
-		for i, b in ipairs(r.bots) do r.botPost[b] = (i - 1) % #posts + 1; r.botMove[b] = now + pick(CFG.BotMoveSpot) end
+		for i, b in ipairs(r.sideBots.Defense) do r.botPost[b] = (i - 1) % #posts + 1; r.botMove[b] = now + pick(CFG.BotMoveSpot) end
 	end
 	local device = r.planted and r.device.PrimaryPart.Position
 	local bd = r.botDisable
@@ -429,8 +437,8 @@ local function botDefenders(r)
 		working(bd.bot, nil); Bots.busy(bd.bot, false)
 		return
 	end
-	if device and not (r.botRunner and isAlive(r.botRunner)) then r.botRunner = nearestBot(r, device) end
-	for _, b in ipairs(r.bots) do
+	if device and not (r.botRunner and isAlive(r.botRunner)) then r.botRunner = nearestBot(r.sideBots.Defense, device) end
+	for _, b in ipairs(r.sideBots.Defense) do
 		if isAlive(b) then
 			if device and b == r.botRunner then
 				Bots.goal(b, device, 2.6, eyeLevel(device), r.deadline - now < 20) -- short of time: stops for nobody
@@ -466,49 +474,102 @@ local function runClock(r, seconds, tick)
 	end
 end
 
+local function clearBodies() -- nobody stands around while loadouts are picked
+	for _, p in ipairs(Players:GetPlayers()) do
+		local c = p.Character
+		p.Character = nil
+		if c then c:Destroy() end
+	end
+end
+local function names(list) local t = {}; for i, e in ipairs(list) do t[i] = e.name end return table.concat(t, "|") end
+-- the site most defenders asked for. Nobody asked: the next one in turn
+local function chooseSite()
+	local sites = match.map.sites
+	local turn = (match.round - 1) % #sites + 1
+	if CFG.Site == "Random" then return sites[math.random(#sites)] end
+	if CFG.Site == "Turn" then return sites[turn] end
+	local votes, best = {}, nil
+	for _, p in ipairs(teamPlayers(teamOf("Defense"))) do
+		local v = p:GetAttribute("PickSite")
+		if v and sites[v] then votes[v] = (votes[v] or 0) + 1 end
+	end
+	for i = 0, #sites - 1 do
+		local n = (turn - 1 + i) % #sites + 1
+		if votes[n] and (not best or votes[n] > votes[best]) then best = n end
+	end
+	return sites[best or turn]
+end
+
 local function playRound()
 	match.round += 1
 	MS:SetAttribute("Round", match.round)
-	MS:SetAttribute("BlueRole", Rules.blueRole(match.round, match.bots and CFG.SwapEveryVsBots or CFG.SwapEvery))
+	MS:SetAttribute("BlueRole", Rules.blueRole(match.round))
+	MS:SetAttribute("WinScore", Rules.target(match.score.Blue, match.score.Orange))
 	for _, p in ipairs(Players:GetPlayers()) do
-		if not p:GetAttribute("HUDTeam") then -- joined since the last round
-			p:SetAttribute("HUDTeam", Rules.pickTeam(#teamPlayers("Blue"), #teamPlayers("Orange")))
-		end
-		p:SetAttribute("MatchRole", roleOf(p:GetAttribute("HUDTeam")))
-		if _G.TestGround then _G.TestGround.matchKit(p, p:GetAttribute("MatchRole")) end -- what they picked for this side, handed out as they spawn
+		local team = p:GetAttribute("HUDTeam")
+		p:SetAttribute("MatchRole", team and roleOf(team) or nil)
+		for _, a in ipairs({"PickSite", "PickSpawn", "Ready"}) do p:SetAttribute(a, nil) end
 	end
-	local site = match.map.sites[(match.round - 1) % #match.map.sites + 1]
 	local folder = Instance.new("Folder"); folder.Name = "MatchRound"; folder.Parent = workspace
-	round = {folder = folder, site = site, living = {}, bots = {}, attackSpot = match.map.attack[1].Position}
+	round = {folder = folder, living = {}, bots = {}, sideBots = {Attack = {}, Defense = {}}, bombs = {}, attackSpot = match.map.attack[1].Position, stopPlant = function() end}
 	local r = round
+	clearBodies()
 	_G.MechRange.reset(false) -- walls, windows, barricades, gadgets and wall cameras back to new; no practice dummies
-	buildBombs(site)
 
-	local attackTeam, defendTeam = teamOf("Attack"), teamOf("Defense")
-	local humanAttack, humanDefend = #teamPlayers(attackTeam) > 0, #teamPlayers(defendTeam) > 0
+	-- choosing loadouts, a spawn or a site
+	setPhase("Pick", CFG.Pick)
+	setPool(0)
+	publishRosters()
+	local shown = os.clock()
+	runClock(r, CFG.Pick, function(left)
+		if left <= 0 then return true end
+		local waiting, playing = false, false
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p:GetAttribute("MatchRole") then playing = true; waiting = waiting or not p:GetAttribute("Ready") end
+		end
+		return playing and not waiting and os.clock() - shown > 1
+	end)
+	if match.stop then return end
+
+	local site = chooseSite()
+	r.site = site
+	buildBombs(site)
+	local attackers, defenders = teamPlayers(teamOf("Attack")), teamPlayers(teamOf("Defense"))
+	for _, list in ipairs({attackers, defenders}) do
+		for _, p in ipairs(list) do if _G.TestGround then _G.TestGround.matchKit(p, p:GetAttribute("MatchRole")) end end -- handed out as they spawn
+	end
+	-- each attacker starts where they chose; the others and the bots go with the first choice, or anywhere
+	local spawns, main = match.map.spawns, nil
+	for _, p in ipairs(attackers) do main = main or spawns[p:GetAttribute("PickSpawn") or 0] end
+	main = main or spawns[math.random(#spawns)]
+	r.attackSpot = main.at[1].Position
 	setPhase("Prep", CFG.Prep)
-	if not humanAttack then spawnBots(attackTeam, match.map.botAttack or match.map.attack) end
-	if not humanDefend then spawnBots(defendTeam, site.defend) end
-	spawnTeam(attackTeam, match.map.attack, true)
-	spawnTeam(defendTeam, site.defend, false)
+	spawnBots("Attack", Rules.botsFor(#attackers), match.map.botAttack or main.at, match.map.botAttack and 0 or #attackers)
+	spawnBots("Defense", Rules.botsFor(#defenders), site.defend, #defenders)
+	local used = {}
+	spawnPlayers(attackers, function(p)
+		local at = spawns[p:GetAttribute("PickSpawn") or 0] or main
+		used[at] = (used[at] or 0) + 1
+		return at.at[(used[at] - 1) % #at.at + 1]
+	end, true)
+	spawnPlayers(defenders, function(_, i) return site.defend[(i - 1) % #site.defend + 1] end, false)
 	setPool(CFG.Reinforcements)
 	publishRosters()
-	if humanAttack then
-		local list = {}
-		for _, p in ipairs(teamPlayers(attackTeam)) do if r.living[p] then table.insert(list, p) end end
-		if #list > 0 then giveDefuser(list[math.random(#list)]) end
-	end
+	local list = {}
+	for _, p in ipairs(attackers) do if r.living[p] then table.insert(list, p) end end
+	if #list > 0 then giveDefuser(list[math.random(#list)]) end
 	event:FireAllClients("RoundStart", match.round)
-	if not humanDefend then for _, b in ipairs(r.bots) do Bots.release(b) end end
+	for _, b in ipairs(r.sideBots.Defense) do Bots.release(b) end
 	Bots.run(function() return round == r and not r.over end, function(team)
-		local list = {}
+		local foes = {}
 		if MS:GetAttribute("Phase") ~= "Prep" then
-			for p in pairs(r.living) do if p:GetAttribute("HUDTeam") ~= team and p.Character then table.insert(list, p.Character) end end
+			for p in pairs(r.living) do if p:GetAttribute("HUDTeam") ~= team and p.Character then table.insert(foes, p.Character) end end
+			for _, b in ipairs(r.bots) do if b:GetAttribute("HUDTeam") ~= team and isAlive(b) then table.insert(foes, b) end end
 		end
-		return list
+		return foes
 	end)
 
-	runClock(r, humanDefend and CFG.Prep or CFG.PrepAttackVsBots, function(left)
+	runClock(r, CFG.Prep, function(left)
 		return left <= 0 or countAlive("Attack") == 0 or countAlive("Defense") == 0
 	end)
 	if match.stop then return end
@@ -522,12 +583,12 @@ local function playRound()
 	end
 	setPhase("Action", CFG.Action)
 	event:FireAllClients("ActionStart")
-	if not humanAttack then for _, b in ipairs(r.bots) do Bots.release(b) end end
+	for _, b in ipairs(r.sideBots.Attack) do Bots.release(b) end
 
 	local winRole, reason
 	runClock(r, CFG.Action, function(left)
-		if not humanAttack then botAttackers(r) end
-		if not humanDefend then botDefenders(r) end
+		if #r.sideBots.Attack > 0 then botAttackers(r) end
+		if #r.sideBots.Defense > 0 then botDefenders(r) end
 		winRole, reason = Rules.winner({
 			planted = r.planted, disabled = r.disabled, planting = r.planting ~= nil,
 			timeLeft = r.planted and r.deadline - os.clock() or left,
@@ -568,78 +629,110 @@ end
 
 -- ===== a match =====
 local placeholders = {} -- the map's own HUDObjective markers, hidden while real bombs are out
-local function runMatch()
-	local list = Players:GetPlayers()
-	match = {round = 0, score = {Blue = 0, Orange = 0}, map = Maps.load(), bots = #list < 2}
-	for i, p in ipairs(list) do p:SetAttribute("HUDTeam", i % 2 == 1 and "Blue" or "Orange") end
-	Players.CharacterAutoLoads = false -- one life per round
-	startPrompt.ActionText = "End match"; startPrompt.HoldDuration = 1.5
-	placeholders = CS:GetTagged("HUDObjective")
-	for _, p in ipairs(placeholders) do CS:RemoveTag(p, "HUDObjective") end
-	MS:SetAttribute("BlueScore", 0); MS:SetAttribute("OrangeScore", 0); MS:SetAttribute("WinScore", CFG.WinScore)
-	setPhase("Prep", CFG.Prep)
-	MS:SetAttribute("Mode", "Match")
-
-	while not match.stop and #Players:GetPlayers() > 0 do
-		playRound()
-		endRound()
-		if match.score.Blue >= CFG.WinScore or match.score.Orange >= CFG.WinScore then break end
-	end
-	if not match.stop and #Players:GetPlayers() > 0 then
-		setPhase("MatchEnd", 0)
-		event:FireAllClients("MatchEnd", match.score.Blue > match.score.Orange and "Blue" or "Orange", match.score.Blue, match.score.Orange)
-		task.wait(CFG.MatchEnd)
+local PLAYER = {"HUDTeam", "MatchRole", "HasDefuser", "MatchFrozen", "MatchBusy", "PickSite", "PickSpawn", "Ready"}
+local function playing() return #teamPlayers("Blue") + #teamPlayers("Orange") end
+local function watchTeams(m) -- everybody gone: over. Ranked: a team that stays away loses
+	local gone = {Blue = 0, Orange = 0}
+	while match == m and not m.stop do
+		if playing() == 0 then m.stop = true; m.empty = true; return end
+		if m.options.ranked then
+			for _, team in ipairs(TEAMS) do
+				gone[team] = #teamPlayers(team) == 0 and gone[team] + 1 or 0
+				if gone[team] >= FORFEIT then m.forfeit = Rules.other(team); m.stop = true; return end
+			end
+		end
+		task.wait(1)
 	end
 end
-local function backToTraining()
+local function runMatch(settings, options)
+	Rules.apply(settings)
+	match = {round = 0, score = {Blue = 0, Orange = 0}, map = Maps.load(), options = options}
+	local m = match
+	Players.CharacterAutoLoads = false -- one life per round
+	placeholders = CS:GetTagged("HUDObjective")
+	for _, p in ipairs(placeholders) do CS:RemoveTag(p, "HUDObjective") end
+	for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("MatchKills", 0); p:SetAttribute("MatchDeaths", 0) end
+	MS:SetAttribute("BlueScore", 0); MS:SetAttribute("OrangeScore", 0)
+	MS:SetAttribute("FriendlyFire", CFG.FriendlyFire)
+	MS:SetAttribute("Sites", CFG.Site == "Vote" and names(m.map.sites) or nil)
+	MS:SetAttribute("Spawns", names(m.map.spawns))
+	setPhase("Pick", CFG.Pick)
+	MS:SetAttribute("Mode", "Match")
+	task.spawn(watchTeams, m)
+
+	local winner
+	while not m.stop and not winner do
+		playRound()
+		endRound()
+		winner = Rules.matchWinner(m.score.Blue, m.score.Orange)
+	end
+	winner = m.forfeit or winner
+	if winner and not m.empty then
+		MS:SetAttribute("WinScore", nil)
+		setPhase("MatchEnd", 0)
+		event:FireAllClients("MatchEnd", winner, m.score.Blue, m.score.Orange, m.forfeit ~= nil)
+		task.wait(CFG.MatchEnd)
+	end
+	return {winner = winner, blue = m.score.Blue, orange = m.score.Orange, forfeit = m.forfeit ~= nil}
+end
+local function backToTraining(settings, options)
 	endRound()
 	match = nil
+	Rules.apply(nil)
+	for _, p in ipairs(Players:GetPlayers()) do for _, a in ipairs(PLAYER) do p:SetAttribute(a, nil) end end
 	MS:SetAttribute("Mode", "Training"); MS:SetAttribute("Phase", "Action"); MS:SetAttribute("Status", "")
 	MS:SetAttribute("BlueScore", 0); MS:SetAttribute("OrangeScore", 0)
 	for _, p in ipairs(placeholders) do if p.Parent then CS:AddTag(p, "HUDObjective") end end
 	placeholders = {}
+	event:FireAllClients("Training")
+	clearBodies()
+	if options.stay then return end -- the lobby is on their screens: nobody needs a body
 	_G.MechRange.reset(true)
 	Players.CharacterAutoLoads = true
-	event:FireAllClients("Training")
-	for _, p in ipairs(Players:GetPlayers()) do
-		for _, a in ipairs({"HUDTeam", "MatchRole", "HasDefuser", "MatchFrozen", "MatchBusy"}) do p:SetAttribute(a, nil) end
-		task.spawn(function() p:LoadCharacter() end)
-	end
-	startPrompt.ActionText = "Start bomb match"; startPrompt.HoldDuration = 0.8
+	for _, p in ipairs(Players:GetPlayers()) do task.spawn(function() p:LoadCharacter() end) end
 end
 
--- ===== the pedestal that starts and ends a match =====
 while not _G.MechRange do task.wait(0.1) end -- MechanicsServer has set up the range
-do
-	local m = Instance.new("Model"); m.Name = "MatchControls"
-	local post = Instance.new("Part"); post.Name = "Pedestal"; post.Anchored = true
-	post.Size = Vector3.new(2, 3.5, 2); post.Position = Vector3.new(-10, 1.75, 52)
-	post.Color = Color3.fromRGB(44, 46, 50); post.Material = Enum.Material.Metal; post.Parent = m
-	local top = Instance.new("Part"); top.Name = "Button"; top.Anchored = true
-	top.Size = Vector3.new(1.4, 0.3, 1.4); top.Position = Vector3.new(-10, 3.65, 52)
-	top.Color = Color3.fromRGB(230, 228, 220); top.Material = Enum.Material.SmoothPlastic; top.Parent = m
-	Props.bomb(CFrame.lookAt(Vector3.new(-15, 0, 51), Vector3.new(0, 0, 58)), "Display").Parent = m -- one to look at (does nothing)
-	startPrompt = prompt(top, "MatchStart", "Start bomb match", 0.8)
-	CS:RemoveTag(startPrompt, "MatchPrompt")
-	startPrompt.MaxActivationDistance = 9
-	local sign = Instance.new("BillboardGui"); sign.Name = "Sign"; sign.Size = UDim2.fromScale(5, 0.9)
-	sign.StudsOffset = Vector3.new(0, 2.2, 0); sign.LightInfluence = 0; sign.MaxDistance = 60; sign.Parent = top
-	local t = Instance.new("TextLabel"); t.Size = UDim2.fromScale(1, 1); t.BackgroundColor3 = Color3.fromRGB(16, 16, 18)
-	t.BackgroundTransparency = 0.35; t.TextColor3 = Color3.fromRGB(245, 245, 240); t.TextScaled = true
-	t.Font = Enum.Font.GothamMedium; t.Text = "Bomb match (hold F)"; t.Parent = sign
-	m.Parent = workspace
-end
 local running = false
-local function startMatch()
-	if running then return end
+function _G.StartMatch(settings, options) -- returns when it's over: {winner = "Blue" / "Orange" / "Draw" / nil (stopped), blue, orange, forfeit}
+	if running then return nil end
 	running = true
-	local ok, err = pcall(runMatch)
-	if not ok then warn("MatchServer: match stopped: " .. tostring(err)) end
-	backToTraining()
+	options = options or {}
+	local ok, result = pcall(runMatch, settings, options)
+	if not ok then warn("MatchServer: match stopped: " .. tostring(result)); result = {broken = true} end
+	local fine, err = pcall(backToTraining, settings, options)
+	if not fine then warn("MatchServer: " .. tostring(err)) end
 	running = false
+	return result
 end
-startPrompt.Triggered:Connect(function() if match then match.stop = true else startMatch() end end)
-_G.StartMatch = startMatch -- Play on the main menu (TestGround)
+function _G.StopMatch() if match then match.stop = true end end
+
+-- what a player asks for while loadouts are picked. Only a vote or a wish: playRound decides
+do
+	local pick = Instance.new("RemoteEvent"); pick.Name = "MatchPick"; pick.Parent = remotes
+	pick.OnServerEvent:Connect(function(plr, what, n)
+		if not match or MS:GetAttribute("Phase") ~= "Pick" then return end
+		local role = plr:GetAttribute("MatchRole")
+		if what == "Site" and role == "Defense" and CFG.Site == "Vote" and match.map.sites[n] then plr:SetAttribute("PickSite", n)
+		elseif what == "Spawn" and role == "Attack" and match.map.spawns[n] then plr:SetAttribute("PickSpawn", n)
+		elseif what == "Ready" and role then plr:SetAttribute("Ready", true)
+		elseif what == "Wait" then plr:SetAttribute("Ready", nil) end
+	end)
+end
+
+-- how far up or down each player looks, for whoever watches them (MatchClient); and their ping, for the scoreboard
+do
+	local look = Instance.new("UnreliableRemoteEvent"); look.Name = "Look"; look.Parent = remotes
+	look.OnServerEvent:Connect(function(plr, pitch)
+		if match and type(pitch) == "number" and pitch == pitch then plr:SetAttribute("LookPitch", math.floor(math.clamp(pitch, -90, 90) + 0.5)) end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(5)
+			if match then for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("Ping", math.floor(p:GetNetworkPing() * 1000 + 0.5)) end end
+		end
+	end)
+end
 
 -- the defending team shares one pool of reinforcements (MechanicsServer refuses holds when it's empty)
 PPS.PromptTriggered:Connect(function(pr, plr)
@@ -648,3 +741,8 @@ PPS.PromptTriggered:Connect(function(pr, plr)
 end)
 
 Players.PlayerRemoving:Connect(function(plr) if round then playerOut(plr) end end)
+Players.PlayerAdded:Connect(function(plr) -- somebody (back) while it's on: in from the next round
+	if not match then return end
+	plr:SetAttribute("MatchKills", plr:GetAttribute("MatchKills") or 0); plr:SetAttribute("MatchDeaths", plr:GetAttribute("MatchDeaths") or 0)
+	if match.options.assign then plr:SetAttribute("HUDTeam", match.options.assign(plr)) end
+end)

@@ -41,7 +41,13 @@ local function hook(h)
 			victim = vName, victimTeam = vTeam,
 			gun = h:GetAttribute("LastHitGun"), head = head,
 		})
-		local enemy = MS:GetAttribute("Mode") ~= "Match" or kTeam ~= vTeam -- no points for a teammate
+		local match = MS:GetAttribute("Mode") == "Match"
+		local enemy = not match or kTeam ~= vTeam -- no points for a teammate
+		if match then -- the scoreboard, and in ranked the career (RankedServer)
+			local dead = Players:GetPlayerFromCharacter(model)
+			if dead then dead:SetAttribute("MatchDeaths", (dead:GetAttribute("MatchDeaths") or 0) + 1) end
+			if killer and enemy and killer.Character ~= model then killer:SetAttribute("MatchKills", (killer:GetAttribute("MatchKills") or 0) + 1) end
+		end
 		if killer and killer.Character ~= model and enemy then
 			local mark = RS.MechRemotes:FindFirstChild("Hit") -- the red X (FPControls)
 			if mark then mark:FireClient(killer, h:GetAttribute("LastHitHead") == true) end

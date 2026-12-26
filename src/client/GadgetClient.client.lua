@@ -67,7 +67,7 @@ local function blocked() return busy() or plr:GetAttribute("MatchFrozen") end --
 
 -- ===== taking one out =====
 local out -- {kind, model, list, rig, hold = {t0, frame, origin, look, sound}}
-local settling = {} -- just placed, waiting for the server's own to take over: {model, kind, t0, before = those that were there already}
+local settling = {} -- just placed, waiting for the server's own to take over: {model, kind, list, pose, frame, t0, before = those that were there already}
 local throwing -- a drone being thrown: {t0, model, drone, list, rig, gone}
 local lastGun -- the gun that comes back afterwards
 local function regun()
@@ -144,7 +144,7 @@ end
 -- hands really are on it. Only the view moves; it always stays on the line to the spot, so never through a wall.
 local GO = { -- kneel (studs, standing up), how close the eye gets to the spot, the most it goes forward
 	Shield = {kneel = 1}, Claymore = {kneel = 1.9, near = 2.5, most = 1.7}, Wire = {kneel = 1.7, near = 2.7, most = 1.8},
-	HardBreach = {near = 2.5, most = 2.2}, BPCam = {near = 2.3, most = 2.2},
+	HardBreach = {near = 3.1, most = 2}, BPCam = {near = 2.3, most = 2.2},
 }
 local way = V(0, 0, 0)
 local dip, kneel, step = 0, 0, 0 -- how far the view has tipped down (radians), sunk (studs) and gone forward (studs)
@@ -239,13 +239,10 @@ local function hand(rig, side, cf, pose)
 	if p.Magnitude > reach then cf = CF(cam.CFrame.Position + p.Unit * reach) * cf.Rotation end
 	Arms.Pose(rig, side, pose or "Open", cf, Arms.Shoulder(cam.CFrame, side))
 end
--- Every placeable or drone in your hands goes on screen through here and nowhere else, and the hands follow the frame this
--- gives back. placing = it's on its way to its spot (it has to touch the wall then, so it mustn't be pushed out of it).
-local function showHeld(kind, list, frame, placing)
-	-- (keeping it out of walls goes here: change frame when not placing)
-	Gd.Pose(kind, list, frame, kind == "Wire" and 0 or 1)
-	return frame
-end
+-- The one place everything in your hands goes through (placeables, the drone, what was just put down), hands included: the last
+-- thing done to it each frame, once it's all posed at full size. Keeping it from cutting into walls belongs here:
+--   Near.Shrink(model)
+local function drawn(_model) end
 local function settle() -- the server's own has arrived: ours can go
 	for i = #settling, 1, -1 do
 		local s = settling[i]
@@ -253,7 +250,7 @@ local function settle() -- the server's own has arrived: ours can go
 		for _, m in ipairs(gadgets:GetChildren()) do
 			if m.Name == s.kind and not s.before[m] and m:GetAttribute("Owner") == plr.UserId and m.PrimaryPart then over = true end
 		end
-		if over then s.model:Destroy(); table.remove(settling, i) end
+		if over then s.model:Destroy(); table.remove(settling, i) else Gd.Pose(s.pose, s.list, s.frame, 1); drawn(s.model) end
 	end
 end
 RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5, function()
@@ -267,6 +264,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 		for _, side in ipairs({-1, 1}) do
 			hand(out.rig, side, cam.CFrame * (out.let[side] + V(side * 0.35 * ease(s / 0.12), 0.1 * ease(s / 0.12) - 2.2 * ease((s - 0.08) / 0.2), 0.3 * ease(s / 0.2))), out.pose or "Open")
 		end
+		drawn(out.model)
 		return
 	end
 	local c, info = CARRY[out.kind], INFO[out.kind]
@@ -296,7 +294,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 	else
 		spot, why = find()
 	end
-	frame = showHeld(c.model or kind, out.list, frame, h ~= nil)
+	Gd.Pose(c.model or kind, out.list, frame, 1)
 	local u = h and ease((k - 0.5) / 0.3) or 0 -- it's down: the hands bear on it (wire: pull the straps off the drum)
 	local mid = frame * CF(c.mid)
 	local poses = {}
@@ -314,13 +312,14 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 		poses[s] = at; out.pose = pose
 		hand(out.rig, s, at, pose)
 	end
+	drawn(out.model)
 	if h and k >= 1 then
 		local before = {}
 		for _, m in ipairs(gadgets:GetChildren()) do before[m] = true end
 		use:FireServer("Place", kind, h.origin, h.look)
 		local m = Instance.new("Model"); m.Name = "GadgetSettling"
 		out.item.Parent = m; m.Parent = cam
-		table.insert(settling, {model = m, kind = kind, t0 = os.clock(), before = before})
+		table.insert(settling, {model = m, kind = kind, list = out.list, pose = c.model or kind, frame = frame, t0 = os.clock(), before = before})
 		out.done, out.let, out.hold = os.clock(), {}, nil; _G.GadgetBusy = nil
 		for _, s in ipairs({-1, 1}) do out.let[s] = cam.CFrame:ToObjectSpace(poses[s]) end
 		title.Text = ""; note.Text = ""; progress(nil)
@@ -364,8 +363,9 @@ RunService:BindToRenderStep("DroneThrow", Enum.RenderPriority.Camera.Value + 5, 
 		say(Binds.label("Drone") .. " TO DRIVE YOUR DRONE", 3)
 	end
 	local cf = cam.CFrame * CF(at)
-	if not t.gone then cf = showHeld("Drone", t.list, cf * CF(0, 0.12, -0.35)) * CF(0, -0.12, 0.35) end
+	if not t.gone then Gd.Pose("Drone", t.list, cf * CF(0, 0.12, -0.35), 1) end
 	Arms.Pose(t.rig, 1, t.gone and "Open" or "Hold", cf * ANG(rad(-10), rad(6), rad(-10)), Arms.Shoulder(cam.CFrame, 1))
+	drawn(t.model)
 end)
 
 -- ===== barbed wire slows the other side, and rattles =====

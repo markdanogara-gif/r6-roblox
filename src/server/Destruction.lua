@@ -1384,6 +1384,29 @@ local function dropWeak(data, u, v, reach, push)
 			end
 		end
 	end
+	-- lath sticking far out into the opening snaps off near the plaster too
+	local OUT, limit = 0.12, U
+	for _, L in ipairs(data.layers) do
+		if L.kind == "lath" then
+			for _, col in ipairs(L.cols) do
+				if math.abs(col.c - v) < reach then
+					for _, seg in ipairs(table.clone(col.segs)) do
+						for _, e in ipairs({{seg.a, 1}, {seg.b, -1}}) do -- each end, and the way back along the strip
+							if math.abs(e[1] - u) < reach and math.abs(e[1]) < limit - 0.05 then
+								local d = 0
+								while d < 1.5 and d < seg.b - seg.a and not onSkin(data, L.side, e[1] + e[2] * d, col.c) do d += 0.08 end
+								if d > OUT + 0.1 then
+									local to = e[1] + e[2] * (d - OUT)
+									cut(data, L, col, math.min(e[1], to), math.max(e[1], to), push, 1)
+									snapTip(data, L, col, to, -e[2], 0.05 + math.random() * 0.08)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
 	dropLoose(data, push)
 	setIntegrity(data)
 end

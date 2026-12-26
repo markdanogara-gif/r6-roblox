@@ -100,6 +100,9 @@ function B.Pose(o, char, ground)
 	-- the gun and the hands on it
 	if #o.gunList > 0 and o.gunCF then
 		local move = between(GUNS[s.kind], t)
+		if knife and ground:PointToObjectSpace(o.joints.neck).Y < 1.6 then -- lying down: aside, not into the floor
+			move = CF():Lerp(CF(0.3, 0.05, 0.25) * deg(0, -25, 0), math.clamp(-move.Position.Y / 0.38, 0, 1))
+		end
 		local pivot = CF(o.gunCF.Position) * ground.Rotation
 		local shift = pivot * move * pivot:Inverse()
 		local grip = handAt(o, "Grip")

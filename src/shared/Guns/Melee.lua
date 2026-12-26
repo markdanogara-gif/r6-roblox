@@ -84,7 +84,7 @@ local GUN = {
 		{0.22, CFrame.new(-0.38, 0.2, -0.36) * deg(12, 106, -6)}, {0.55, ID}},
 	Player = {{0, ID}, {1.2 * FRAME, CFrame.new(-0.2, 0.06, 0.1) * deg(4, 24, 8)}, -- the muzzle swings in towards the middle
 		{3.2 * FRAME, CFrame.new(0.2, -1.9, 0.5) * deg(-20, 40, 20)},              -- and down out of sight
-		{12 * FRAME, CFrame.new(1.5, -1.9, 0.5) * deg(0, 70, 0)}, {23.5 * FRAME, CFrame.new(1.9, -0.5, 0.1) * deg(4, 62, 6)},
+		{12 * FRAME, CFrame.new(1.5, -1.9, 0.5) * deg(0, 70, 0)}, {24 * FRAME, CFrame.new(2.1, -0.5, 0.1) * deg(4, 62, 6)},
 		{27 * FRAME, CFrame.new(0.42, -0.12, 0.02) * deg(2, 34, 5)}, {32 * FRAME, ID}}, -- back in from the right side
 }
 function M.Gun()
@@ -135,7 +135,7 @@ function M.Knife()
 	local at = Vector3.new(sample(f, 2) * HALF * away, sample(f, 3) * HALF * away, -away)
 	local arm = CFrame.new(at) * deg(0, 0, slope)
 	local hand = arm * deg(sample(f, 6), 0, 0) * ACROSS * FIST
-	return hand, (arm * CFrame.new(-2.42, -0.1, 0.12)).Position -- the arm nearly straight, out to the left
+	return hand, (arm * CFrame.new(-2.42, 0.28, 0.12)).Position -- the arm nearly straight, out to the left
 end
 -- the knife in that hand: its middle and which way it points, leaning back towards the wrist
 M.GRIP = FIST:Inverse() * CFrame.Angles(math.rad(26), 0, 0) * CFrame.new(0, -0.05, 0)

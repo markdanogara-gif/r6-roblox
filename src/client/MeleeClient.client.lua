@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local Guns = RS:WaitForChild("Guns")
 local Melee = require(Guns:WaitForChild("Melee"))
+local Near = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Near"))
 local Arms = require(Guns:WaitForChild("Arms"))
 local Skin = require(Guns:WaitForChild("Skin"))
 local Binds = require(RS:WaitForChild("Binds"))
@@ -85,6 +86,7 @@ RunService:BindToRenderStep("MeleeArm", Enum.RenderPriority.Camera.Value + 6, fu
 	for _, e in ipairs(knife.parts) do e[1].CFrame = (e[3] and hand or grip) * e[2] end
 	if knife.skinned then rig.sides[-1].hand.Transparency = 1 end -- the glove that comes with the knife is closed tighter
 	if model.Parent ~= cam then model.Parent = cam end
+	Near.Shrink(model)
 end)
 
 -- The jolt when it lands. Up and down is added and taken away again, so your aim ends up where it was; Roblox's camera drops

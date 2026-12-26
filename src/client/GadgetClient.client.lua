@@ -17,6 +17,7 @@ local PPS = game:GetService("ProximityPromptService")
 local Guns = RS:WaitForChild("Guns")
 local Gd = require(Guns:WaitForChild("Gadgets"))
 local Arms = require(Guns:WaitForChild("Arms"))
+local Near = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Near"))
 local Melee = require(Guns:WaitForChild("Melee"))
 local L = require(RS:WaitForChild("Loadouts"))
 local Binds = require(RS:WaitForChild("Binds"))
@@ -240,9 +241,8 @@ local function hand(rig, side, cf, pose)
 	Arms.Pose(rig, side, pose or "Open", cf, Arms.Shoulder(cam.CFrame, side))
 end
 -- The one place everything in your hands goes through (placeables, the drone, what was just put down), hands included: the last
--- thing done to it each frame, once it's all posed at full size. Keeping it from cutting into walls belongs here:
---   Near.Shrink(model)
-local function drawn(_model) end
+-- thing done to it each frame, once it's all posed at full size: kept from cutting into walls.
+local function drawn(model) Near.Shrink(model) end
 local function settle() -- the server's own has arrived: ours can go
 	for i = #settling, 1, -1 do
 		local s = settling[i]
@@ -424,11 +424,17 @@ task.spawn(function() -- the motor hum while one drives
 		for _, m in ipairs(gadgets:GetChildren()) do
 			if m.Name == "Drone" and m.PrimaryPart then
 				local s = hums[m]
-				if not s and Sfx.idsOf("DroneMotor")[1] then
-					s = Instance.new("Sound"); s.Name = "Motor"; s.SoundId = Sfx.url(Sfx.idsOf("DroneMotor")[1]); s.Looped = true; s.Volume = 0
-					s.PlaybackSpeed = Sfx.CUES.DroneMotor.pitch or 1; s.RollOffMinDistance = 3; s.RollOffMaxDistance = 40; s.Parent = m.PrimaryPart; s:Play(); hums[m] = s
+				local id = Sfx.idsOf("DroneMotor")[1]
+				local on = m:GetAttribute("Rolling") == true
+				if not s and on and id then
+					s = Instance.new("Sound"); s.Name = "Motor"; s:SetAttribute("SfxOwn", true); s.SoundId = Sfx.url(id); s.Looped = true; s.Volume = 0
+					s.RollOffMode = Enum.RollOffMode.InverseTapered; s.RollOffMinDistance = 5; s.RollOffMaxDistance = 60; s.Parent = m.PrimaryPart; hums[m] = s
 				end
-				if s then s.Volume += ((m:GetAttribute("Rolling") and Sfx.CUES.DroneMotor.vol or 0) - s.Volume) * 0.4 end
+				if s then -- stopped, not just turned down, while it stands still
+					s.Volume += ((on and Sfx.CUES.DroneMotor.vol or 0) - s.Volume) * 0.4
+					s.PlaybackSpeed = 0.75 + 0.25 * math.clamp(math.abs(rolling[m] and rolling[m].speed or 0) / 14, 0, 1)
+					if on and not s.IsPlaying then s:Play() elseif not on and s.IsPlaying and s.Volume < 0.01 then s:Stop() end
+				end
 			end
 		end
 		for m in pairs(hums) do if not m.Parent then hums[m] = nil end end

@@ -12,6 +12,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Binds = require(RS:WaitForChild("Binds"))
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
+local Near = require(game:GetService("ReplicatedStorage"):WaitForChild("Guns"):WaitForChild("Near"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
 local Sfx = require(RS:WaitForChild("Sfx"))
 local L = require(RS:WaitForChild("Loadouts"))
@@ -137,6 +138,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if side < 0 and Melee.Knife() then Arms.Hide(rig, side)
 		else Arms.Pose(rig, side, "Open", gcf * CFrame.new(0, 0.04, 0.28), Arms.Shoulder(cam.CFrame, side)) end
 	end
+	Near.Shrink(vm)
 	if holdT and k >= 1 then
 		progress(nil)
 		holdT = nil; holdSounds = {} -- placed: let this hold's sounds finish

@@ -98,22 +98,44 @@ local function bend(a, b, l1, l2, pole)
 	return a + dir * x + p * h, a + dir * len
 end
 
+-- ===== steps =====
+-- Crouched and crawling, a foot that's down stays where it is on the floor while the body goes over it: STEP is how far that is
+-- (studs a step), so the steps come as fast as he moves. GROUNDED = the part of the time each foot is down.
+local STEP, GROUNDED = {crouch = 2.2, prone = 1.3}, 0.6
+function O.Pace(crouch, prone) -- how much s.phase grows for every stud he moves
+	local low = ss(prone or 0)
+	return 0.95 + (math.pi / STEP.crouch - 0.95) * ss(crouch or 0) * (1 - low) + (math.pi / STEP.prone - 0.95) * low
+end
+-- where a foot is in its step: 1 = furthest ahead, -1 = furthest behind; and how far it's lifted, 0 to 1
+local function stepAt(ph)
+	local u = (ph / (2 * math.pi) + (1 + GROUNDED) / 2) % 1
+	if u < GROUNDED then return 1 - 2 * u / GROUNDED, 0 end
+	local k = (u - GROUNDED) / (1 - GROUNDED)
+	return -1 + 2 * ss(k), math.sin(math.pi * k)
+end
+
+-- s.held = {[1] = CFrame, [-1] = CFrame}, where the hands go on something that isn't a gun
 -- s.move = velocity in the operator's own space, s.phase = steps taken (radians), s.crouch / s.prone = 0 to 1, how far into it,
 -- s.lean = -1 to 1, s.aim = look up/down in radians
 function O.Pose(o, ground, s)
 	local speed = V(s.move.X, 0, s.move.Z).Magnitude
-	local walk = math.clamp(speed / 6, 0, 1)
 	local lean = s.lean or 0
 	local low = ss(s.prone or 0)
 	local crouch = ss(s.crouch or 0) * (1 - low)
+	local walk = math.clamp(speed / (6 - 3.5 * crouch - 4 * low), 0, 1)
+	local sneak, crawl = walk * crouch, walk * low -- how much of a crouch-walk or a crawl it is
+	local ahead = s.move.Z > 0.5 and speed > 0.1 and s.move.Z > 0.5 * speed and -1 or 1 -- backwards the same steps run the other way
+	local sin, cos = math.sin(s.phase), math.cos(s.phase) -- sin: the right leg is ahead; cos: it's the one in the air
 	local between = math.sin(math.pi * low) -- half way down: on his knees, tipping forward
 	local hipY = HIP - 0.07 - 1.5 * crouch - 0.75 * between - math.abs(math.sin(s.phase)) * 0.07 * walk * (1 - low)
 	local body = ground
 	if low > 0 then body = ground * CF(0, 0.42 * low, 3.6 * low) * ANG(-math.rad(86) * low, 0, 0) end
 	local blade = o.gun and o.gunId ~= "Warden" and math.rad(-30) * (1 - low) or 0 -- left shoulder forward behind a rifle
 	local function upper(pelvisAt)
-		local pelvis = body * CF(pelvisAt) * ANG(-0.05 - 0.48 * crouch - 0.10 * walk * (1 - low) - 0.35 * between, blade * 0.45, 0.05 * math.sin(s.phase) * walk - lean * 0.12)
-		local chest = pelvis * CF(WAIST) * ANG(-0.05 - 0.22 * crouch + 0.3 * low + (s.aim or 0) * 0.5, blade * 0.55, -lean * 0.42 + 0.03 * math.sin(s.phase) * walk)
+		local pelvis = body * CF(pelvisAt) * ANG(-0.05 - 0.48 * crouch - 0.10 * walk * (1 - low) - 0.14 * sneak - 0.35 * between, blade * 0.45 + 0.17 * sin * ahead * sneak - 0.16 * cos * crawl,
+			0.05 * sin * walk * (1 - low) + 0.06 * cos * sneak + 0.13 * sin * crawl - lean * 0.12)
+		local chest = pelvis * CF(WAIST) * ANG(-0.05 - 0.22 * crouch - 0.06 * sneak + 0.3 * low + (s.aim or 0) * 0.5, blade * 0.55 - 0.13 * sin * ahead * sneak + 0.24 * cos * crawl,
+			-lean * 0.42 + 0.03 * sin * walk * (1 - low) - 0.05 * cos * sneak - 0.22 * sin * crawl)
 		local facing = body.Rotation * ANG((s.aim or 0) * 0.6 + math.rad(76) * low - 0.03, 0, -lean * 0.3 + (o.gun and -0.07 * (1 - low) or 0))
 		return pelvis, chest, CF((chest * CF(NECK)).Position) * facing
 	end
@@ -123,7 +145,8 @@ function O.Pose(o, ground, s)
 	local at = ground:PointToObjectSpace(head * V(0, HEADMID, 0))
 	local want = V(at.X, at.Y, at.Z):Lerp(V(0, EYE.crouch[1], -EYE.crouch[2]), crouch):Lerp(V(0, EYE.prone[1], -EYE.prone[2]), low)
 	want = V(want.X * (1 - math.abs(lean)) + LEAN_OUT * lean, want.Y - 0.1 * math.abs(lean), want.Z)
-	local bob = V(0, math.abs(math.sin(s.phase)) * 0.07 * walk * crouch, 0)
+	-- up over the leg he stands on, down as the feet change over, and across onto that leg. The head goes along with a little of it
+	local bob = V(0.07 * cos * sneak + 0.05 * sin * crawl, (0.5 - cos * cos) * 0.09 * sneak + (0.5 - cos * cos) * 0.05 * crawl, 0)
 	pelvis, chest, head = upper(hipAt + body:VectorToObjectSpace(ground:VectorToWorldSpace(want - at - bob)))
 	putAll(o, "Pelvis", pelvis); putAll(o, "Chest", chest); putAll(o, "Head", head)
 	local j = {pelvis = pelvis, neck = head.Position, head = head * V(0, HEADMID, 0), [1] = {}, [-1] = {}} -- where every joint is (Fall)
@@ -134,25 +157,28 @@ function O.Pose(o, ground, s)
 	local way = speed > 0.1 and V(s.move.X, 0, s.move.Z).Unit or V(0, 0, -1)
 	local stride = math.clamp(speed * 0.085, 0, 0.85) * (1 - 0.35 * crouch) * (1 - low)
 	local kneel = crouch * (1 - walk) + between
+	local stepping = math.clamp(speed / 1.2, 0, 1)
 	for _, side in ipairs(SIDES) do
 		local ph = s.phase + (side > 0 and 0 or math.pi)
 		local hip = (pelvis * CF(LEG * V(side, 1, 1))).Position
 		local x, y, z = side * 0.34, ANKLE, side * 0.16 * (o.gun and 1 or 0.3) -- stance: right foot a little back
 		z += (side > 0 and 0.75 or -0.35) * crouch * (1 - walk) + 0.12 * crouch
-		local lift = math.max(0, math.cos(ph)) * 0.42 * walk
-		local swing = math.sin(ph) * stride
+		local along, up01 = stepAt(low > 0.5 and ph * ahead or ph)
+		local lift = math.max(0, math.cos(ph)) * 0.42 * walk * (1 - crouch) + up01 * 0.34 * sneak
+		local swing = math.sin(ph) * stride * (1 - crouch) + along * STEP.crouch * GROUNDED * stepping * crouch * (1 - low)
+		if crouch > 0 and along < -0.3 then lift += (-0.3 - along) * 0.32 * sneak end -- the heel comes up before the foot does
 		local foot = V(x, y + lift, z * (1 - walk) + 0.12 * crouch) + way * swing
 		local pole = front + right * side * 0.18 - (side > 0 and up * 0.9 * kneel or V(0, 0, 0)) -- crouched still: down on the right knee
-		local toes = -math.max(0, -math.sin(ph)) * 0.5 * walk - (side > 0 and 0.7 * kneel or 0)
+		local toes = -math.max(0, -math.sin(ph)) * 0.5 * walk * (1 - crouch) - math.max(0, -0.1 - along) * 0.75 * sneak - (side > 0 and 0.7 * kneel or 0)
 		if low > 0 then
 			-- lying: legs apart, and crawling pulls the knees up in turn
-			local crawl = math.sin(ph) * 0.3 * walk
-			foot = foot:Lerp(V(side * (0.55 + 0.12 * walk), 0.34 + math.max(0, crawl), 0.1), low); toes = toes * (1 - low) - 0.9 * low
-			pole = pole + right * side * 0.6 * low
+			local drawn = (along + 1) / 2 -- the knee comes up along the floor beside him, then pushes him on
+			foot = foot:Lerp(V(side * (0.55 + 0.42 * drawn * crawl), 0.34 + (body:PointToObjectSpace(hip).Y - 2.5 + STEP.prone * GROUNDED * 2 * drawn) * crawl, 0.1 + (0.1 * up01 - 0.06) * crawl), low); toes = toes * (1 - low) - 0.9 * low
+			pole = pole * (1 - 0.95 * crawl) + right * side * (0.6 + 1.6 * crawl) * low
 		end
 		local knee, ankle = bend(hip, body * foot, THIGH, SHIN, pole)
 		put(o, FLIP[side] .. "Thigh", bone(hip, knee, front)); put(o, FLIP[side] .. "Shin", bone(knee, ankle, front))
-		local boot = CF(ankle) * body.Rotation * ANG(toes, -side * 0.14, 0)
+		local boot = CF(ankle) * body.Rotation * ANG(toes, -side * (0.14 + 0.35 * crawl), 0)
 		put(o, FLIP[side] .. "Boot", boot)
 		j[side].hip, j[side].knee, j[side].ankle, j[side].toe = hip, knee, ankle, boot * Ragdoll.TOE
 	end
@@ -165,11 +191,16 @@ function O.Pose(o, ground, s)
 		local base = CF(chest.Position) * body.Rotation * ANG((s.aim or 0) + math.rad(86) * low, 0, -lean * 0.42)
 		local run = math.clamp((speed - 11) / 5, 0, 1) * (1 - low) -- sprinting: across the chest
 		local g = base * CF(hold.at:Lerp(V(0.3, 0.42, -2.05), low) + V(-0.02, -0.12 * run - 0.25 * between, 0.12 * run)) * ANG(-0.55 * run - 0.05 - 0.4 * between, 0.75 * run + 0.03, 0.25 * run)
+		-- it's held by moving shoulders: it sinks and rolls a little with every step, and crawling it's pulled along from elbow to elbow
+		if sneak > 0 then g = g * CF(-0.03 * cos * sneak, (-0.05 - 0.035 * (0.5 - cos * cos)) * sneak, 0.03 * sin * sneak) * ANG((-0.05 + 0.02 * math.sin(2 * s.phase)) * sneak, 0.035 * sin * sneak, 0.05 * cos * sneak) end
+		if crawl > 0 then g = g * CF(-0.05 * sin * crawl, 0.03 * cos * cos * crawl, 0.16 * sin * ahead * crawl) * ANG(-0.03 * crawl, -0.2 * sin * crawl, (0.3 + 0.16 * cos) * crawl) end
 		o.gunCF = g
 		for _, e in ipairs(o.gunList) do e[1].CFrame = g * e[2] end
 		local function on(cf) return g * CF(cf.Position * GUN) * cf.Rotation end
 		hands[1] = {"Grip", on(hold.right or spec.RightHand)}
 		hands[-1] = {hold.pose, on(hold.left or spec.LeftHand)}
+	elseif s.held then -- both hands on a gadget (GadgetBodies)
+		for _, side in ipairs(SIDES) do hands[side] = {"Hold", s.held[side]} end
 	else
 		for _, side in ipairs(SIDES) do
 			local wave = math.sin(s.phase + (side > 0 and math.pi or 0)) * 0.4 * walk
@@ -184,7 +215,7 @@ function O.Pose(o, ground, s)
 		local e = o.hands[FLIP[side] .. pose]
 		local shoulder = (chest * CF(SHOULDER * V(side, 1, 1))).Position
 		local wrist = cf * (e.w * 0.88)
-		local elbow, tip = bend(shoulder, wrist, UP, FORE, pose == "Hold" and not hold and right * side * 0.4 - front or right * side * 0.55 - up - front * 0.1)
+		local elbow, tip = bend(shoulder, wrist, UP, FORE, pose == "Hold" and not hold and not s.held and right * side * 0.4 - front or right * side * (0.55 + 0.3 * crawl) - up * (1 - 0.5 * crawl) + front * (0.5 * crawl - 0.1))
 		if (tip - wrist).Magnitude > 0.01 then cf = cf + (tip - wrist) end -- can't quite reach: the hand stays on the arm
 		put(o, FLIP[side] .. "UpperArm", bone(shoulder, elbow, front + up * 0.3)); put(o, FLIP[side] .. "Forearm", bone(elbow, tip, up + front * 0.3))
 		put(o, "Hand" .. FLIP[side] .. pose, cf)
@@ -205,6 +236,7 @@ function O.Fall(o, velocity, push, inTheHead, blast)
 	if o.gunCF and #o.gunList > 0 then
 		f.gun = Ragdoll.Gun(o.gunCF, math.max(0.5, -Models.Specs[o.gunId].Muzzle.Z * GUN - 0.1), velocity * 0.7 + push * (blast and 0.8 or 0.2))
 	end
+	for _, e in ipairs(o.knife or {}) do e[1].CFrame = FAR end -- (MeleeBody's)
 	o.fall = f
 end
 function O.FallStep(o, dt, params)

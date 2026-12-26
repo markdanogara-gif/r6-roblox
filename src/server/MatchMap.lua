@@ -2,7 +2,8 @@
 -- Any map can define its own with tagged parts (they win over the built-in test map layout):
 --   "BombSite"    an invisible box filling the bomb's room. Attributes: Site (number, two bombs share one),
 --                 Label ("A" / "B"). The bomb stands on the floor under the box's centre; planting works
---                 anywhere in the box that's in reach of the bomb. SiteName: what the site is called when it's voted for.
+--                 anywhere in the box, and anywhere in the room it names (attribute Room) on a map that knows its rooms' outlines
+--                 (UmbraObservatory.Rooms). SiteName: what the site is called when it's voted for.
 --   "BombSpot"    (optional) same Site and Label: where in the room the bomb stands, its control box towards the part's front.
 --   "AttackSpawn" a part where one attacker starts, facing the part's front. Attribute Spawn: the place it belongs to; attackers
 --                 choose between those.
@@ -27,7 +28,8 @@ local function testMap()
 			}, defend = {look(-5, 0, -26, -5, 0), look(5, 0, -34, 5, 0), look(-5, 0, -34, -20, -34), look(11, 0, -33, 11, 0), look(5, 0, -26, 5, 0)}},
 			{name = "SECOND FLOOR", bombs = {
 				{label = "A", pos = v(-12, 10, -36), zone = CFrame.new(-8, 14.5, -35), size = v(16, 9, 10)},
-				{label = "B", pos = v(11, 10, -37), zone = CFrame.new(8, 14.5, -30), size = v(16, 9, 20)},
+				-- (its room goes round the corner to the front windows and up to A's doorway)
+				{label = "B", pos = v(11, 10, -37), zone = CFrame.new(8, 14.5, -30), size = v(16, 9, 20), more = {{zone = CFrame.new(-8, 14.5, -25), size = v(16, 9, 10)}}},
 			}, defend = {look(4, 10, -24, 20, -27), look(-5, 10, -35, 10, -35), look(12, 10, -31, 16, -27), look(-5, 10, -24, 10, -24), look(1, 10, -36, 10, -30)}},
 		},
 	}
@@ -57,7 +59,7 @@ local function tagged()
 		local s = byId[id]
 		if not s then s = {id = id, name = z:GetAttribute("SiteName") or "SITE " .. id, bombs = {}, defend = {}}; byId[id] = s; table.insert(map.sites, s) end
 		local spot = spots[id .. (z:GetAttribute("Label") or "A")] or floorCF(z)
-		table.insert(s.bombs, {label = z:GetAttribute("Label") or "A", pos = spot.Position, zone = z.CFrame, size = z.Size})
+		table.insert(s.bombs, {label = z:GetAttribute("Label") or "A", pos = spot.Position, zone = z.CFrame, size = z.Size, room = z:GetAttribute("Room")})
 	end
 	table.sort(map.sites, function(a, b) return a.id < b.id end)
 	for _, s in ipairs(map.sites) do
@@ -73,11 +75,18 @@ end
 
 function M.load() return tagged() or testMap() end
 
--- is a point inside a bomb's room?
-function M.inZone(bomb, pos)
-	local l = bomb.zone:PointToObjectSpace(pos)
-	local s = bomb.size / 2
+-- is a point inside a bomb's room, right up to its doorways?
+local function within(box, pos)
+	local l = box.zone:PointToObjectSpace(pos)
+	local s = box.size / 2
 	return math.abs(l.X) <= s.X and math.abs(l.Y) <= s.Y and math.abs(l.Z) <= s.Z
+end
+function M.inZone(bomb, pos)
+	if within(bomb, pos) then return true end
+	for _, box in ipairs(bomb.more or {}) do if within(box, pos) then return true end end
+	local scene = bomb.room and workspace:FindFirstChild("UmbraObservatory")
+	local rooms = scene and scene:FindFirstChild("Rooms")
+	return rooms ~= nil and require(rooms).at(pos) == bomb.room
 end
 
 return M

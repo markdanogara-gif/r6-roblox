@@ -186,7 +186,7 @@ end
 local function enter()
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") then return end
+	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or _G.GunFlipping or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") then return end
 	if not plr:GetAttribute("TestSide") then return end
 	if plr:GetAttribute("ThrowAim") or Melee.State() or cam:FindFirstChild("GrenadeHands") or cam:FindFirstChild("DroneHands") then return end -- hands full
 	local list = views()
@@ -252,6 +252,7 @@ plr.CharacterAdded:Connect(function(c) leave(); hook(c) end)
 if plr.Character then task.spawn(hook, plr.Character) end
 plr:GetAttributeChangedSignal("InMenu"):Connect(function() if plr:GetAttribute("InMenu") then leave() end end)
 MS:GetAttributeChangedSignal("Mode"):Connect(leave)
+plr:GetAttributeChangedSignal("Downed"):Connect(function() if plr:GetAttribute("Downed") then leave() end end)
 plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() if not plr:GetAttribute("MatchFrozen") then leave() end end) -- prep is over: back to yourself, as in Siege
 
 -- ===== driving: a small ball that slides along whatever it touches =====
@@ -477,7 +478,7 @@ scanRemote.OnClientEvent:Connect(function(target, secs) -- a marker where they w
 	task.delay(secs or 5, gone)
 end)
 
-local lastList, wide = 0, 80
+local lastList = 0
 RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, function(dt)
 	for m, d in pairs(coast) do
 		if not m.Parent then coast[m] = nil
@@ -501,11 +502,7 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 		if math.abs(x) > 1.2 then cam.CFrame = eye * ANG(0, l[1], 0) * ANG(l[2], 0, 0) -- on a ceiling, looking down
 		else cam.CFrame = CF(eye.Position) * ANG(0, y + l[1], 0) * ANG(math.clamp(x + l[2], -1.45, 1.45), 0, 0) end -- keeps the horizon level
 	end
-	local fov = kind == "Drone" and 80 or 72
-	if drive and boosting(drive) and V(drive.vel.X, 0, drive.vel.Z).Magnitude > I.Speed then fov = 88 end
-	wide += (fov - wide) * math.min(1, dt * 10)
-	if kind ~= "Drone" then wide = fov end
-	cam.FieldOfView = wide
+	cam.FieldOfView = kind == "Drone" and 80 or 72 -- (the same however fast it goes: Mark)
 	for _, p in ipairs(body) do p.LocalTransparencyModifier = 0 end -- from out here you can see yourself
 	local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool") -- one handed to you while you watch waits too
 	if tool then saved.tool = tool; saved.hum:UnequipTools() end

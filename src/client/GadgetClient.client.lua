@@ -63,7 +63,7 @@ local function say(str, secs) note.Text = str; note.TextColor3 = Color3.new(1, 1
 _G.GadgetNote = say
 
 local function myHum() local c = plr.Character; local h = c and c:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and h or nil end
-local function busy() return _G.MechMenuOpen or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchBusy") end
+local function busy() return _G.MechMenuOpen or _G.GunFlipping or plr:GetAttribute("InMenu") or plr:GetAttribute("Vaulting") or _G.Rappelling or plr:GetAttribute("MatchBusy") end
 local function blocked() return busy() or plr:GetAttribute("MatchFrozen") end -- (drones are for the prep phase, so they only ask busy)
 
 -- ===== taking one out =====
@@ -373,7 +373,7 @@ local rattle = 0
 RunService.Heartbeat:Connect(function()
 	local char = plr.Character
 	-- no prompts with a gadget or breach charge in hand (nor while watching cameras), and not until F has been let go after
-	local prompts = not out and not _G.CamsOpen and not (char and char:FindFirstChild("Breach Charge") and not plr:GetAttribute("ChargePlanted")) and (PPS.Enabled or not Binds.down("Interact"))
+	local prompts = not plr:GetAttribute("Downed") and not out and not _G.CamsOpen and not (char and char:FindFirstChild("Breach Charge") and not plr:GetAttribute("ChargePlanted")) and (PPS.Enabled or not Binds.down("Interact"))
 	if PPS.Enabled ~= prompts then PPS.Enabled = prompts end
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local slow

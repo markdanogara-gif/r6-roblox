@@ -1,5 +1,5 @@
 -- The defuser on everyone's screen: planting and disabling it from your own eyes and on others, the armed one on the floor, and
--- the pack when it's dropped. (Who carries it wears the pack: OperatorClient.) MatchServer decides everything and says so with
+-- the pack when it's dropped. MatchServer decides everything and says so with
 -- attributes on the character: DefuserWork = "Plant" / "Disable", DefuserAt = the case's place, DefuserTime = how long it takes.
 -- Its models are tagged DefuserCase, with Base (their place) and State ("Dropped", "Armed", "Dead").
 -- _G.DefuserHands[character] = {[-1], [1]} (CFrames), for whoever draws his arms.
@@ -103,7 +103,7 @@ local let -- hands going back down: {t0, [side] = {pose, CFrame in view}}
 local prompt -- the one being held, and where its attachment belongs
 local PPS = game:GetService("ProximityPromptService")
 PPS.PromptButtonHoldBegan:Connect(function(pr)
-	if (pr.Name == "DefuserPlant" or pr.Name == "DefuserDisable") and pr.Parent:IsA("Attachment") then prompt = {pr = pr, att = pr.Parent, at = pr.Parent.Position} end
+	if (pr.Name == "DefuserPlant" or pr.Name == "DefuserDisable" or pr.Name == "RevivePrompt") and pr.Parent:IsA("Attachment") then prompt = {pr = pr, att = pr.Parent, at = pr.Parent.Position} end
 end)
 PPS.PromptButtonHoldEnded:Connect(function(pr) if prompt and prompt.pr == pr then prompt.att.Position = prompt.at; prompt = nil end end)
 local function myHum() local c = plr.Character; local h = c and c:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and h or nil end

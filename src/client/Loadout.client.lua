@@ -41,7 +41,7 @@ local function gunTool(id) return findTool(function(t) return t:GetAttribute("Gu
 local function equip(t)
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not t or not hum or hum.Health <= 0 or t.Parent == char then return end
+	if not t or not hum or hum.Health <= 0 or t.Parent == char or _G.GunFlipping then return end
 	hum:EquipTool(t)
 end
 local function currentGun()
@@ -52,6 +52,11 @@ end
 local function blocked() return _G.MechMenuOpen == true or _G.GadgetBusy == true or plr:GetAttribute("MatchFrozen") == true or plr:GetAttribute("MatchBusy") == true end
 plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() -- prep phase over: rifle out
 	if not plr:GetAttribute("MatchFrozen") and plr:GetAttribute("MatchRole") then equip(gunTool(GUNS[1])) end
+end)
+plr:GetAttributeChangedSignal("Downed"):Connect(function() -- back up: rifle out
+	if plr:GetAttribute("Downed") or not plr:GetAttribute("MatchRole") then return end
+	task.wait(0.5)
+	if not blocked() and not currentGun() then equip(gunTool(GUNS[1])) end
 end)
 task.spawn(function() -- defenders aren't held in prep: rifle out as soon as the round starts
 	remotes:WaitForChild("Match").OnClientEvent:Connect(function(what)

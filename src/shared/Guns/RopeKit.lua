@@ -3,7 +3,7 @@
 --   local k = RopeKit.New(parent); RopeKit.Place(k, pelvis CFrame, up) -> where the rope comes out (up = towards the hook); RopeKit.Remove(k)
 local K = {}
 local V, CF, ANG = Vector3.new, CFrame.new, CFrame.Angles
-K.BELT = V(0, 0.10, -0.33) -- the front of the belt, from the hips
+K.BELT = V(0, 0.11, -0.41) -- the front of the belt, from the hips
 local STEEL, ALLOY, WEB = Color3.fromRGB(150, 153, 158), Color3.fromRGB(196, 92, 40), Color3.fromRGB(38, 40, 36)
 local LIST = {} -- {shape, size, CFrame from the belt (rope goes up), colour, material}
 local function add(...) table.insert(LIST, {...}) end

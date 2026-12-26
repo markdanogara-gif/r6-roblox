@@ -33,6 +33,7 @@ end
 local D = require(script.Parent.Destruction)
 local Fair = require(script.Parent:WaitForChild("Fair")) -- friendly fire
 local Plate = require(RS:WaitForChild("Guns"):WaitForChild("Plate"))
+local Loadouts = require(RS:WaitForChild("Loadouts")) -- who may do what (Loadouts.CanFortify)
 local Sfx = require(RS:WaitForChild("Sfx")) -- event-driven sound cues (preloaded on every client)
 local remotes = RS:WaitForChild("MechRemotes")
 local MatchState = RS:WaitForChild("HUD"):WaitForChild("MatchState")
@@ -98,7 +99,7 @@ local function addRemovePrompt(m)
 		return root and (root.Position - centre):Dot(tW) > 0
 	end
 	pr.PromptButtonHoldBegan:Connect(function(plr)
-		if pend or not m.Parent or not builderSide(plr) then return end
+		if pend or not m.Parent or not builderSide(plr) or Loadouts.OnRope(plr) then return end
 		local crow = D.BarricadeRemoveStart(m)
 		local snd = Sfx.Play("BarricadeRemove", centre)
 		local t0 = os.clock()
@@ -135,7 +136,7 @@ local function addBarricadePrompt(slot, label)
 	pr.Name = "BarricadePrompt"
 	local pend
 	pr.PromptButtonHoldBegan:Connect(function(plr)
-		if pend then return end
+		if pend or not Loadouts.CanFortify(plr) then return end
 		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 		if not root then return end
 		local m = D.BarricadeStart(slot, root.Position)
@@ -320,7 +321,7 @@ local function setupMap(map)
 			local pend
 			pr.PromptButtonHoldBegan:Connect(function(plr)
 				if pend or p:GetAttribute("Reinforced") or (p:GetAttribute("Integrity") or 1) < MIN_INTEGRITY then return end
-				if (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end -- below 0 = unlimited (training)
+				if not Loadouts.CanFortify(plr) or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end -- below 0 = unlimited (training)
 				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 				if not root or p:GetAttribute("Hatch") and root.Position.Y < p.Position.Y then return end -- hatches from above only
 				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
@@ -381,10 +382,10 @@ local function makeDummy()
 	end
 	local V, CF, A, rad = Vector3.new, CFrame.new, CFrame.Angles, math.rad
 	local root = part("HumanoidRootPart", V(2,2,1), CF(0, 3, 0)); root.Transparency = 1; root.CanCollide = false
-	part("Torso", V(1.5,2,1), CF(0, 3.35, 0))
-	part("Head", V(.8,.95,.9), CF(0, 4.7, 0)).Color = Color3.fromRGB(200,170,140)
-	part("Left Leg", V(.65,2.4,.7), CF(-.36, 1.2, 0)); part("Right Leg", V(.65,2.4,.7), CF(.36, 1.2, 0))
-	part("Left Arm", V(.42,1.8,.42), CF(-.18, 3.85, -1.0) * A(rad(84), 0, rad(-26))); part("Right Arm", V(.42,1.3,.42), CF(.55, 3.8, -.35) * A(rad(75), 0, rad(8)))
+	part("Torso", V(1.75,2.2,1.2), CF(0, 3.7, 0))
+	part("Head", V(.9,1.05,1), CF(0, 5.2, 0)).Color = Color3.fromRGB(200,170,140)
+	part("Left Leg", V(.75,2.65,.8), CF(-.42, 1.325, 0)); part("Right Leg", V(.75,2.65,.8), CF(.42, 1.325, 0))
+	part("Left Arm", V(.42,1.8,.42), CF(-.2, 4.25, -1.1) * A(rad(84), 0, rad(-26))); part("Right Arm", V(.42,1.3,.42), CF(.62, 4.2, -.4) * A(rad(75), 0, rad(8)))
 	local h = Instance.new("Humanoid"); h.RequiresNeck = false; h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
 	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer; h.Parent = m
 	m.PrimaryPart = root
@@ -435,6 +436,11 @@ local function useMap(name) -- then call resetRange to have it built
 		for _, m in ipairs(scenery[name]) do
 			pcall(function() m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent end) -- the whole of it, for every player
 			m:SetAttribute("Pieces", #m:GetDescendants()) -- so a client can tell when all of it has arrived (MapLook)
+			-- the lamps' lights and the haze sit in invisible blocks (Umbra has hundreds, most of them 6 studs up in the middle of a room):
+			-- they stopped bullets, and the lean and placing rays, in thin air
+			for _, p in ipairs(m:GetDescendants()) do
+				if p:IsA("BasePart") and p.Transparency >= 0.9 and not p.CanCollide then p.CanQuery = false; p.CanTouch = false end
+			end
 		end
 	end
 	for _, m in ipairs(scenery[now] or {}) do m.Parent = away end
@@ -450,10 +456,17 @@ local function useMap(name) -- then call resetRange to have it built
 	if not focus then
 		focus = Instance.new("Part"); focus.Name = "MapFocus"; focus.Size = Vector3.one; focus.Transparency = 1; focus.Anchored = true
 		focus.CanCollide = false; focus.CanQuery = false; focus.CanTouch = false; focus.Parent = workspace
-		Players.PlayerAdded:Connect(function(p) p.ReplicationFocus = focus end)
+		-- only while they have no body: Roblox sends movement less often the further it is from the focus, so with everybody's focus
+		-- left in the middle of Umbra, the players and bots right beside you moved in jerks. None = around your own body
+		local function watch(p)
+			p.CharacterAdded:Connect(function() p.ReplicationFocus = nil end)
+			p.CharacterRemoving:Connect(function() p.ReplicationFocus = focus end)
+			p.ReplicationFocus = not p.Character and focus or nil
+		end
+		Players.PlayerAdded:Connect(watch)
+		for _, p in ipairs(Players:GetPlayers()) do watch(p) end
 	end
 	focus.Position = backup:IsA("Model") and backup:GetPivot().Position or Vector3.new(0, 5, -30)
-	for _, p in ipairs(Players:GetPlayers()) do p.ReplicationFocus = focus end
 	workspace:SetAttribute("Map", name)
 	return true
 end
@@ -500,7 +513,7 @@ local function validOrigin(char, origin)
 	return origin
 end
 local function alive(char)
-	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0
+	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and not char:GetAttribute("Downed")
 end
 
 
@@ -678,9 +691,9 @@ end
 local TweenService = game:GetService("TweenService")
 -- eye = middle of the head above the floor (the same numbers as EYE in FPControls), out = how far it is in front of the root
 local STANCE = {
-	Stand  = {drop = 0,   pitch = 0,  eye = 4.7,  out = 0,   time = 0.2},
-	Crouch = {drop = 1.0, pitch = 22, eye = 2.65, out = 0.6, time = 0.25},
-	Prone  = {drop = 1.2, pitch = 78, eye = 1.25, out = 1.1, time = 0.5}, -- walk speeds per stance live in FPControls (MOVE)
+	Stand  = {drop = 0,   pitch = 0,  eye = 5.2,  out = 0,   time = 0.2},
+	Crouch = {drop = 1.2, pitch = 22, eye = 2.65, out = 0.6, time = 0.25},
+	Prone  = {drop = 1.4, pitch = 78, eye = 1.25, out = 1.1, time = 0.5}, -- walk speeds per stance live in FPControls (MOVE)
 }
 -- Camera jitter fix: below about 0.5 HipHeight the Humanoid's root part skims the floor and the
 -- controller bounces it every step (measured: 0 bounce at 0.6, constant bounce at 0.3, big at 0.1).
@@ -689,8 +702,8 @@ local MIN_HIP = 0.6
 local stanceRemote = remotes:FindFirstChild("Stance")
 if not stanceRemote then stanceRemote = Instance.new("RemoteEvent"); stanceRemote.Name = "Stance"; stanceRemote.Parent = remotes end
 
--- Everyone is the same size, whatever avatar they have (as in Siege): 5.3 studs tall with the head's middle at about 4.7.
-local BODY = {BodyHeightScale = 1.05, BodyWidthScale = 1, BodyDepthScale = 1, HeadScale = 1, BodyTypeScale = 0, BodyProportionScale = 0}
+-- Everyone is the same size, whatever avatar they have (as in Siege): 5.86 studs (1.8 m) tall with the head's middle at about 5.2.
+local BODY = {BodyHeightScale = 1.16, BodyWidthScale = 1, BodyDepthScale = 1, HeadScale = 1, BodyTypeScale = 0, BodyProportionScale = 0}
 local function sameSize(char)
 	local hum = char:WaitForChild("Humanoid", 10)
 	if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 then return end
@@ -739,12 +752,12 @@ end
 
 remotes.Lean.OnServerEvent:Connect(function(plr, dir)
 	if dir ~= -1 and dir ~= 0 and dir ~= 1 then return end
-	local char = plr.Character; if not char then return end
+	local char = plr.Character; if not char or char:GetAttribute("Downed") then return end
 	char:SetAttribute("Lean", dir)
 	applyPose(char)
 end)
 
-stanceRemote.OnServerEvent:Connect(function(plr, name)
+local function setStance(plr, name)
 	local st = STANCE[name]; if not st then return end
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -757,7 +770,12 @@ stanceRemote.OnServerEvent:Connect(function(plr, name)
 	local root = char:FindFirstChild("HumanoidRootPart")
 	if root then root.CanQuery = name ~= "Prone" end -- the invisible middle block stays upright: no hits on it above someone lying down
 	applyPose(char)
+end
+stanceRemote.OnServerEvent:Connect(function(plr, name)
+	if plr.Character and plr.Character:GetAttribute("Downed") then return end -- stays on the floor
+	setStance(plr, name)
 end)
+_G.SetStance = setStance
 local function stanceReset(p, char)
 	p:SetAttribute("Stance", "Stand")
 	if char then sameSize(char) end
@@ -790,7 +808,7 @@ local flashRemote = remotes:FindFirstChild("FlashBang")
 if not flashRemote then flashRemote = Instance.new("RemoteEvent"); flashRemote.Name = "FlashBang"; flashRemote.Parent = remotes end
 -- the gadgets that are thrown like a grenade: what they do on landing is in GadgetServer (_G.Gadgets.land)
 local LANDS = {Smoke = true, EMP = true, Impact = true, C4 = true, Alarm = true}
-local COUNT = require(RS:WaitForChild("Loadouts")).CountAttr
+local COUNT = Loadouts.CountAttr
 local function kindOf(k) return (k == "Flash" or LANDS[k]) and k or "Frag" end
 local cooking = {}   -- plr -> {t0, kind}
 local lastThrow = {}
@@ -838,6 +856,7 @@ end
 grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local char = plr.Character
 	if action == "Cancel" then cooking[plr] = nil; return end
+	if char and char:GetAttribute("Downed") then return end -- (a frag already cooking goes off in their hand)
 	if not alive(char) or frozen(plr) then cooking[plr] = nil; return end
 	if action == "Cook" then
 		local kind = kindOf(a1)
@@ -1038,15 +1057,23 @@ Players.PlayerAdded:Connect(loadSettings)
 for _, p in ipairs(Players:GetPlayers()) do task.spawn(loadSettings, p) end
 
 -- ===== ping (Z) =====
--- One-player lobby: the pinger is always slot 1. Clients draw a yellow "1" marker for a few seconds.
+-- One-player lobby: the pinger is always slot 1. Clients draw a yellow "1" marker for a few seconds. "Danger" instead of a place turns
+-- the player's newest ping into a warning, where it is.
 local pingRemote = remotes:FindFirstChild("Ping")
 if not pingRemote then pingRemote = Instance.new("RemoteEvent"); pingRemote.Name = "Ping"; pingRemote.Parent = remotes end
 local lastPing = {}
 pingRemote.OnServerEvent:Connect(function(p, pos)
-	if typeof(pos) ~= "Vector3" or pos.Magnitude > 1e5 then return end
-	if lastPing[p] and os.clock() - lastPing[p] < 0.5 then return end
-	lastPing[p] = os.clock()
+	local last = lastPing[p]
+	local danger = pos == "Danger"
+	if danger then
+		if not last or last.danger or os.clock() - last.t > 1.5 then return end
+		last.danger = true; pos = last.pos
+	else
+		if typeof(pos) ~= "Vector3" or not (pos.Magnitude < 1e5) then return end
+		if last and os.clock() - last.t < 0.5 then return end
+		lastPing[p] = {t = os.clock(), pos = pos}
+	end
 	local team = p:GetAttribute("HUDTeam") -- clients keep one marker per player (a new ping moves it)
-	for _, other in ipairs(Players:GetPlayers()) do if other:GetAttribute("HUDTeam") == team then pingRemote:FireClient(other, pos, 1, p) end end
+	for _, other in ipairs(Players:GetPlayers()) do if other:GetAttribute("HUDTeam") == team then pingRemote:FireClient(other, pos, 1, p, danger) end end
 end)
 Players.PlayerRemoving:Connect(function(p) lastPing[p] = nil end)

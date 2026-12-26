@@ -3,7 +3,7 @@
 --   W / S up and down, A / D along the wall, hold Sprint to go faster: sideways that's a run along the wall, gun down, and
 --   at a corner of the building it hops you round onto the next wall. Crouch (C) turns you upside down and back.
 --   Vault (Space) at a window or door swings you in, through the glass and any barricade. At the top it takes you onto
---   the roof, near the ground it drops you. The body leans out from the wall with its feet on it. Upside
+--   the roof (from upside down too: a heel over the edge and round), near the ground it drops you. The body leans out from the wall with its feet on it. Upside
 --   down the view is upside down too, for as long as you hang that way: every control follows the picture, so W goes head first down the wall.
 -- _G.Rappelling = true while on the rope. FPControls passes the Vault key on through _G.RappelKey(down), which returns
 -- true when it was used here. The rope everyone sees is made by RappelServer.
@@ -81,7 +81,7 @@ end
 local function find()
 	local char, hum, root = body()
 	if not char or plr:GetAttribute("TestSide") ~= "Attack" or plr:GetAttribute("InMenu") then return end
-	if _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("Vaulting") or root.Anchored then return end
+	if _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") or root.Anchored then return end
 	local look = V(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 	if look.Magnitude < 0.05 then return end
 	look = look.Unit
@@ -155,7 +155,7 @@ local function rope(how) local c = plr.Character; if c then c:SetAttribute("Rope
 local function release(push)
 	local o = on
 	if not o then return end
-	on = nil; _G.Rappelling = nil; _G.RopeRun = nil; _G.RopeSwing = nil
+	on = nil; _G.Rappelling = nil; _G.RopeRun = nil; _G.RopeSwing = nil; _G.RopeHand = nil
 	plr:SetAttribute("Rappelling", nil); rope(nil)
 	rappel:FireServer("Stop")
 	if o.hold then o.hold:Destroy() end
@@ -254,6 +254,33 @@ local function onRoof()
 	local edge = V(w.point.X, w.top + w.off + 0.25, w.point.Z) + w.t * o.s
 	local rp = solid()
 	if workspace:Raycast(edge - w.n * 1.6, V(0, 2.6, 0), rp) then o.busy = false; return end
+	if o.inv >= 0.5 then
+		-- From upside down (no published detail of Siege's: timings are estimates). He pulls himself up until his boots are over the edge,
+		-- hooks the left heel on it, rolls over the edge on that and his left hand, the right leg coming round over the top, and lands
+		-- crouched on the roof, still facing the building. Your view rolls upright with him. Operator.HEEL = how long it all takes.
+		local T, lip = Operator.HEEL, V(w.point.X, w.top, w.point.Z) + w.t * o.s
+		local function at(n, y, roll, pitch)
+			local p = lip + w.n * n + V(0, y, 0)
+			return CFrame.lookAt(p, p - w.n) * ANG(0, 0, math.pi * roll) * ANG(rad(pitch), 0, 0)
+		end
+		_G.RopeSwing = true; o.heel = true
+		rope("Heel"); rappel:FireServer("Heel")
+		Sfx.Play("RappelClimb", root); knock(-0.8, 0)
+		local t0 = os.clock()
+		o.view = function()
+			local k = (os.clock() - t0) / T
+			_G.RopeHand = k > 0.2 and k < 0.8 and Operator.EdgeHand(lip, w.n) or nil
+		end
+		path(root, {
+			{at(1.75, -0.55, 0.97, 12), T * 0.24},
+			{at(1.05, 0.95, 0.55, 0), T * 0.26, function() Sfx.Play("RappelStep", root); Sfx.Play("RappelCreak", root); knock(1, 0.4) end}, -- the heel's on it
+			{at(-0.25, w.off - 0.7, 0.08, -14), T * 0.28, function() Sfx.Play("RappelTurn", root) end},
+			{at(-1.8, w.off + 0.05, 0, 0), T * 0.22, function() Sfx.Play("RappelLand", root); knock(6, -0.4) end},
+		})
+		_G.RopeHand = nil
+		if on == o then o.wantInv, o.inv = 0, 0; release() end
+		return
+	end
 	Sfx.Play("RappelClimb", root)
 	path(root, {{CFrame.lookAt(edge + w.n * 1.4, edge - w.n * 5), 0.3}, {CFrame.lookAt(edge - w.n * 1.8, edge - w.n * 5), 0.3}})
 	if on == o then release() end
@@ -339,7 +366,7 @@ _G.RappelKey = function(down)
 	if on.busy or _G.MechMenuOpen then return true end -- (a menu, or watching cameras from the rope)
 	local o = on
 	task.spawn(function()
-		if o.y > o.w.top - 3.2 and o.inv < 0.5 then onRoof()
+		if o.y > o.w.top - 3.2 then onRoof()
 		elseif swingIn() then
 		elseif o.y - o.w.ground < o.w.off + 3.5 then release() end
 	end)
@@ -352,8 +379,9 @@ UIS.InputBegan:Connect(function(i, gp)
 		Sfx.Play("RappelTurn", select(3, body()))
 	end
 end)
-plr.CharacterAdded:Connect(function() on = nil; _G.Rappelling = nil; _G.RopeRun = nil; _G.RopeSwing = nil; groups = nil; holding = nil; plr:SetAttribute("Rappelling", nil) end)
+plr.CharacterAdded:Connect(function() on = nil; _G.Rappelling = nil; _G.RopeRun = nil; _G.RopeSwing = nil; _G.RopeHand = nil; groups = nil; holding = nil; plr:SetAttribute("Rappelling", nil) end)
 MS:GetAttributeChangedSignal("Mode"):Connect(function() release() end)
+plr:GetAttributeChangedSignal("TestSide"):Connect(function() if plr:GetAttribute("TestSide") ~= "Attack" then release() end end) -- attackers only
 
 local lastLook, creak = 0, 0
 RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, function(dt)
@@ -437,7 +465,7 @@ RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, func
 	if os.clock() - lastLook > 0.15 then
 		lastLook = os.clock()
 		local k = Binds.label("Vault")
-		o.tip = o.y > w.top - 3.2 and o.inv < 0.5 and (k .. "  CLIMB ONTO THE ROOF") or opening() and (k .. "  GO IN") or o.y - w.ground < w.off + 3.5 and (k .. "  LET GO")
+		o.tip = o.y > w.top - 3.2 and (k .. "  CLIMB ONTO THE ROOF") or opening() and (k .. "  GO IN") or o.y - w.ground < w.off + 3.5 and (k .. "  LET GO")
 			or ((o.wantInv == 0 and "W / S  UP / DOWN" or "W / S  DOWN / UP") .. "     A / D  SIDEWAYS (" .. Binds.label("Sprint") .. " RUN)     " .. Binds.label("Crouch") .. (o.wantInv == 0 and "  UPSIDE DOWN" or "  TURN UPRIGHT"))
 		hint.Text = o.tip
 	end
@@ -474,6 +502,15 @@ RunService:BindToRenderStep("RappelFlip", Enum.RenderPriority.Camera.Value + 3, 
 	local want = o and o.wantInv or 0
 	local speed = (o and not o.busy and TURN or TURN * 2) * math.min(dt, 0.1) -- quicker when you swing in or let go
 	flip += math.clamp(want - flip, -speed, speed)
+	local roll
+	local root = o and o.heel and select(3, body())
+	if root then -- rolling over the roof's edge: exactly as far over as the body is
+		local right = root.CFrame.RightVector
+		roll = math.abs(math.atan2(right.Y, right:Dot(o.w.t)))
+		o.roll = o.roll or math.pi * flip * flip * (3 - 2 * flip)
+		o.roll += math.clamp(roll - o.roll, -9 * dt, 9 * dt)
+		roll = o.roll; flip = roll / math.pi
+	end
 	local pitch, yaw = cam.CFrame:ToEulerAnglesYXZ()
 	if flip > 0.5 and lastYaw then -- the picture is turned over, so the mouse (and recoil) has to turn with it
 		local dy, dp = (yaw - lastYaw + math.pi) % (2 * math.pi) - math.pi, pitch - lastPitch
@@ -482,7 +519,7 @@ RunService:BindToRenderStep("RappelFlip", Enum.RenderPriority.Camera.Value + 3, 
 		end
 	end
 	if flip > 0 then
-		cam.CFrame = CF(cam.CFrame.Position) * CFrame.fromEulerAnglesYXZ(pitch, yaw, math.pi * flip * flip * (3 - 2 * flip))
+		cam.CFrame = CF(cam.CFrame.Position) * CFrame.fromEulerAnglesYXZ(pitch, yaw, roll or math.pi * flip * flip * (3 - 2 * flip))
 		lastYaw, lastPitch = yaw, pitch
 	else
 		lastYaw = nil

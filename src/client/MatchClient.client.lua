@@ -13,6 +13,7 @@ local cam = workspace.CurrentCamera
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local event = RS:WaitForChild("MechRemotes"):WaitForChild("Match")
 local Binds = require(RS:WaitForChild("Binds"))
+local Hitbox = require(RS:WaitForChild("Guns"):WaitForChild("Hitbox"))
 
 local WHITE, DARK = Color3.fromRGB(245, 245, 240), Color3.fromRGB(16, 16, 16)
 local FAM = "rbxasset://fonts/families/BuilderSans.json"
@@ -71,15 +72,21 @@ local function usable(pr)
 	local role, phase = plr:GetAttribute("MatchRole"), MS:GetAttribute("Phase")
 	local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool")
 	if tool and tool.Name == "Breach Charge" then return false end -- Interact places the charge while it's out
+	if pr.Name == "RevivePrompt" then -- a teammate on the floor, not through a wall or a ceiling
+		local char, r = pr:FindFirstAncestorOfClass("Model"), myRoot()
+		local at = char and char:FindFirstChild("HumanoidRootPart")
+		if not r or not at or char == plr.Character or plr:GetAttribute("Downed") or not char:GetAttribute("Downed") then return false end
+		local mate = Players:GetPlayerFromCharacter(char) or char
+		if not role or mate:GetAttribute("HUDTeam") ~= plr:GetAttribute("HUDTeam") then return false end
+		if plr.Character:GetAttribute("Reviving") then return true end
+		return not char:GetAttribute("Treated") and (at.Position - r.Position).Magnitude < 9 and Hitbox.Reach(plr.Character, char)
+	end
 	if pr.Name == "DefuserPickup" then return role == "Attack" and phase == "Action" end
 	if pr.Name == "DefuserDisable" then return role == "Defense" and phase == "Planted" end
 	if pr.Name == "DefuserPlant" then
-		if not plr:GetAttribute("HasDefuser") or phase ~= "Action" then return false end
-		local core, r = pr:FindFirstAncestorWhichIsA("BasePart"), myRoot()
-		local zp, zs = core and core:GetAttribute("ZonePos"), core and core:GetAttribute("ZoneSize")
-		if not r or not zp or not zs then return false end
-		local d = r.Position - zp
-		return math.abs(d.X) <= zs.X / 2 and math.abs(d.Y) <= zs.Y / 2 and math.abs(d.Z) <= zs.Z / 2
+		if not plr:GetAttribute("HasDefuser") or phase ~= "Action" or not myRoot() then return false end
+		local core = pr:FindFirstAncestorWhichIsA("BasePart")
+		return core ~= nil and core:GetAttribute("Label") == plr:GetAttribute("PlantAt") -- anywhere in that bomb's room (MatchServer)
 	end
 	return false
 end
@@ -88,6 +95,13 @@ local function gate(pr)
 	if pr.Enabled ~= ok then pr.Enabled = ok end
 end
 CS:GetInstanceAddedSignal("MatchPrompt"):Connect(gate)
+-- You plant where you stand, not at the bomb, so that prompt comes along in front of you (only on your own screen)
+RunService:BindToRenderStep("PlantPrompt", Enum.RenderPriority.Camera.Value + 10, function()
+	if not plr:GetAttribute("PlantAt") then return end
+	for _, pr in ipairs(CS:GetTagged("MatchPrompt")) do
+		if pr.Name == "DefuserPlant" and pr.Enabled and pr.Parent then pr.Parent.WorldPosition = cam.CFrame * Vector3.new(0, -0.5, -1.5) end
+	end
+end)
 task.spawn(function()
 	while true do
 		for _, pr in ipairs(CS:GetTagged("MatchPrompt")) do gate(pr) end
@@ -96,7 +110,7 @@ task.spawn(function()
 end)
 
 -- ===== progress bar =====
-local WORK = {DefuserPlant = "PLANTING DEFUSER", DefuserDisable = "DISABLING DEFUSER"}
+local WORK = {DefuserPlant = "PLANTING DEFUSER", DefuserDisable = "DISABLING DEFUSER", RevivePrompt = "REVIVING"}
 local workT0, workDur
 PPS.PromptButtonHoldBegan:Connect(function(pr)
 	if not WORK[pr.Name] then return end
@@ -128,6 +142,7 @@ local function candidates()
 	table.move(bots, 1, #bots, #players + 1, players)
 	return players
 end
+local faced, facedAt = nil, -10 -- the way the server last turned you, and when
 local out, diedAt = false, 0 -- out of this round (or never in it)
 local function nextOne(by)
 	local list = candidates()
@@ -184,6 +199,8 @@ plr.CharacterAdded:Connect(function(char)
 	if not h or plr.Character ~= char then return end
 	out = false; watching = nil; watch.Text = ""
 	cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = h
+	local root = char:WaitForChild("HumanoidRootPart", 5)
+	if root and plr.Character == char then cam.CFrame = CFrame.lookAlong(cam.CFrame.Position, os.clock() - facedAt < 3 and faced or root.CFrame.LookVector * Vector3.new(1, 0, 1)) end -- not still looking down at the map
 end)
 -- everybody else's screen gets how far up or down you look (the body only shows which way)
 do
@@ -299,7 +316,7 @@ function on.RoundStart(n)
 	say("ROUND " .. n .. "  \u{00B7}  " .. (attack and "ATTACK" or "DEFEND"),
 		attack and "Press " .. Binds.label("DroneThrow") .. " to throw a drone, then " .. Binds.label("Drone") .. " to drive it and find the bombs." or "Reinforce, barricade and set up your gadgets.", 6)
 end
-function on.Face(dir) cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir) end
+function on.Face(dir) faced, facedAt = dir, os.clock(); cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir) end
 function on.ActionStart()
 	if not plr:GetAttribute("MatchRole") then return end
 	if plr:GetAttribute("MatchRole") == "Attack" then say("GO", "Plant the defuser at A or B, or take out the defenders.")

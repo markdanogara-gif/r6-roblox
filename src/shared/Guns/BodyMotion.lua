@@ -1,4 +1,4 @@
--- How your own body moves the view and the gun: going between stances, the floor under you, and crouch-walking and
+-- How your own body moves the view and the gun: going between stances, the floor under you, and
 -- crawling. Only numbers in and out (FPControls puts them on the camera), so it can be tested without a game.
 -- One of these per player: local body = BodyMotion.new(); then, every frame, before Roblox's camera reads the character:
 --   body:Move(stance, dt)              -- body.y eye height, .nod .tip .push .b
@@ -9,8 +9,8 @@ local B = {}
 B.__index = B
 -- Eye height above the floor. Everyone's head sits at the same heights (MechanicsServer STANCE, Guns/Operator), so with the
 -- view level the crosshair is on the heads of whoever is in the same stance.
-B.EYE = {Stand = 4.7, Crouch = 2.65, Prone = 1.25}
-B.DROP = {Stand = 0, Crouch = 1.0, Prone = 1.2} -- how much lower the root rides (MechanicsServer STANCE[*].drop)
+B.EYE = {Stand = 5.2, Crouch = 2.65, Prone = 1.25}
+B.DROP = {Stand = 0, Crouch = 1.2, Prone = 1.4} -- how much lower the root rides (MechanicsServer STANCE[*].drop)
 B.MIN_HIP = 0.6                                 -- never lower: the Humanoid bounces along the floor under about 0.5
 
 local function ss(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
@@ -47,7 +47,7 @@ function B:Reset() -- standing still (a new life)
 	self.n, self.t, self.p = {x = 0, v = 0}, {x = 0, v = 0}, {x = 0, v = 0}
 	self.nod, self.tip, self.push, self.b, self.bv = 0, 0, 0, 0, 0
 	self.hip, self.floor = nil, nil
-	self.phase, self.low, self.flat, self.go = 0, {x = 0, v = 0}, {x = 0, v = 0}, {x = 0, v = 0}
+	self.phase, self.flat, self.go = 0, {x = 0, v = 0}, {x = 0, v = 0}
 	self.gait = {cam = Vector3.zero, roll = 0, gun = CFrame.identity}
 end
 
@@ -57,7 +57,7 @@ function B:Move(stance, dt)
 		self.move = b == "Prone" and MOVES.down or a == "Prone" and MOVES.up or MOVES.crouch
 		self.from, self.to = self.y, B.EYE[b]
 		-- turned round half way, or between crouched and prone: less far to go, so quicker
-		self.time = self.move.time * math.clamp(math.abs(self.to - self.from) / (self.move == MOVES.crouch and 2.05 or 3.45), 0.55, 1)
+		self.time = self.move.time * math.clamp(math.abs(self.to - self.from) / (self.move == MOVES.crouch and 2.55 or 3.95), 0.55, 1)
 		self.u, self.landed, self.stance = 0, false, b
 		self.carry, self.age = self.vy, 0 -- a body doesn't stop dead: the speed it had runs out while the new move sets off
 	end
@@ -114,36 +114,33 @@ function B:Floor(measured, dt, jump, looked)
 	return f.x
 end
 
--- ===== crouch-walking and crawling =====
--- Tied to the ground you cover, not to time: a footfall every STEP studs, an elbow pull every PULL. Slower means shorter
+-- ===== crawling =====
+-- Crouch-walking has none of this: the view goes along dead level and the gun sways as it does upright, slower (GunClient). Mark
+-- asked twice for it to feel like smooth, slower walking. Crawling is tied to the ground you cover, not to time: a footfall every STEP studs, an elbow pull every PULL. Slower means shorter
 -- ones, as people do. It fades away when you stop. The view only slides and tilts, never turns, so your aim stays put.
-local STEP, PULL = 2.7, 1.7
-local CROUCH_V, CRAWL_V = 6.6, 3 -- the speeds those lengths are for (studs/s)
+local PULL = 1.7
+local CRAWL_V = 3 -- the speed that length is for (studs/s)
 -- one step or pull as a wave from 1 (the weight comes down, quickly) to -1 (it rises again, slowly)
 local function drop(p) return math.cos(p - 0.55 * math.sin(p)) end
 function B:Walk(stance, speed, dt, aim, amount)
-	local low = glide(self.low, stance == "Crouch" and 1 or 0, 14, dt)
 	local flat = glide(self.flat, stance == "Prone" and 1 or 0, 10, dt)
 	local go = glide(self.go, math.clamp(speed / 2.2, 0, 1), 11, dt)
-	local long = flat > 0.5 and PULL * math.clamp(speed / CRAWL_V, 0.25, 1.6) ^ 0.4 or STEP * math.clamp(speed / CROUCH_V, 0.15, 1.6) ^ 0.45
+	local long = PULL * math.clamp(speed / CRAWL_V, 0.25, 1.6) ^ 0.4
 	self.phase = (self.phase + math.min(speed, 20) * dt / long * math.pi) % (math.pi * 2) -- pi = one step: left at 0, right at pi
 	amount = (amount or 1) * go
 	local g = self.gait
-	if amount < 1e-4 or low + flat < 1e-4 then g.cam, g.roll, g.gun = Vector3.zero, 0, CFrame.identity; return g end
+	if amount < 1e-4 or flat < 1e-4 then g.cam, g.roll, g.gun = Vector3.zero, 0, CFrame.identity; return g end
 	local p = self.phase
-	local c, f = low * amount * (1 - 0.7 * aim), flat * amount * (1 - 0.7 * aim)
-	-- crouched: the view glides, like slow walking upright (Mark). Only a hint of each foot landing is left
-	local side, down = math.sin(p + 0.35), drop(2 * p)
-	-- crawling: up and over the elbow that's planted, then the pull: slow back, quicker forward
+	local f = flat * amount * (1 - 0.7 * aim)
+	-- up and over the elbow that's planted, then the pull: slow back, quicker forward
 	local pull, over = drop(2 * p + 0.6), math.sin(p + 0.2)
-	g.cam = Vector3.new(0.012 * side * c + 0.075 * over * f, -0.01 * down * c + 0.04 * drop(2 * p + 2.2) * f - 0.02 * f, 0.075 * (1 + pull) * f)
-	g.roll = -math.rad(0.08) * side * c - math.rad(1.5) * over * f
+	g.cam = Vector3.new(0.075 * over * f, 0.04 * drop(2 * p + 2.2) * f - 0.02 * f, 0.075 * (1 + pull) * f)
+	g.roll = -math.rad(1.5) * over * f
 	-- the gun is carried by all that, a moment later and a bit further
-	c, f = 0.25 * low * amount * (1 - 0.65 * aim), flat * amount * (1 - 0.65 * aim)
-	local late, sink = math.sin(p - 0.45), drop(2 * p - 0.9)
+	f = flat * amount * (1 - 0.65 * aim)
 	local lateF, pullF = math.sin(p - 0.5), drop(2 * p - 0.5)
-	g.gun = CFrame.new(-0.035 * late * c - 0.05 * lateF * f, -0.026 * sink * c - 0.05 * f - 0.03 * pullF * f, 0.015 * down * c + 0.06 * pullF * f)
-		* CFrame.Angles(math.rad(-0.7) * sink * c - math.rad(1.6) * pullF * f, math.rad(0.9) * late * c + math.rad(2.2) * lateF * f, math.rad(-1.6) * late * c - math.rad(4) * lateF * f)
+	g.gun = CFrame.new(-0.05 * lateF * f, -0.05 * f - 0.03 * pullF * f, 0.06 * pullF * f)
+		* CFrame.Angles(-math.rad(1.6) * pullF * f, math.rad(2.2) * lateF * f, -math.rad(4) * lateF * f)
 	return g
 end
 

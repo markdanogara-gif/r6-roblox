@@ -11,11 +11,11 @@ local function part(m, name, size, cf, color, mat, shape)
 	return p
 end
 
--- cf = floor point, front towards -Z: a drum and three gas bottles in a yellow lifting cage, 2.8 x 2.8 studs, with a mast up to 7.2. The
--- top yellow bar ends at 4.1, just below standing eye level (4.7), so you can look over it. These are the solid parts, in the
+-- cf = floor point, front towards -Z: a drum and three gas bottles in a yellow lifting cage, 3.1 x 3.1 studs, with a mast up to 7.9. The
+-- top yellow bar ends at 4.5, just below standing eye level (5.2), so you can look over it. These are the solid parts, in the
 -- sizes tools/blender/bomb.py has: K studs to a metre there (BombClient's SCALE is the same number).
 -- Players see the detailed mesh BombClient puts over them; without it, these show.
-local K = 3
+local K = 3.3
 M.BOMB_HALF = 0.46 * K
 function M.bomb(cf, label)
 	local m = Instance.new("Model"); m.Name = "Bomb" .. label

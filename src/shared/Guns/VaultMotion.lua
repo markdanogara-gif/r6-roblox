@@ -128,7 +128,7 @@ function M.Body(char, ground, crouch)
 	if u < 0 or u > 1.25 then return ground, crouch, false end
 	local tuck = ss(u / 0.42) * (1 - ss((u - 0.72) / 0.3))
 	local soft = ss((u - 0.8) / 0.15) * (1 - ss((u - 0.98) / 0.27)) -- knees give as he lands
-	local pivot = CF(0, 2.6, 0)
+	local pivot = CF(0, 2.87, 0)
 	return ground * CF(0, 1.15 * tuck, 0) * pivot * ANG(rad(-14) * tuck, 0, rad(24) * tuck) * pivot:Inverse(), math.max(crouch, tuck, 0.45 * soft), true
 end
 

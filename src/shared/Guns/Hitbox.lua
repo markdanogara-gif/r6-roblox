@@ -11,8 +11,8 @@ local H = {}
 local V = Vector3.new
 local SIDES = {1, -1}
 
--- radii in studs, measured from the models without their gear (tools/models/operators.py)
-local R = {head = 0.34, neck = 0.2, chest = 0.36, shoulders = 0.23, hips = 0.37, upper = 0.19, fore = 0.15, hand = 0.15, thigh = 0.26, shin = 0.19, foot = 0.16}
+-- radii in studs, measured from the models without their gear (tools/models/operators.py), as big as Guns/Operator draws them
+local R = {head = 0.38, neck = 0.22, chest = 0.43, shoulders = 0.27, hips = 0.43, upper = 0.235, fore = 0.185, hand = 0.16, thigh = 0.32, shin = 0.23, foot = 0.18}
 
 -- where a line first meets a capsule from a to b, or nil. dir is a unit vector
 local function capsule(o, dir, a, b, r)
@@ -57,13 +57,13 @@ function H.Cast(j, origin, dir, max)
 	local chest = j.chest
 	for _, s in ipairs(SIDES) do
 		local l = j[s]
-		try("Body", chest * V(s * 0.24, 0.12, 0), chest * V(s * 0.24, 0.92, 0), R.chest)
+		try("Body", chest * V(s * 0.29, 0.13, 0), chest * V(s * 0.29, 1.02, 0), R.chest)
 		try("Limb", l.shoulder, l.elbow, R.upper); try("Limb", l.elbow, l.wrist, R.fore)
 		try("Limb", l.wrist, l.wrist + (l.wrist - l.elbow).Unit * 0.28, R.hand)
 		try("Limb", l.hip, l.knee, R.thigh); try("Limb", l.knee, l.ankle, R.shin); try("Limb", l.ankle, l.toe, R.foot)
 	end
 	try("Body", j[1].shoulder:Lerp(j[-1].shoulder, 0.12), j[1].shoulder:Lerp(j[-1].shoulder, 0.88), R.shoulders)
-	try("Body", j.pelvis * V(-0.22, 0.02, 0), j.pelvis * V(0.22, 0.02, 0), R.hips)
+	try("Body", j.pelvis * V(-0.27, 0.02, 0), j.pelvis * V(0.27, 0.02, 0), R.hips)
 	if not zone then return nil end
 	return near, zone, further
 end
@@ -75,6 +75,14 @@ function H.Near(at, origin, dir, room)
 	local to = at - origin
 	local along = math.max(0, to:Dot(dir))
 	return (to - dir * along).Magnitude < (room or 4.5)
+end
+
+-- can one person get their hands on the other, or is there a wall or a floor between them? (reviving)
+function H.Reach(a, b)
+	local ra, rb = a:FindFirstChild("HumanoidRootPart"), b:FindFirstChild("HumanoidRootPart")
+	if not ra or not rb then return false end
+	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {a, b}; rp.RespectCanCollide = true
+	return workspace:Raycast(ra.Position, rb.Position - ra.Position, rp) == nil
 end
 
 if not RunService:IsServer() then return H end
@@ -124,6 +132,7 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 local function gunOf(char)
+	if char:GetAttribute("Downed") or char:GetAttribute("Reviving") then return nil end
 	local p = Players:GetPlayerFromCharacter(char)
 	if not p then return "Ridgeback" end
 	local tool = char:FindFirstChildOfClass("Tool")

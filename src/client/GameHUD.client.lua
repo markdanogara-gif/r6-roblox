@@ -443,6 +443,7 @@ local function fillSlot(slot, data, team)
 		emblem(c, data.op, not alive)
 	end
 	if alive and team == "Blue" then
+		if data.down then box(p, UDim2.new(0, 0, 0, 0), UDim2.fromScale(1, 1), Color3.fromRGB(200, 34, 30), 0.35) end -- bleeding out
 		-- alive teammate: short white health marks under the portrait
 		local m = canvas(slot.bg, UDim2.fromOffset(SLOT_W / 2, TB_H - 13), 34, 3)
 		rect(m, 0, 0, 15, 3, WHITE); rect(m, 18, 0, 11, 3, WHITE); rect(m, 31, 0, 3, 3, WHITE)
@@ -461,7 +462,7 @@ local function rosterData(team, i)
 	local s = f and f:FindFirstChild("Slot" .. i)
 	if not s then return {alive = false, op = "", unknown = true} end
 	local d = {alive = s:GetAttribute("Alive") == true, op = s:GetAttribute("Operator"), unknown = s:GetAttribute("Unknown") == true,
-		self = s:GetAttribute("Self") == true}
+		self = s:GetAttribute("Self") == true, down = s:GetAttribute("Down") == true}
 	if not training() then
 		d.self = s:GetAttribute("UserId") == plr.UserId; d.empty = s:GetAttribute("Empty") == true
 	elseif d.self then
@@ -1185,12 +1186,13 @@ PPS.PromptHidden:Connect(function(pr)
 end)
 
 -- ============================================================
--- PING (Z): yellow marker with the player's slot number; one per player, 10 s
+-- PING (Z): yellow marker with the player's slot number; one per player, 10 s. Tapped twice it's a warning: red with a "!"
 -- ============================================================
 task.spawn(function()
 	local pingRemote = RS:WaitForChild("MechRemotes"):WaitForChild("Ping", 30)
 	if not pingRemote then return end
 	local PING_LIFE = 10
+	local DANGER = Color3.fromRGB(226, 48, 36)
 	local pings = {} -- one marker per player: a new ping moves it and restarts its 10 s
 	local function makeMarker(slot)
 		local a = Instance.new("Part"); a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false
@@ -1201,20 +1203,33 @@ task.spawn(function()
 		local d = box(bb, UDim2.fromOffset(17, 15), UDim2.fromOffset(22, 22), OBJ, 0)
 		d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45; stroke(d, Color3.fromRGB(30, 30, 0), 1.5, 0.2)
 		local t = text(bb, tostring(slot or 1), 17, DARK, FX, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 22)); t.ZIndex = 3
-		box(bb, UDim2.fromOffset(16, 30), UDim2.fromOffset(2, 16), OBJ, 0.1)
+		local stem = box(bb, UDim2.fromOffset(16, 30), UDim2.fromOffset(2, 16), OBJ, 0.1)
 		local dist = text(bb, "", 12, OBJ, FB, UDim2.fromOffset(-20, 44), UDim2.fromOffset(74, 14))
 		dist.TextStrokeTransparency = 0.5
 		local m = {part = a, bb = bb, label = t}
+		function m.look(slot, danger)
+			local col = danger and DANGER or OBJ
+			d.BackgroundColor3, stem.BackgroundColor3, dist.TextColor3 = col, col, col
+			t.Text = danger and "!" or tostring(slot or 1)
+			t.TextColor3 = danger and Color3.new(1, 1, 1) or DARK; t.TextSize = danger and 21 or 17
+			m.popped = danger and os.clock() or nil
+		end
 		m.conn = RunService.RenderStepped:Connect(function()
+			if m.popped then -- the warning jumps out for a moment as it lands
+				local x = math.min(1, (os.clock() - m.popped) / 0.22)
+				local s = 22 + 12 * (1 - x) ^ 2
+				d.Size = UDim2.fromOffset(s, s)
+				if x >= 1 then m.popped = nil end
+			end
 			dist.Text = string.format("%dm", math.floor((cam.CFrame.Position - a.Position).Magnitude / 3.25 + 0.5))
 		end)
 		return m
 	end
-	pingRemote.OnClientEvent:Connect(function(pos, slot, who)
+	pingRemote.OnClientEvent:Connect(function(pos, slot, who, danger)
 		local key = who or "?"
 		local m = pings[key]
 		if not m then m = makeMarker(slot); pings[key] = m end
-		m.part.Position = pos; m.label.Text = tostring(slot or 1)
+		m.part.Position = pos; m.look(slot, danger)
 		local stamp = os.clock(); m.stamp = stamp
 		task.delay(PING_LIFE, function()
 			if pings[key] ~= m or m.stamp ~= stamp then return end -- moved since: that ping's own timer runs

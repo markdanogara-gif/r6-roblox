@@ -130,8 +130,20 @@ local function skip(p)
 	return false
 end
 
+-- The plan is redrawn a little each frame. Umbra puts about 700 parts and 450 bars within reach: doing that in one go held up
+-- a frame every 12 studs, which you felt as a stutter as you walked. Only bars that weren't there already are made.
+local BUDGET = 0.0012 -- seconds of a frame it may take
+local sliceT = 0
+local function rest() if os.clock() - sliceT > BUDGET then coroutine.yield() end end
+local plan = Instance.new("Model"); plan.Name = "Plan"; plan.Parent = world
+local live = {}  -- key -> the bar standing in the plan
+local wanted     -- key -> {x, z, dx, dz, len, wid, layer, transp}: what the drawing under way needs
+
 -- a flat white bar on the plan: centre (x, z), along unit direction (dx, dz), length and width in studs
-local function bar(parent, x, z, dx, dz, len, wid, layer, transp)
+local function bar(x, z, dx, dz, len, wid, layer, transp)
+	wanted[string.format("%.2f %.2f %.3f %.3f %.2f %.2f %d", x, z, dx, dz, len, wid, layer)] = {x, z, dx, dz, len, wid, layer, transp}
+end
+local function makeBar(x, z, dx, dz, len, wid, layer, transp)
 	local b = Instance.new("Part")
 	b.Anchored = true
 	b.CanCollide = false; b.CanQuery = false; b.CanTouch = false
@@ -140,10 +152,8 @@ local function bar(parent, x, z, dx, dz, len, wid, layer, transp)
 	b.Color = WHITE
 	b.Transparency = transp or 0
 	b.Size = Vector3.new(math.max(len, 0.05), 0.05, math.max(wid, 0.05))
-	local dir = Vector3.new(dx, 0, dz)
-	local side = Vector3.new(-dz, 0, dx)
-	b.CFrame = CFrame.fromMatrix(Vector3.new(x, (layer or 0) * 0.05, z), dir, Vector3.yAxis, side)
-	b.Parent = parent
+	b.CFrame = CFrame.fromMatrix(Vector3.new(x, layer * 0.05, z), Vector3.new(dx, 0, dz), Vector3.yAxis, Vector3.new(-dz, 0, dx))
+	b.Parent = plan
 	return b
 end
 
@@ -196,6 +206,7 @@ end
 -- line them up with the longer wall they sit in, so they continue it instead of crossing it.
 local function alignShort(segs)
 	for _, s in ipairs(segs) do
+		rest()
 		if s.kind == "wall" and s.long < 1.6 then
 			local bestD, bestS = math.huge, nil
 			for _, o in ipairs(segs) do
@@ -234,17 +245,18 @@ local function touches(segs, self, px, pz)
 	return false
 end
 
-local function draw(parent, segs)
+local function draw(segs)
 	for _, s in ipairs(segs) do
+		rest()
 		local x, z, d, sd, long, thin = s.x, s.z, s.dir, s.side, s.long, s.thin
 		if s.kind == "wall" then
-			bar(parent, x, z, d.X, d.Z, long, WALL_W, 0)
+			bar(x, z, d.X, d.Z, long, WALL_W, 0)
 			-- end caps (a slightly wider block) only where the wall ends freely: doorways, wall ends
 			for _, sg in ipairs({-1, 1}) do
 				local ex, ez = x + d.X * sg * long / 2, z + d.Z * sg * long / 2
 				if not touches(segs, s, ex + d.X * sg * 0.05, ez + d.Z * sg * 0.05) then
 					local off = sg * math.max(0, long / 2 - CAP_LEN / 2)
-					bar(parent, x + d.X * off, z + d.Z * off, d.X, d.Z, CAP_LEN, CAP_W, 1)
+					bar(x + d.X * off, z + d.Z * off, d.X, d.Z, CAP_LEN, CAP_W, 1)
 				end
 			end
 		elseif s.kind == "soft" then
@@ -252,17 +264,17 @@ local function draw(parent, segs)
 			local step = long / n
 			for i = 0, n - 1 do
 				local off = -long / 2 + step * (i + 0.5)
-				bar(parent, x + d.X * off, z + d.Z * off, d.X, d.Z, step * 0.55, SOFT_W, 1)
+				bar(x + d.X * off, z + d.Z * off, d.X, d.Z, step * 0.55, SOFT_W, 1)
 			end
 		elseif s.kind == "thin" then
-			bar(parent, x, z, d.X, d.Z, long, THIN_W, 0, 0.1)
+			bar(x, z, d.X, d.Z, long, THIN_W, 0, 0.1)
 		else
 			local lx, lz = long / 2, thin / 2
 			for _, sg in ipairs({-1, 1}) do
 				local o = sg * (lz - OUTLINE_W / 2)
-				bar(parent, x + sd.X * o, z + sd.Z * o, d.X, d.Z, long, OUTLINE_W, 0)
+				bar(x + sd.X * o, z + sd.Z * o, d.X, d.Z, long, OUTLINE_W, 0)
 				o = sg * (lx - OUTLINE_W / 2)
-				bar(parent, x + d.X * o, z + d.Z * o, sd.X, sd.Z, thin, OUTLINE_W, 0)
+				bar(x + d.X * o, z + d.Z * o, sd.X, sd.Z, thin, OUTLINE_W, 0)
 			end
 		end
 	end
@@ -270,7 +282,7 @@ end
 
 local overlap = OverlapParams.new()
 overlap.FilterType = Enum.RaycastFilterType.Exclude
-local function build(here, floorY)
+local function build(here, floorY, newFloor)
 	local sliceLo, sliceHi = floorY + 1.5, floorY + 5.5   -- horizontal cut through the floor you're on
 	local cam = workspace.CurrentCamera
 	overlap.FilterDescendantsInstances = {plr.Character, cam}
@@ -284,6 +296,7 @@ local function build(here, floorY)
 	end
 	local segs, done = {}, {}
 	for _, p in ipairs(parts) do
+		rest()
 		if not done[p] then
 			done[p] = true
 			if not skip(p) then
@@ -292,12 +305,19 @@ local function build(here, floorY)
 			end
 		end
 	end
-	local model = Instance.new("Model")
-	model.Name = "Plan"
+	wanted = {}
 	alignShort(segs)
-	draw(model, segs)
-	world:ClearAllChildren()
-	model.Parent = world
+	draw(segs)
+	local function clear()
+		for key, b in pairs(live) do
+			if not wanted[key] then rest(); b:Destroy(); live[key] = nil end
+		end
+	end
+	if newFloor then clear() end -- not two floors on top of each other
+	for key, w in pairs(wanted) do
+		if not live[key] then rest(); live[key] = makeBar(table.unpack(w, 1, 8)) end
+	end
+	clear()
 end
 
 -- ===== update =====
@@ -305,6 +325,7 @@ local rp = RaycastParams.new()
 rp.FilterType = Enum.RaycastFilterType.Exclude
 rp.RespectCanCollide = true
 local lastBuild, lastPos, lastFloor = -math.huge, nil, nil
+local job -- the drawing under way
 connect(RunService.RenderStepped, function()
 	local char = plr.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -316,9 +337,16 @@ connect(RunService.RenderStepped, function()
 	rp.FilterDescendantsInstances = {char, cam}
 	local res = workspace:Raycast(here, Vector3.new(0, -12, 0), rp)
 	local floorY = res and res.Position.Y or (lastFloor or here.Y - 3)
-	if not lastPos or now - lastBuild > 2 or (here - lastPos).Magnitude > 12 or math.abs(floorY - lastFloor) > 3 then
-		build(here, floorY)
+	local newFloor = not lastPos or math.abs(floorY - lastFloor) > 3
+	if newFloor or not job and (now - lastBuild > 2 or (here - lastPos).Magnitude > 8) then
+		job = coroutine.create(build)
 		lastBuild, lastPos, lastFloor = now, here, floorY
+	end
+	if job then
+		sliceT = os.clock()
+		local ok, err = coroutine.resume(job, here, floorY, newFloor)
+		if not ok then warn("Minimap: " .. tostring(err)) end
+		if coroutine.status(job) == "dead" then job = nil end
 	end
 	-- camera straight down over you, your view direction pointing up on the map
 	local lv = cam.CFrame.LookVector

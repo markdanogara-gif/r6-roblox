@@ -122,7 +122,7 @@ end
 
 local function start(k)
 	local hum = myHum()
-	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or cam:FindFirstChild("DroneHands") then return end
+	if holding or not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or _G.GunFlipping or cam:FindFirstChild("DroneHands") then return end
 	if k == "C4" and plr:GetAttribute("C4Planted") then return end -- its key sets it off (Loadout)
 	if plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") then return end
 	if plr:GetAttribute(KINDS[k].attr) == 0 then return end
@@ -204,7 +204,7 @@ end
 RunService.RenderStepped:Connect(function(dt)
 	if holding then -- hands needed for something else, or dead (a frag that's cooking still goes off): put it away
 		local hum = myHum()
-		if busyHands() or _G.TestMenuOpen or not KINDS[kind].cook and (not hum or hum.Health <= 0) then cancel() end
+		if busyHands() or _G.TestMenuOpen or not KINDS[kind].cook and (not hum or hum.Health <= 0 or plr:GetAttribute("Downed")) then cancel() end
 	end
 	if not hands or not handRig then return end
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end

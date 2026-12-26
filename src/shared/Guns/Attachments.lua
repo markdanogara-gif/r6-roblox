@@ -74,9 +74,9 @@ A.Guns = {
 		Sight = V(0, .489, -.36), Irons = {.04, -1.32}, Muzzle = V(0, .322, -1.535), Bare = true, GripAt = V(0, .168, -1.16), UnderAt = side(.158, .322, -1.25)},
 	AK12 = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Default = {"RedDot", "MuzzleBrake", "HGrip", "None"},
 		Sight = V(0, .502, -.42), Irons = {.07, -1.52}, Muzzle = V(0, .224, -2.636), Bare = true, GripAt = V(0, .084, -1.32), UnderAt = side(.154, .254, -1.58)},
-	-- the F2 has no rail under it, so no grips
-	F2 = {Magnified = "Attack", Barrel = {"FlashHider", "MuzzleBrake", "Suppressor", "Extended", "None"}, Default = {"RedDot", "FlashHider", "None", "None"},
-		Sight = V(0, .73, -.5), Irons = {-.30, -.73}, Muzzle = V(0, .287, -1.566), Bare = true, UnderAt = below(.075, -1.0), Rails = {{"RailShort", below(.135, -1.0), "Under", V(1, 1, .75)}}},
+	F2 = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Default = {"RedDot", "FlashHider", "VGrip", "None"},
+		Sight = V(0, .73, -.5), Irons = {-.30, -.73}, Muzzle = V(0, .287, -1.566), Bare = true, GripAt = V(0, .072, -.92), UnderAt = side(.135, .192, -.92),
+		Rails = {{"RailShort", below(.128, -.92), "Grip", V(1, 1, .75)}, {"RailShort", side(.078, .192, -.92), "Under", V(1, 1, .75)}}},
 	M590A1 = {Default = {"Iron", "None", "None", "None"},
 		Sight = V(0, .393, -.565), UnderAt = side(.108, .2, -2.28), Rails = {{"RailShort", side(.048, .2, -2.28), "Under", V(1, 1, .75)}}},
 	TCSG12 = {Magnified = "Both", Barrel = {"Suppressor", "None"}, Grip = GRIPS, Default = {"Iron", "None", "HGrip", "None"},

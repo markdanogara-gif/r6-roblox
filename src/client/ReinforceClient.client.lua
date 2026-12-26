@@ -8,6 +8,7 @@ local PPS = game:GetService("ProximityPromptService")
 local AssetService = game:GetService("AssetService")
 local Debris = game:GetService("Debris")
 local Guns = RS:WaitForChild("Guns")
+local Loadouts = require(Guns.Parent:WaitForChild("Loadouts"))
 local Plate = require(Guns:WaitForChild("Plate"))
 local Skin = require(Guns:WaitForChild("Skin"))
 local Arms = require(Guns:WaitForChild("Arms"))
@@ -152,7 +153,7 @@ local function begin(pr)
 	if not _G.GadgetBusy then hold.busy = true; _G.GadgetBusy = true end -- you stand still while you do it
 end
 PPS.PromptButtonHoldBegan:Connect(function(pr)
-	if pr.Name ~= "ReinforcePrompt" or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 or (pr.Parent and pr.Parent.Parent:GetAttribute("Reinforced")) then return end
+	if pr.Name ~= "ReinforcePrompt" or not Loadouts.CanFortify(plr) or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 or (pr.Parent and pr.Parent.Parent:GetAttribute("Reinforced")) then return end
 	begin(pr)
 end)
 PPS.PromptButtonHoldEnded:Connect(function(pr) if pr.Name == "ReinforcePrompt" then drop() end end)
@@ -186,7 +187,7 @@ RunService.Heartbeat:Connect(function()
 			local p = t > 0 and t < 12 and o + d * t or o
 			local function on(k) return k == n and side * s[k] / 2 or math.clamp(p[k], -s[k] / 2 + 0.3, s[k] / 2 - 0.3) end
 			att.Position = V(on("X"), on("Y"), on("Z"))
-			local reach = (_G.MechStance and _G.MechStance() == "Prone" or hatch and root.Position.Y < part.Position.Y) and 0 or far
+			local reach = (not Loadouts.CanFortify(plr) or _G.MechStance and _G.MechStance() == "Prone" or hatch and root.Position.Y < part.Position.Y) and 0 or far
 			if pr.MaxActivationDistance ~= reach then pr.MaxActivationDistance = reach end
 		end
 	end

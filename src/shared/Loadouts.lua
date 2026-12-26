@@ -7,6 +7,11 @@ local function attach()
 	return Attach
 end
 L.Sides = {"Attack", "Defense"}
+-- what a player is right now: "Attack", "Defense" or nil (hasn't picked). Only defenders put up barricades and reinforce, only
+-- attackers use ropes and drones, in a match and in the testing ground (Mark)
+function L.Role(plr) return plr:GetAttribute("MatchRole") or plr:GetAttribute("TestSide") end
+function L.OnRope(plr) return plr:GetAttribute("Rappelling") == true or plr.Character ~= nil and plr.Character:GetAttribute("Rope") ~= nil end
+function L.CanFortify(plr) return L.Role(plr) == "Defense" and not L.OnRope(plr) end
 L.SideName = {Attack = "ATTACKERS", Defense = "DEFENDERS"}
 L.SideText = {Attack = "Break in and clear the house.", Defense = "Reinforce, barricade and hold the house."}
 L.SideColor = {Attack = Color3.fromRGB(232, 92, 44), Defense = Color3.fromRGB(44, 120, 214)}

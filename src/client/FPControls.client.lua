@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local remotes = RS:WaitForChild("MechRemotes")
 local Binds = require(RS:WaitForChild("Binds"))
+local Loadouts = require(RS:WaitForChild("Loadouts"))
 local BodyMotion = require(RS:WaitForChild("Guns"):WaitForChild("BodyMotion"))
 local body = BodyMotion.new()
 local vault = require(RS.Guns:WaitForChild("VaultMotion")).new()
@@ -101,6 +102,7 @@ local MOVE = {
 	Slow = 0.5,     -- hold Alt
 	Crouch = 0.55,
 	Prone = 0.25,
+	Downed = 1.8,   -- studs/s, crawling with a wound (an estimate: no figure is published)
 }
 local function setting(name, default) if plr:GetAttribute("MatchRole") then return default end; local v = plr:GetAttribute(name); return (type(v) == "number") and v or default end
 local sprinting = false
@@ -120,7 +122,7 @@ updateStatus()
 -- HipHeight drop. So crouched / prone you fit through any hole as tall as your lowered body (doorway
 -- barricade: the bottom gap plus enough bottom slats shot away), and you can't get up under what's left.
 local STANCE_DROP, MIN_HIP = BodyMotion.DROP, BodyMotion.MIN_HIP
-local TOP = {Stand = 5.3, Crouch = 3.3, Prone = 2}          -- top of the head above the floor
+local TOP = {Stand = 5.86, Crouch = 3.3, Prone = 2}          -- top of the head above the floor
 local RANK = {Prone = 0, Crouch = 1, Stand = 2}
 local roomParams = OverlapParams.new()
 roomParams.FilterType = Enum.RaycastFilterType.Exclude; roomParams.RespectCanCollide = true
@@ -191,9 +193,23 @@ local removePrompts = {}
 local function trackPrompt(d) if d:IsA("ProximityPrompt") and d.Name == "BarricadeRemovePrompt" then removePrompts[d] = true end end
 for _, d in ipairs(workspace:GetDescendants()) do trackPrompt(d) end
 workspace.DescendantAdded:Connect(trackPrompt)
+-- Putting a barricade up is only offered to defenders, and to nobody on a rope (the server checks too). Its reach goes to nothing
+-- rather than the prompt off: the server turns prompts on and off itself.
+local buildPrompts = {} -- prompt -> how far it reaches
+local function trackBuild(d)
+	if d:IsA("ProximityPrompt") and d.Name == "BarricadePrompt" and not buildPrompts[d] then buildPrompts[d] = d.MaxActivationDistance end
+end
+for _, d in ipairs(workspace:GetDescendants()) do trackBuild(d) end
+workspace.DescendantAdded:Connect(trackBuild)
 task.spawn(function()
 	while true do
 		task.wait(0.2)
+		local can = Loadouts.CanFortify(plr)
+		for pr, far in pairs(buildPrompts) do
+			local reach = can and far or 0
+			if not pr:IsDescendantOf(workspace) then buildPrompts[pr] = nil
+			elseif pr.MaxActivationDistance ~= reach then pr.MaxActivationDistance = reach end
+		end
 		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 		for pr in pairs(removePrompts) do
 			local m = pr:IsDescendantOf(workspace) and pr:FindFirstAncestorOfClass("Model")
@@ -201,7 +217,7 @@ task.spawn(function()
 			elseif root then
 				local top, bottom, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("T")
 				if top and bottom and tW then
-					local ok = (root.Position - (top + bottom) / 2):Dot(tW) > 0
+					local ok = (root.Position - (top + bottom) / 2):Dot(tW) > 0 and not Loadouts.OnRope(plr)
 					if pr.Enabled ~= ok then pr.Enabled = ok end
 				end
 			end
@@ -209,18 +225,21 @@ task.spawn(function()
 	end
 end)
 
+local pinged, PING_AGAIN = -1, 0.35 -- when you last pinged; how soon after it a second tap counts (an estimate, nothing is published)
 UIS.InputBegan:Connect(function(input, gp)
 	local k = input.KeyCode
 	if Binds.is(input, "Cursor") and not gp and not _G.CamsOpen then
 		free = not free; updateStatus(); return
 	end
 	if gp then return end
-	if Binds.is(input, "Ping") then
+	if Binds.is(input, "Ping") then -- a second tap turns the ping you just made into a warning (!), as in Siege
+		if os.clock() - pinged < PING_AGAIN then pinged = -1; remotes:WaitForChild("Ping"):FireServer("Danger"); return end
 		local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {plr.Character, cam, _G.CamsOpen and workspace:FindFirstChild("Gadgets") or nil}; rp.FilterType = Enum.RaycastFilterType.Exclude -- (not the drone you look out of)
 		local res = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * 400, rp)
-		if res then remotes:WaitForChild("Ping"):FireServer(res.Position) end
+		if res then pinged = os.clock(); remotes:WaitForChild("Ping"):FireServer(res.Position) end
 		return
 	end
+	if plr:GetAttribute("Downed") then return end -- on the floor: crawling is all there is
 	if _G.CamsOpen or _G.GadgetBusy then return end -- watching a camera / setting something up
 	if _G.Rappelling and (Binds.is(input, "Sprint") or Binds.is(input, "Crouch") or Binds.is(input, "Prone")) then return end -- RappelClient's
 	if Binds.is(input, "Sprint") then
@@ -283,6 +302,21 @@ local function bodyHeight(hum, dt)
 	if body.hip.x ~= body.hipTo then hip.till = os.clock() + 2 elseif stance == "Stand" and os.clock() > hip.till then hip = nil end
 	return was
 end
+-- The body moves in physics steps, 240 a second, so in one frame it covers three of them and in the next five: the ground went by
+-- a quarter faster and slower from frame to frame, and walking looked jittery at a steady 60 FPS (measured: 0.15 to 0.35 studs a frame).
+-- The view moves at the body's speed instead and is drawn gently to where the body really is, a few hundredths of a stud away.
+local calm = {dt = 1 / 60} -- {at (without height), root, dt = how long a frame usually takes}
+local CALM, CALM_MAX = 8, 0.3
+local function steady(root, v, dt, off) -- how far the view is from the body, along the ground
+	local at = Vector3.new(root.Position.X, 0, root.Position.Z)
+	if dt < calm.dt * 1.6 then calm.dt += (dt - calm.dt) * 0.08; dt = calm.dt end -- (frames are shown evenly, whatever each one took)
+	if off or calm.root ~= root or (calm.at - at).Magnitude > 2 then calm.at = at; calm.root = root; return Vector3.zero end
+	calm.at += v * dt
+	calm.at += (at - calm.at) * (1 - math.exp(-CALM * dt))
+	local gap = calm.at - at
+	if gap.Magnitude > CALM_MAX then gap = gap.Unit * CALM_MAX; calm.at = at + gap end
+	return gap
+end
 local aimK = {x = 0, v = 0}
 function eyes(char, hum, root, dt)
 	local ride = bodyHeight(hum, dt)
@@ -299,7 +333,9 @@ function eyes(char, hum, root, dt)
 	end
 	local under = root.Size.Y / 2 + (hum.RigType == Enum.HumanoidRigType.R15 and 0 or 2) + ride
 	local at, look = root.Position.Y - under, false
-	if hip and not busy and os.clock() < hip.till - 1.7 then -- on its way between stances the body trails behind HipHeight: look for the floor itself
+	-- On its way between stances the body trails behind HipHeight, and riding that low it keeps bobbing a little as it goes along:
+	-- crouched, the view rests on the floor itself, not on the body
+	if not busy and (stance == "Crouch" or hip and os.clock() < hip.till - 1.7) then
 		local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude; p.RespectCanCollide = true; p.FilterDescendantsInstances = {char, cam}
 		local sum, n = 0, 0
 		for i = -2, 2 do -- (across the body, so a flight of stairs is a slope and not a row of jumps)
@@ -310,8 +346,10 @@ function eyes(char, hum, root, dt)
 	end
 	local floor = body:Floor(at, dt, busy, look)
 	local y = floor + body.y + body.b + vault.y - root.Position.Y - headOver(hum, root)
-	-- (GadgetKneel: GadgetClient, bending down to set up a shield; RopeDip: RappelClient, landing and running on a rope)
-	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0) - (_G.RopeDip or 0), -push) + body.gait.cam
+	-- (GadgetKneel: GadgetClient, bending down to set up a shield; RopeDip: RappelClient, landing and running on a rope;
+	-- ReviveKneel: DownedClient, beside a teammate)
+	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0) - (_G.RopeDip or 0) - (_G.ReviveKneel or 0), -push) + body.gait.cam
+		+ root.CFrame:VectorToObjectSpace(steady(root, Vector3.new(v.X, 0, v.Z), dt, busy or root.Anchored))
 end
 RunService:BindToRenderStep("MechEyes", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	dt = math.min(dt, 0.1)
@@ -357,7 +395,8 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 		if sprinting then want = setting("SprintSpeed", MOVE.Sprint) * (plr:GetAttribute("GunMove") or 1)
 		elseif Binds.down("SlowWalk") and not free then want *= MOVE.Slow end
 		if _G.MechSlow then want = math.min(want, walk) * _G.MechSlow; sprinting = false end -- in barbed wire
-		if plr:GetAttribute("MatchBusy") or _G.CamsOpen or _G.GadgetBusy then want = 0; sprinting = false end -- planting / disabling the defuser
+		if plr:GetAttribute("Downed") then want = _G.HoldingWound and 0 or MOVE.Downed; sprinting = false
+		elseif plr:GetAttribute("MatchBusy") or _G.CamsOpen or _G.GadgetBusy then want = 0; sprinting = false end -- planting / disabling the defuser, reviving
 		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
 		-- footsteps follow how fast you're actually moving: Roblox's step loop is tuned for 16 studs/s
 		-- at PlaybackSpeed 1.85, so scale its rate by speed and make slow movement quieter
@@ -400,7 +439,18 @@ _G.CrouchDown = function() -- back down after standing up for something (Reinfor
 	if stance ~= "Stand" or sprinting then return end
 	stance = "Crouch"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance)
 end
+-- down but not out (Downed on the server): flat on the floor, then up into a crouch once you're helped
+plr:GetAttributeChangedSignal("Downed"):Connect(function()
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return end
+	if plr:GetAttribute("Downed") then stance = "Prone"; sprinting = false; lean = 0
+	elseif roomFor("Crouch") then stance = "Crouch" end
+	plr:SetAttribute("Stance", stance); updateStatus()
+	if not plr:GetAttribute("Downed") then remotes:WaitForChild("Stance"):FireServer(stance) end -- (going down, the server does it)
+end)
 _G.StandUp = function() -- on your feet, if there's room (RappelClient)
+	if plr:GetAttribute("Downed") then return false end
 	if stance == "Stand" then return true end
 	if not roomFor("Stand") then return false end
 	stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance)
@@ -425,7 +475,7 @@ local PPS = game:GetService("ProximityPromptService")
 local function leftText(pr)
 	if pr.Name == "ReinforcePrompt" then
 		local n = plr:GetAttribute("ReinforcementsLeft") or 0
-		pr.ActionText = (n < 0) and "Reinforce (unlimited)" or plr:GetAttribute("MatchRole") == "Attack" and "Defenders only" or ("Reinforce (" .. n .. " left)")
+		pr.ActionText = (n < 0) and "Reinforce (unlimited)" or ("Reinforce (" .. n .. " left)")
 	end
 end
 PPS.PromptShown:Connect(leftText)
@@ -685,6 +735,7 @@ end
 local vaultHand, vaultRig
 RunService:BindToRenderStep("VaultHand", Enum.RenderPriority.Camera.Value + 5, function()
 	local pose, cf = vault:Hand(cam.CFrame)
+	if not pose and _G.RopeHand then pose, cf = "Open", _G.RopeHand end -- on the roof's edge (RappelClient)
 	_G.VaultHand = pose and true or nil
 	if not pose or _G.CamsOpen then
 		if vaultHand then vaultHand:Destroy(); vaultHand, vaultRig = nil, nil end

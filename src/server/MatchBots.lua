@@ -111,6 +111,7 @@ function M.there(model)
 	local d = b.goal.pos - b.root.Position
 	return flat(d).Magnitude <= b.goal.reach and math.abs(d.Y) < 5
 end
+function M.fighting(model) local b = brains[model]; return b ~= nil and b.target ~= nil end
 function M.busy(model, on, look) -- planting / disabling: hands full
 	local b = brains[model]
 	if b then b.isBusy = on; b.busyLook = look end

@@ -1,6 +1,6 @@
 # The two operators, original designs.
 # Attacker: slate jacket, ash-grey trousers, slim plate carrier, high-cut helmet with a headset, shooting glasses over a scarf,
-# a small pack with bolt cutters. Orange marks. Defender: brown canvas over khaki, heavy vest with a tall collar, shoulder and
+# no pack. Orange marks. Defender: brown canvas over khaki, heavy vest with a tall collar, shoulder and
 # shin guards, covered helmet, goggles and a half mask, a pry bar across the back. Blue marks.
 # Run: python3 tools/models/operators.py [names] [-q]     (-c: only a quick look at the shapes, nothing written)
 # Each piece is made round its own joint, bone along -Y, facing -Z, so Guns/Operator can pose it. 5.3 studs tall.
@@ -210,12 +210,7 @@ def torso(M, who):
         for s in (-1, 1):
             p.box(M['poly'], (.115, .06, .028), (s * .235, 1.015, -.375), .010, (20, 0, 0)); p.box(M['web'], (.10, .10, .014), (s * .235, 1.12, -.335), .004, (38, 0, 0))
             pouch(p, M, (.17, .24, .09), (s * .525, .36, .02), yaw=-s * 90, tris=170) if s < 0 else p.box(M['web'], (.03, .30, .16), (s * .495, .37, .0), .008)
-        # pack, with bolt cutters strapped on
-        f = field((-.36, .12, .30), (.36, 1.16, .72), .017); x, y, z = xyz(f); f.join(f.box((0, .62, .47), X, Y, Z, (.27, .43, .115), .09) - .02 * np.cos(x * 5), 0); f.join(f.box((0, .42, .575), X, Y, Z, (.205, .20, .065), .05), .015); groove(f, np.maximum(np.abs(y - .74 - .05 * np.cos(x * 7)), .5 - z), .008, .012); groove(f, z - .47, .008, .010); groove(f, np.maximum(np.abs(y - .53), .55 - z), .007, .010); f.d += .007 * np.sin(y * 24 + 4 * np.sin(x * 7)); p.sdf(M['pouch'], f, 620)
-        for s in (-1, 1): p.tube(M['web'], [(s * .16, 1.03, .50), (s * .165, .82, .600), (s * .165, .64, .605)], .014, 4); p.box(M['poly'], (.05, .06, .03), (s * .165, .67, .615), .008)
-        p.box(M['team'], (.10, .05, .010), (0, .90, .588), .003); p.box(M['pale'], (.06, .010, .005), (0, .90, .594), 0)
-        for s in (-1, 1): p.tube(M['steel'], [(-.015 + s * .015, .40, .665), (-.02 + s * .035, .62, .655), (-.02 + s * .06, .86, .635)], .017); p.tube(M['team'], [(-.02 + s * .06, .84, .637), (-.02 + s * .063, .98, .625), (-.02 + s * .06, 1.12, .61)], .024, 8)
-        p.box(M['steel'], (.10, .10, .035), (-.015, .36, .665), .012, (-3, 0, 0)); p.box(M['steel'], (.035, .10, .03), (-.045, .27, .668), .010, (0, 0, -8)); p.box(M['steel'], (.035, .10, .03), (.015, .27, .668), .010, (0, 0, 8)); p.box(M['web'], (.26, .035, .014), (-.02, .46, .682), .004); p.box(M['web'], (.30, .035, .014), (-.02, .80, .658), .004)
+        # (no pack on his back: Mark, Dec 26)
     else:
         out = rect(x, y - .60, .42, .51, .08); out = smax(out, (np.abs(x) - .42) + np.clip((y - .84), 0, 1) * .45, .03)
         plate = lambda s: smax(np.abs(bend - s * .345) - .062, out, .05); f.join(plate(-1), 0); f.join(plate(1), 0); f.p = P0

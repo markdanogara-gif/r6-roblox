@@ -300,11 +300,8 @@ local function spawnBots(team, spots)
 		Bots.add(bot, roleOf(team))
 		table.insert(round.bots, bot)
 		humOf(bot).Died:Connect(function()
-			for _, p in ipairs(bot:GetChildren()) do
-				if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Color = Color3.fromRGB(120, 40, 40) end
-			end
 			botOut(bot)
-			task.delay(3, function() bot:Destroy() end)
+			task.delay(5, function() bot:Destroy() end) -- out of the way until then (MechanicsServer)
 		end)
 	end
 end

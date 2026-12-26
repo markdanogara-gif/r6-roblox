@@ -332,8 +332,7 @@ local function spawnDummy(spot)
 	d:PivotTo(spot.CFrame * CFrame.new(0, 3, 0))
 	d.Parent = workspace
 	d.Humanoid.Died:Connect(function()
-		for _, p in ipairs(d:GetChildren()) do if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Color = Color3.fromRGB(120,40,40) end end
-		task.wait(3)
+		task.wait(5) -- as long as his body lies there (OperatorClient)
 		d:Destroy()
 		if spot:IsDescendantOf(workspace) and not inMatch() then spawnDummy(spot) end
 	end)
@@ -537,6 +536,37 @@ local function refill(p)
 end
 Players.PlayerAdded:Connect(function(p) refill(p); p.CharacterAdded:Connect(function() refill(p) end) end)
 for _, p in ipairs(Players:GetPlayers()) do refill(p); p.CharacterAdded:Connect(function() refill(p) end) end
+
+-- ===== the dead are in nobody's way =====
+-- The body you see falls on each player's own screen (OperatorClient) and is only drawn. The character it came from is taken out
+-- of the world the moment it dies: fixed where it is, and nothing touches it, stands on it, is stopped by it or sees it: people,
+-- bots, bullets, grenades, gadgets, drones. It gets a collision group of its own because a dying Humanoid turns its limbs' CanCollide
+-- back on. Players', match bots' and targets' characters alike.
+do
+	local PS = game:GetService("PhysicsService")
+	if not PS:IsCollisionGroupRegistered("Corpse") then PS:RegisterCollisionGroup("Corpse") end
+	local function apart()
+		for _, g in ipairs(PS:GetRegisteredCollisionGroups()) do PS:CollisionGroupSetCollidable("Corpse", g.name, false) end
+	end
+	apart()
+	local function layDown(h)
+		local char = h.Parent
+		if not char then return end
+		apart() -- (a group may have been added since)
+		h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff; h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		local block = not Players:GetPlayerFromCharacter(char) -- targets and bots are plain blocks underneath: never seen, even by who's too far off to be shown the fall
+		local function out(d)
+			if not d:IsA("BasePart") then return end
+			d.Anchored = true; d.CanCollide = false; d.CanQuery = false; d.CanTouch = false; d.CollisionGroup = "Corpse"
+			if block then d.Transparency = 1 end
+		end
+		for _, d in ipairs(char:GetDescendants()) do out(d) end
+		char.DescendantAdded:Connect(out)
+	end
+	local function watch(d) if d:IsA("Humanoid") then d.Died:Connect(function() layDown(d) end) end end
+	workspace.DescendantAdded:Connect(watch)
+	for _, d in ipairs(workspace:GetDescendants()) do watch(d) end
+end
 
 -- ===== lean + stance (body pose) =====
 -- Players don't see this body (OperatorClient draws an operator over it), but it's what bullets hit and what bumps into things.

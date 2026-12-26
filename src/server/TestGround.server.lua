@@ -57,10 +57,7 @@ local function nextFloor()
 		d.Humanoid.Died:Connect(function()
 			if run ~= mine then return end
 			CS:RemoveTag(d, "HouseTarget")
-			for _, p in ipairs(d:GetChildren()) do
-				if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Color = Color3.fromRGB(120, 40, 40); p.CanCollide = false end
-			end
-			task.delay(1.5, function() d:Destroy() end)
+			task.delay(5, function() d:Destroy() end) -- out of the way until then (MechanicsServer)
 			left -= 1
 			MS:SetAttribute("HouseLeft", left)
 			if left == 0 then nextFloor() end

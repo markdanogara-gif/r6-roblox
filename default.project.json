@@ -78,6 +78,7 @@
         "WallClient": { "$path": "src/client/WallClient.client.lua" },
         "GlassClient": { "$path": "src/client/GlassClient.client.lua" },
         "GadgetClient": { "$path": "src/client/GadgetClient.client.lua" },
+        "GadgetBodies": { "$path": "src/client/GadgetBodies.client.lua" },
         "CameraClient": { "$path": "src/client/CameraClient.client.lua" },
         "RappelClient": { "$path": "src/client/RappelClient.client.lua" },
         "OperatorClient": { "$path": "src/client/OperatorClient.client.lua" },

@@ -25,6 +25,7 @@ local UNFOLD_A, UNFOLD_B = 0.1, 0.78
 
 local equipped, holdT, vm, vmList, rig = false, nil, nil, nil, nil
 local shownK = 0
+local placed -- it has just been pressed on: {frame, t0}. It stays there in your hands' version until the server's one is up
 local function show()
 	if not equipped then plr:SetAttribute("AmmoText", ""); return end
 	if plr:GetAttribute("Has_Breach") == 0 and not plr:GetAttribute("ChargePlanted") then plr:SetAttribute("AmmoText", "BREACH CHARGE: none left"); return end
@@ -69,6 +70,7 @@ end
 local function away()
 	if not equipped then return end
 	equipped = false; cancelHold(); show()
+	placed = nil; _G.PlaceStep = nil
 	if vm then vm:Destroy(); vm = nil end
 end
 tool.Equipped:Connect(function()
@@ -76,14 +78,14 @@ tool.Equipped:Connect(function()
 	equipped = true; show()
 	Sfx.Play("BreachEquip", plr.Character and plr.Character:FindFirstChild("Head"))
 	vm, vmList, rig = buildVM()
-	shownK = 0
+	shownK = 0; placed = nil
 	local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
 	if hum then hum.Died:Once(away) end -- dying doesn't unequip it
 end)
 tool.Unequipped:Connect(away)
 UIS.InputBegan:Connect(function(i, gp)
 	if gp or not equipped or blocked() then return end
-	if Binds.is(i, "Fire") and not plr:GetAttribute("ChargePlanted") and plr:GetAttribute("Has_Breach") ~= 0 and not holdT and surfaceAhead() then
+	if Binds.is(i, "Fire") and not plr:GetAttribute("ChargePlanted") and plr:GetAttribute("Has_Breach") ~= 0 and not holdT and not placed and surfaceAhead() then
 		holdT = os.clock(); stage = 0; holdSounds = {}
 	end
 end)
@@ -107,20 +109,22 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	-- shown values follow the hold, easing back quickly when you let go
-	if holdT then shownK = k else shownK = math.max(0, shownK - dt * 2.5) end
+	if placed and (plr:GetAttribute("ChargePlanted") or os.clock() - placed.t0 > 1.2) then placed = nil; shownK = 0 end -- (or the server said no)
+	if placed then shownK = 1 elseif holdT then shownK = k else shownK = math.max(0, shownK - dt * 2.5) end
 	local u = math.clamp((shownK - UNFOLD_A) / (UNFOLD_B - UNFOLD_A), 0, 1)
 	local press = ease((shownK - UNFOLD_B) / (1 - UNFOLD_B))
 	-- folded: low right, tilted, igniter side facing you; unfolding: comes up to the centre, upright;
 	-- press: pushed forward onto the surface you're looking at
 	local folded = CFrame.new(0.55, -0.75, -1.6) * CFrame.Angles(math.rad(-35), math.rad(-18), math.rad(8))
 	local open = CFrame.new(0, -0.55, -2.2) * CFrame.Angles(math.rad(-8), 0, 0)
-	local wallD = hit and math.clamp((hit.Position - cam.CFrame.Position).Magnitude - 0.05, 0.9, 3.2) or 3.2
-	local pressed = CFrame.new(0, -0.45, -wallD)
+	local wall = placed and placed.frame or hit and BC.Frame(hit.Position, hit.Normal, cam.CFrame.LookVector)
+	local far = wall and (wall.Position - cam.CFrame.Position).Magnitude or 0
+	_G.PlaceStep = holdT and k > 0.3 and math.clamp(far + (_G.PlaceStepped or 0) - 2.4, 0, 2.2) or placed and _G.PlaceStep or nil -- a step in, so the hands get there (GadgetClient)
 	local rel = lerpCF(folded, open, ease(u * 1.6))
-	if press > 0 then rel = lerpCF(rel, pressed, press) end
 	local frame = cam.CFrame * rel
+	if press > 0 and wall then frame = lerpCF(frame, wall, press) end -- ends up exactly where it's placed
 	-- once it's on the wall there's nothing left in your hands
-	local hide = (plr:GetAttribute("ChargePlanted") or plr:GetAttribute("Has_Breach") == 0) and 1 or 0
+	local hide = not placed and (plr:GetAttribute("ChargePlanted") or plr:GetAttribute("Has_Breach") == 0) and 1 or 0
 	for _, d in ipairs(vm:GetDescendants()) do
 		if d:IsA("BasePart") then d.LocalTransparencyModifier = hide elseif d:IsA("SurfaceGui") then d.Enabled = hide == 0 end
 	end
@@ -138,6 +142,6 @@ RunService.RenderStepped:Connect(function(dt)
 		holdT = nil; holdSounds = {} -- placed: let this hold's sounds finish
 		remotes.Plant:FireServer(cam.CFrame.Position, cam.CFrame.LookVector)
 		cue("BreachStick")
-		shownK = 0
+		placed = {frame = frame, t0 = os.clock()}
 	end
 end)

@@ -506,7 +506,7 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 end)
 
 -- ===== breach charge =====
--- Placed by holding Interact for BreachCharge.PLACE_TIME (2 s) with the charge out; the client plays the
+-- Placed by holding Fire for BreachCharge.PLACE_TIME (2 s) with the charge out; the client plays the
 -- fold-out animation in your hands, then this puts the unfolded charge flat on the surface.
 local BC = require(RS:WaitForChild("Guns"):WaitForChild("BreachCharge"))
 remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
@@ -519,13 +519,7 @@ remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 	if not res or res.Instance:FindFirstAncestorOfClass("Model") and res.Instance:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return end
 	if left > 0 then plr:SetAttribute("Has_Breach", left - 1) end
 	local n = res.Normal
-	-- +Z of the charge points out of the surface; on floors/ceilings (hatches) "up" follows your aim
-	local up = Vector3.yAxis
-	if math.abs(n.Y) > 0.9 then
-		up = Vector3.new(dir.X, 0, dir.Z)
-		up = up.Magnitude > 0.01 and up.Unit or Vector3.zAxis
-	end
-	local frame = CFrame.lookAt(res.Position + n * 0.01, res.Position - n, up)
+	local frame = BC.Frame(res.Position, n, dir)
 	local c, list = BC.Build(true)
 	c.Name = "BreachCharge"
 	BC.Pose(list, frame, 1)

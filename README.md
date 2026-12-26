@@ -19,6 +19,9 @@ Scripts for the Siege-style Roblox game, synced into Roblox Studio with [Rojo](h
 1. Create the file (`.server.lua` = Script, `.client.lua` = LocalScript, `.lua` = ModuleScript).
 2. Add an entry for it in `default.project.json`.
 
+## For AI assistants
+Read `AGENTS.md` first, then `docs/handoff.md`.
+
 ## Daily use
 1. Open Testing map 1 in Studio.
 2. Double-click `start-rojo.bat` (needs `rojo.exe` in this folder).

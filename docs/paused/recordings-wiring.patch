@@ -1,0 +1,84 @@
+diff --git a/src/client/GadgetClient.client.lua b/src/client/GadgetClient.client.lua
+index 3ac8e65..92d2bbe 100644
+--- a/src/client/GadgetClient.client.lua
++++ b/src/client/GadgetClient.client.lua
+@@ -127,7 +127,7 @@ end
+ -- press it on; then the right hand sets the igniter. It never folds and doesn't move again once it's on.
+ local TOUCH, FLAT, PALMS, SWITCH = 0.62, 0.85, 1.0, 1.62 -- seconds: top edge meets the wall, flat, palms on, igniter pressed
+ -- its sound starts so that the first press in it is heard as it goes flat (0.55 s into Mark's recording, 0.3 s into the borrowed one)
+-local SOUND_AT = FLAT - (Sfx.IDS and Sfx.IDS.HardBreachPlace and 0.55 or 0.3)
++local SOUND_AT = FLAT - (Sfx.fileId("hardbreach-place") and 0.55 or 0.3)
+ local function breachFrame(carried, to, t)
+ 	local near = to * CF(0, 0, 0.36) * ANG(rad(-9), 0, 0)
+ 	return carried:Lerp(near, ease(t / TOUCH)):Lerp(to, ease((t - TOUCH) / (FLAT - TOUCH)))
+@@ -281,6 +281,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
+ 		k = math.min(1, t / info.Time)
+ 		if h.look:Dot((cam.CFrame * ANG(-dip, 0, 0)).LookVector) < 0.8 or (h.origin - cam.CFrame.Position - V(0, kneel, 0) + way * step).Magnitude > 2
+ 			or not Binds.down("Fire") then stop(); return end -- (a release can go missing when the window loses focus)
++		if kind == "HardBreach" and not h.handled then h.handled = true; Sfx.Play("HardBreachHandle", h.frame.Position) end
+ 		if not h.sounded and t >= (kind == "HardBreach" and SOUND_AT or 0) then h.sounded = true; h.sound = Sfx.Play(kind .. "Place", h.frame.Position) end
+ 		local to = h.frame * (kind == "Wire" and CF(0, 0.32, 0) or CFrame.identity)
+ 		if kind == "Shield" then frame = shieldFrame(view, carried, to, t)
+diff --git a/src/shared/Sfx.lua b/src/shared/Sfx.lua
+index 708bd49..2ff6211 100644
+--- a/src/shared/Sfx.lua
++++ b/src/shared/Sfx.lua
+@@ -88,8 +88,8 @@ S.CUES = {
+ 	DefuserHack  = {fallback = {9118139616, 9118139573, 9118131995}, vol = 0.9, roll = MID, pv = 0.06}, -- a defender's device clipped on
+ 	DefuserSet   = {synth = {"defuser-set"}, fallback = {9117060548}, vol = 1.0, roll = MID},        -- planted
+ 	DefuserBeep  = {synth = {"defuser-beep"}, fallback = {9114234404}, vol = 1.0, roll = {14, 150}}, -- once planted, quicker towards the end
+-	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...). Until
+-	-- then, and for the rest, sounds of the real thing from Roblox's own library (ProSoundEffects). Never the frag's, flashbang's
++	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's own recordings (files = ...); they are never swapped
++	-- for others unless Mark asks. The rest have sounds of the real thing from Roblox's own library (ProSoundEffects). Never the frag's, flashbang's
+ 	-- or breach charge's own sounds (Mark, Dec 26), except the impact grenade's bang and the hard breach's =====
+ 	SmokeEquip  = {files = {"smoke-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113260699, 9113260210}},
+ 	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.8, roll = NEAR, client = true, fallback = {9120709477, 9120709480}},
+@@ -98,6 +98,7 @@ S.CUES = {
+ 	SmokeRoll   = {vol = 0.45, roll = MID, pv = 0.05, fallback = {9113705009}},
+ 	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.1, roll = {14, 140}}, -- Mark's Smoke grenade.wav: the gas bursting out. Nothing stands in for it (Mark)
+ 	HardBreachEquip  = {files = {"hardbreach-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113241598, 9113241463}},
++	HardBreachHandle = {files = {"hardbreach-handle"}, vol = 0.9, roll = NEAR, client = true}, -- brought up to the wall
+ 	HardBreachPlace  = {files = {"hardbreach-place"}, vol = 1.0, roll = MID, client = true, fallback = {9118266789, 9118266553}},
+ 	HardBreachSet    = {vol = 1.0, roll = MID, fallback = {9116673678}},
+ 	HardBreachArm    = {files = {"hardbreach-arm"}, vol = 1.0, roll = MID, fallback = {9125388626}},
+@@ -109,8 +110,8 @@ S.CUES = {
+ 	ClaymoreArm    = {files = {"claymore-arm"}, vol = 1.0, roll = MID, fallback = {9117060347}},
+ 	ClaymoreTrip   = {vol = 1.0, roll = MID, fallback = {9118138192}},
+ 	ClaymoreBlast  = {vol = 1.3, roll = FAR, loud = true, pitch = 1.1, fallback = {3149249837}},
+-	-- drone: small electric motors, plastic on the floor. Never a grenade's sounds (Mark). Sounds from Roblox's own library
+-	-- (ProSoundEffects) until the recordings are imported
++	-- drone: small electric motors, plastic on the floor. Never a grenade's sounds (Mark). Getting it out and throwing it are Mark's
++	-- recordings, the rest is from Roblox's own library (ProSoundEffects)
+ 	DroneReady = {files = {"drone-ready"}, vol = 0.7, roll = NEAR, client = true, fallback = {9119291341}},
+ 	DroneThrow = {files = {"drone-throw"}, vol = 0.6, roll = MID, client = true, fallback = {9120718279}},
+ 	DroneLand  = {synth = {"drone-land"}, vol = 0.8, roll = MID, client = true, pv = 0.06, fallback = {9117556114, 9117558803}},
+@@ -168,11 +169,17 @@ S.IDS = {
+ 		135232841942131, 133029742630054},
+ 	-- Mark's barricade recordings (imported Dec 21 as the original .wav files, full length; checked by name)
+ 	BarricadeBuild = {86227861196090}, BarricadeRemove = {132246202233641},
+-	-- flash-bounce-2 and the claymore / smoke / hard breach / drone files: not found in Mark's uploads yet
+ }
+ 
+--- file name -> uploaded id, for everything imported from now on
++-- file name -> uploaded id (Mark's recordings, imported Dec 26, each checked by name). A cue that names files plays only those listed
++-- here, so all three flash bounces are.
+ S.FILE_IDS = {
++	["smoke-equip"] = 87981345635176, ["smoke-throw"] = 136948102216221, ["smoke-deploy"] = 82825409756192,
++	["hardbreach-equip"] = 110979957074217, ["hardbreach-handle"] = 86140446692960, ["hardbreach-place"] = 113193627046910,
++	["hardbreach-arm"] = 109718974877970, ["hardbreach-burn"] = 102031703975710, ["hardbreach-blast"] = 126619274936384,
++	["claymore-equip"] = 92276985724471, ["claymore-place"] = 84967172798270, ["claymore-settle"] = 130428186659642, ["claymore-arm"] = 94819507361137,
++	["drone-ready"] = 114235528011569, ["drone-throw"] = 121893621560558,
++	["flash-bounce-1"] = 114635677930807, ["flash-bounce-2"] = 124517743297150, ["flash-bounce-3"] = 92157395557550,
+ }
+ 
+ -- Measured from the files (tools/measure_audio.py). START = quiet run-up to skip so a sound lands on its event; GAIN = how
+@@ -191,7 +198,7 @@ S.GAIN = {
+ }
+ S.FILE_START = {["frag-explode"] = 0.04, ["hardbreach-blast"] = 0.085, ["hardbreach-place"] = 0.1, ["drone-ready"] = 0.11, ["drone-throw"] = 0.1, ["claymore-place"] = 0.05,
+ 	["claymore-arm"] = 0.04, ["hardbreach-arm"] = 0.07}
+-S.FILE_GAIN = {["smoke-equip"] = 3, ["smoke-throw"] = 2.5, ["hardbreach-equip"] = 4, ["hardbreach-place"] = 1.6, ["hardbreach-arm"] = 1.8, ["claymore-equip"] = 2.4,
++S.FILE_GAIN = {["smoke-equip"] = 3, ["smoke-throw"] = 2.5, ["hardbreach-equip"] = 4, ["hardbreach-handle"] = 2.4, ["hardbreach-place"] = 1.6, ["hardbreach-arm"] = 1.8, ["claymore-equip"] = 2.4,
+ 	["claymore-settle"] = 2.4, ["claymore-arm"] = 2, ["drone-ready"] = 2, ["flash-bounce-2"] = 4}
+ -- borrowed one-offs that other scripts still make themselves (the reinforcement); loaded up front so the first one isn't late
+ S.PRELOAD = {9116785204, 9116673944, 9113451892, 9118047781, 9114854551, 9116673771}

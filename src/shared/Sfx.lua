@@ -91,11 +91,12 @@ S.CUES = {
 	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...). Until
 	-- then, and for the rest, sounds of the real thing from Roblox's own library (ProSoundEffects). Never the frag's, flashbang's
 	-- or breach charge's own sounds (Mark, Dec 26), except the impact grenade's bang and the hard breach's =====
-	SmokeEquip  = {files = {"smoke-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113260699, 9113260210}},
-	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.8, roll = NEAR, client = true, fallback = {9120709477, 9120709480}},
-	SmokeImpact = {vol = 0.8, roll = MID, pv = 0.04, fallback = {9113704665}},
-	SmokeBounce = {vol = 0.6, roll = MID, pv = 0.07, fallback = {9113704665, 9113704798}},
-	SmokeRoll   = {vol = 0.45, roll = MID, pv = 0.05, fallback = {9113705009}},
+	-- the smoke's metal clanks are Mark's flashbang recordings: asked for back, so keep them (Dec 26)
+	SmokeEquip  = {files = {"smoke-equip"}, vol = 1.0, roll = NEAR, client = true, fallback = {100746223856628}},
+	SmokeThrow  = {files = {"smoke-throw"}, vol = 0.9, roll = NEAR, client = true, fallback = {92790130135371}},
+	SmokeImpact = {vol = 1.0, roll = MID, fallback = {116680105100332}},
+	SmokeBounce = {vol = 1.0, roll = MID, pv = 0.05, fallback = {114635677930807, 92157395557550}},
+	SmokeRoll   = {vol = 0.45, roll = MID, pv = 0.05, fallback = {92157395557550}},
 	SmokeDeploy = {files = {"smoke-deploy"}, vol = 1.1, roll = {14, 140}}, -- Mark's Smoke grenade.wav: the gas bursting out. Nothing stands in for it (Mark)
 	HardBreachEquip  = {files = {"hardbreach-equip"}, vol = 0.9, roll = NEAR, client = true, fallback = {9113241598, 9113241463}},
 	HardBreachPlace  = {files = {"hardbreach-place"}, vol = 1.0, roll = MID, client = true, fallback = {9118266789, 9118266553}},

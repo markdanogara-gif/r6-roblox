@@ -33,6 +33,7 @@ local order = 0
 local function training() return MS:GetAttribute("Mode") ~= "Match" end
 local function sideOf(plr) return not plr:GetAttribute("InMenu") and plr:GetAttribute("TestSide") or nil end
 local function alive(char) local h = char and char:FindFirstChildOfClass("Humanoid"); return h ~= nil and h.Health > 0 end
+local function able(char) return alive(char) and not char:GetAttribute("Downed") end -- (Downed: nothing in their hands)
 local function chars()
 	local t = {}
 	for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(t, p.Character) end end
@@ -434,7 +435,7 @@ end
 -- ===== nitro cell =====
 local lastSet = {}
 local function setOffC4(plr)
-	if not sideOf(plr) or not alive(plr.Character) then return end -- nobody left to press it
+	if not sideOf(plr) or not able(plr.Character) then return end -- nobody left to press it
 	if lastSet[plr] and os.clock() - lastSet[plr] < 0.25 then return end
 	lastSet[plr] = os.clock()
 	local grab = inAir[plr]
@@ -537,7 +538,7 @@ use.OnServerEvent:Connect(function(plr, what, kind, origin, dir)
 	end
 	if what ~= "Place" or not INFO[kind] or INFO[kind].way ~= "Place" then return end
 	local side, char = sideOf(plr), plr.Character
-	if not side or not alive(char) or plr:GetAttribute("MatchFrozen") or (plr:GetAttribute(L.CountAttr(kind)) or 0) == 0 then return end
+	if not side or not able(char) or plr:GetAttribute("MatchFrozen") or (plr:GetAttribute(L.CountAttr(kind)) or 0) == 0 then return end
 	if lastPlace[plr] and os.clock() - lastPlace[plr] < INFO[kind].Time * 0.7 then return end -- it takes that long to set up
 	if not finite(origin) or not finite(dir) or dir.Magnitude < 0.5 then return end
 	origin = handOf(char, origin)
@@ -721,7 +722,7 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 	local I = INFO.Drone
 	if what == "Throw" then
 		local char = plr.Character
-		if sideOf(plr) ~= "Attack" or not alive(char) or not finite(a) or not finite(b) or b.Magnitude < 0.5 then return end
+		if sideOf(plr) ~= "Attack" or not able(char) or not finite(a) or not finite(b) or b.Magnitude < 0.5 then return end
 		if lastDrone[plr] and os.clock() - lastDrone[plr] < 0.8 then return end
 		if not training() and (dronesUsed[plr] or 0) >= I.keep then return end
 		lastDrone[plr] = os.clock()

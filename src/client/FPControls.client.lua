@@ -101,6 +101,7 @@ local MOVE = {
 	Slow = 0.5,     -- hold Alt
 	Crouch = 0.55,
 	Prone = 0.25,
+	Downed = 1.8,   -- studs/s, crawling with a wound (an estimate: no figure is published)
 }
 local function setting(name, default) if plr:GetAttribute("MatchRole") then return default end; local v = plr:GetAttribute(name); return (type(v) == "number") and v or default end
 local sprinting = false
@@ -221,6 +222,7 @@ UIS.InputBegan:Connect(function(input, gp)
 		if res then remotes:WaitForChild("Ping"):FireServer(res.Position) end
 		return
 	end
+	if plr:GetAttribute("Downed") then return end -- on the floor: crawling is all there is
 	if _G.CamsOpen or _G.GadgetBusy then return end -- watching a camera / setting something up
 	if _G.Rappelling and (Binds.is(input, "Sprint") or Binds.is(input, "Crouch") or Binds.is(input, "Prone")) then return end -- RappelClient's
 	if Binds.is(input, "Sprint") then
@@ -310,8 +312,9 @@ function eyes(char, hum, root, dt)
 	end
 	local floor = body:Floor(at, dt, busy, look)
 	local y = floor + body.y + body.b + vault.y - root.Position.Y - headOver(hum, root)
-	-- (GadgetKneel: GadgetClient, bending down to set up a shield; RopeDip: RappelClient, landing and running on a rope)
-	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0) - (_G.RopeDip or 0), -push) + body.gait.cam
+	-- (GadgetKneel: GadgetClient, bending down to set up a shield; RopeDip: RappelClient, landing and running on a rope;
+	-- ReviveKneel: DownedClient, beside a teammate)
+	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0) - (_G.RopeDip or 0) - (_G.ReviveKneel or 0), -push) + body.gait.cam
 end
 RunService:BindToRenderStep("MechEyes", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	dt = math.min(dt, 0.1)
@@ -357,7 +360,8 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 		if sprinting then want = setting("SprintSpeed", MOVE.Sprint) * (plr:GetAttribute("GunMove") or 1)
 		elseif Binds.down("SlowWalk") and not free then want *= MOVE.Slow end
 		if _G.MechSlow then want = math.min(want, walk) * _G.MechSlow; sprinting = false end -- in barbed wire
-		if plr:GetAttribute("MatchBusy") or _G.CamsOpen or _G.GadgetBusy then want = 0; sprinting = false end -- planting / disabling the defuser
+		if plr:GetAttribute("Downed") then want = _G.HoldingWound and 0 or MOVE.Downed; sprinting = false
+		elseif plr:GetAttribute("MatchBusy") or _G.CamsOpen or _G.GadgetBusy then want = 0; sprinting = false end -- planting / disabling the defuser, reviving
 		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
 		-- footsteps follow how fast you're actually moving: Roblox's step loop is tuned for 16 studs/s
 		-- at PlaybackSpeed 1.85, so scale its rate by speed and make slow movement quieter
@@ -400,7 +404,18 @@ _G.CrouchDown = function() -- back down after standing up for something (Reinfor
 	if stance ~= "Stand" or sprinting then return end
 	stance = "Crouch"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance)
 end
+-- down but not out (Downed on the server): flat on the floor, then up into a crouch once you're helped
+plr:GetAttributeChangedSignal("Downed"):Connect(function()
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return end
+	if plr:GetAttribute("Downed") then stance = "Prone"; sprinting = false; lean = 0
+	elseif roomFor("Crouch") then stance = "Crouch" end
+	plr:SetAttribute("Stance", stance); updateStatus()
+	if not plr:GetAttribute("Downed") then remotes:WaitForChild("Stance"):FireServer(stance) end -- (going down, the server does it)
+end)
 _G.StandUp = function() -- on your feet, if there's room (RappelClient)
+	if plr:GetAttribute("Downed") then return false end
 	if stance == "Stand" then return true end
 	if not roomFor("Stand") then return false end
 	stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance)

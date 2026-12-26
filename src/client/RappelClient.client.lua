@@ -81,7 +81,7 @@ end
 local function find()
 	local char, hum, root = body()
 	if not char or plr:GetAttribute("TestSide") ~= "Attack" or plr:GetAttribute("InMenu") then return end
-	if _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("Vaulting") or root.Anchored then return end
+	if _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") or root.Anchored then return end
 	local look = V(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
 	if look.Magnitude < 0.05 then return end
 	look = look.Unit

@@ -153,7 +153,8 @@ function O.Advance(a, char, root, hum, dt)
 		if g and g ~= a.gait then a.gait = g; a.off = (g - a.phase + math.pi) % (2 * math.pi) - math.pi end
 		if a.off then local k = a.off * (1 - math.exp(-6 * dt)); a.phase += k; a.off -= k end
 	end
-	a.work = go(a.work or 0, char:GetAttribute("DefuserWork") and 1 or 0, 0.45) -- down on a knee over the defuser
+	a.work = go(a.work or 0, (char:GetAttribute("DefuserWork") or char:GetAttribute("Reviving")) and 1 or 0, 0.45) -- down on a knee over the defuser, or a teammate
+	a.hurt = go(a.hurt or 0, char:GetAttribute("Downed") and (char:GetAttribute("Holding") and 1 or 0.6) or 0, 0.5) -- down: a hand on the wound
 	O.OnRope(a, char, root, go, dt)
 	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
 	local w = 21
@@ -192,12 +193,14 @@ function O.Stand(o, a, char, held) -- poses him like that; returns where his fee
 	if a.rope and a.rope > 0 and a.wallN then rope = {k = ss(a.rope), kick = ss(a.kick), v = a.ropeV or Vector3.zero, run = a.ropeRun or 0, n = a.wallN, d = a.wallD} end
 	if a.land and a.land > 0 then low = math.max(low, 0.6 * math.sin(math.pi * math.min(1, a.land * 1.15))) end
 	local bow = ss(a.work or 0); low = math.max(low, bow)
-	O.Pose(o, at, {bow = bow, move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
+	O.Pose(o, at, {hurt = a.hurt, press = char:GetAttribute("Reviving") and bow or 0, bow = bow, move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
 	return at
 end
 
 -- s.held = {[1] = CFrame, [-1] = CFrame}, where the hands go on something that isn't a gun
 -- s.move = velocity in the operator's own space, s.phase = steps taken (radians), s.crouch / s.prone = 0 to 1, how far into it,
+-- s.hurt = 0 to 1, lying wounded: the left hand goes to the belly and he rolls onto that side,
+-- s.press = 0 to 1, both hands down on somebody lying in front of him,
 -- s.bow = 0 to 1, bent right over something on the floor, s.lean = -1 to 1, s.aim = look up/down in radians
 function O.Pose(o, ground, s)
 	local speed = V(s.move.X, 0, s.move.Z).Magnitude
@@ -205,6 +208,7 @@ function O.Pose(o, ground, s)
 	local low = ss(s.prone or 0)
 	local crouch = ss(s.crouch or 0) * (1 - low)
 	local bow = (s.bow or 0) * (1 - low)
+	local hurt = ss(s.hurt or 0) * low
 	local walk = math.clamp(speed / (6 - 3.5 * crouch - 4 * low), 0, 1)
 	local sneak, crawl = walk * crouch, walk * low -- how much of a crouch-walk or a crawl it is
 	local ahead = s.move.Z > 0.5 and speed > 0.1 and s.move.Z > 0.5 * speed and -1 or 1 -- backwards the same steps run the other way
@@ -217,6 +221,7 @@ function O.Pose(o, ground, s)
 	local function upper(pelvisAt)
 		local pelvis = body * CF(pelvisAt) * ANG(-0.05 - 0.48 * crouch - 0.22 * bow - 0.10 * walk * (1 - low) - 0.14 * sneak - 0.35 * between, blade * 0.45 + 0.17 * sin * ahead * sneak - 0.16 * cos * crawl,
 			0.05 * sin * walk * (1 - low) + 0.06 * cos * sneak + 0.13 * sin * crawl - lean * 0.12)
+			* ANG(0, -0.32 * hurt, 0)
 		local chest = pelvis * CF(WAIST) * ANG(-0.05 - 0.22 * crouch - 0.38 * bow - 0.06 * sneak + 0.3 * low + (s.aim or 0) * 0.5, blade * 0.55 - 0.13 * sin * ahead * sneak + 0.24 * cos * crawl,
 			-lean * 0.42 + 0.03 * sin * walk * (1 - low) - 0.05 * cos * sneak - 0.22 * sin * crawl)
 		local facing = body.Rotation * ANG((s.aim or 0) * 0.6 - 0.6 * bow + math.rad(76) * low - 0.03, 0, -lean * 0.3 + (o.gun and -0.07 * (1 - low) or 0))
@@ -322,7 +327,10 @@ function O.Pose(o, ground, s)
 		for _, side in ipairs(SIDES) do
 			local wave = math.sin(s.phase + (side > 0 and math.pi or 0)) * 0.4 * walk
 			local waist = body:PointToObjectSpace(pelvis.Position)
-			hands[side] = {"Hold", body * CF(waist + V(side * 0.82, -0.12, -0.18 - wave):Lerp(V(side * 0.75, 1.9, -0.1), low)) * ANG(math.rad(-80), 0, 0)}
+			local at = body * CF(waist + V(side * 0.82, -0.12, -0.18 - wave):Lerp(V(side * 0.75, 1.9 + (side > 0 and 0.35 * sin * crawl * hurt or 0), -0.1), low)) * ANG(math.rad(-80), 0, 0)
+			if hurt > 0 and side < 0 then at = at:Lerp(chest * CF(-0.05, 0.12, -0.42) * ANG(math.rad(-80), 0, math.rad(70)), hurt) end
+			if (s.press or 0) > 0 then at = at:Lerp(ground * CF(side * 0.2, 0.8, -1.55) * ANG(math.rad(-35), side * math.rad(20), 0), s.press) end
+			hands[side] = {"Hold", at}
 		end
 	end
 	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do put(o, "Hand" .. key, nil) end

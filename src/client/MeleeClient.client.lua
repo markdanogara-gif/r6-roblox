@@ -20,7 +20,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	if gp or not Binds.is(i, "Melee") then return end
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("MatchFrozen") then return end
+	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") then return end
 	if os.clock() - lastSwing < wait then return end
 	local tool = char:FindFirstChildOfClass("Tool")
 	local kind = "Player"

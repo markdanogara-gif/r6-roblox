@@ -204,7 +204,7 @@ end
 RunService.RenderStepped:Connect(function(dt)
 	if holding then -- hands needed for something else, or dead (a frag that's cooking still goes off): put it away
 		local hum = myHum()
-		if busyHands() or _G.TestMenuOpen or not KINDS[kind].cook and (not hum or hum.Health <= 0) then cancel() end
+		if busyHands() or _G.TestMenuOpen or not KINDS[kind].cook and (not hum or hum.Health <= 0 or plr:GetAttribute("Downed")) then cancel() end
 	end
 	if not hands or not handRig then return end
 	local function ease(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end

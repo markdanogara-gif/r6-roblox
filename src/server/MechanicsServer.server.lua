@@ -435,6 +435,11 @@ local function useMap(name) -- then call resetRange to have it built
 		for _, m in ipairs(scenery[name]) do
 			pcall(function() m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent end) -- the whole of it, for every player
 			m:SetAttribute("Pieces", #m:GetDescendants()) -- so a client can tell when all of it has arrived (MapLook)
+			-- the lamps' lights and the haze sit in invisible blocks (Umbra has hundreds, most of them 6 studs up in the middle of a room):
+			-- they stopped bullets, and the lean and placing rays, in thin air
+			for _, p in ipairs(m:GetDescendants()) do
+				if p:IsA("BasePart") and p.Transparency >= 0.9 and not p.CanCollide then p.CanQuery = false; p.CanTouch = false end
+			end
 		end
 	end
 	for _, m in ipairs(scenery[now] or {}) do m.Parent = away end
@@ -450,10 +455,17 @@ local function useMap(name) -- then call resetRange to have it built
 	if not focus then
 		focus = Instance.new("Part"); focus.Name = "MapFocus"; focus.Size = Vector3.one; focus.Transparency = 1; focus.Anchored = true
 		focus.CanCollide = false; focus.CanQuery = false; focus.CanTouch = false; focus.Parent = workspace
-		Players.PlayerAdded:Connect(function(p) p.ReplicationFocus = focus end)
+		-- only while they have no body: Roblox sends movement less often the further it is from the focus, so with everybody's focus
+		-- left in the middle of Umbra, the players and bots right beside you moved in jerks. None = around your own body
+		local function watch(p)
+			p.CharacterAdded:Connect(function() p.ReplicationFocus = nil end)
+			p.CharacterRemoving:Connect(function() p.ReplicationFocus = focus end)
+			p.ReplicationFocus = not p.Character and focus or nil
+		end
+		Players.PlayerAdded:Connect(watch)
+		for _, p in ipairs(Players:GetPlayers()) do watch(p) end
 	end
 	focus.Position = backup:IsA("Model") and backup:GetPivot().Position or Vector3.new(0, 5, -30)
-	for _, p in ipairs(Players:GetPlayers()) do p.ReplicationFocus = focus end
 	workspace:SetAttribute("Map", name)
 	return true
 end
@@ -500,7 +512,7 @@ local function validOrigin(char, origin)
 	return origin
 end
 local function alive(char)
-	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0
+	local h = char and char:FindFirstChildOfClass("Humanoid"); return h and h.Health > 0 and not char:GetAttribute("Downed")
 end
 
 
@@ -739,12 +751,12 @@ end
 
 remotes.Lean.OnServerEvent:Connect(function(plr, dir)
 	if dir ~= -1 and dir ~= 0 and dir ~= 1 then return end
-	local char = plr.Character; if not char then return end
+	local char = plr.Character; if not char or char:GetAttribute("Downed") then return end
 	char:SetAttribute("Lean", dir)
 	applyPose(char)
 end)
 
-stanceRemote.OnServerEvent:Connect(function(plr, name)
+local function setStance(plr, name)
 	local st = STANCE[name]; if not st then return end
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -757,7 +769,12 @@ stanceRemote.OnServerEvent:Connect(function(plr, name)
 	local root = char:FindFirstChild("HumanoidRootPart")
 	if root then root.CanQuery = name ~= "Prone" end -- the invisible middle block stays upright: no hits on it above someone lying down
 	applyPose(char)
+end
+stanceRemote.OnServerEvent:Connect(function(plr, name)
+	if plr.Character and plr.Character:GetAttribute("Downed") then return end -- stays on the floor
+	setStance(plr, name)
 end)
+_G.SetStance = setStance
 local function stanceReset(p, char)
 	p:SetAttribute("Stance", "Stand")
 	if char then sameSize(char) end
@@ -838,6 +855,7 @@ end
 grenadeRemote.OnServerEvent:Connect(function(plr, action, a1, a2, a3)
 	local char = plr.Character
 	if action == "Cancel" then cooking[plr] = nil; return end
+	if char and char:GetAttribute("Downed") then return end -- (a frag already cooking goes off in their hand)
 	if not alive(char) or frozen(plr) then cooking[plr] = nil; return end
 	if action == "Cook" then
 		local kind = kindOf(a1)

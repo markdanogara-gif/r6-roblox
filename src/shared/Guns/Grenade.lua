@@ -177,8 +177,8 @@ G.TINNITUS_SOUND, G.TINNITUS_VOLUME = 0, 0.5
 -- ===== FRAG DAMAGE (Mark, Dec 20). Siege scale: 1 m = 3.25 studs. =====
 -- Full damage within FRAG_FULL m, then falling off fast (quadratic) to 0 at FRAG_MAX m. Solid cover between
 -- the blast and the target blocks it. Max damage by armour class (humanoid or player attribute "Armor",
--- 1/2/3; no attribute = 1): 142 / 120 / 105. Health is 100 and there is no downed state yet, so all of
--- these kill at full damage; with a downed state, damage that leaves a player above 0 should down instead.
+-- 1/2/3; no attribute = 1): 142 / 120 / 105. Health is 100, so all of
+-- these kill at full damage. Explosives never leave anyone down but not out (server/Downed).
 G.METRE = 3.25
 G.FRAG_FULL, G.FRAG_MAX = 3, 6
 G.FRAG_DAMAGE = {142, 120, 105}

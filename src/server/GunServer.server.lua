@@ -4,6 +4,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local D = require(script.Parent.Destruction)
 local Fair = require(script.Parent:WaitForChild("Fair")) -- friendly fire
+local Downed = require(script.Parent:WaitForChild("Downed")) -- down but not out
 local C = require(RS.Guns.Config)
 local Attach = require(RS.Guns.Models).Attach
 local R = RS.Guns.Remotes
@@ -53,7 +54,7 @@ local function slam(plr, char, g, s, dir, now)
 end
 local function alive(char)
 	local h = char and char:FindFirstChildOfClass("Humanoid")
-	return h and h.Health > 0
+	return h and h.Health > 0 and not char:GetAttribute("Downed")
 end
 
 
@@ -96,7 +97,7 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 				h:SetAttribute("LastHitName", bot and bot.name or nil); h:SetAttribute("LastHitTeam", bot and bot.team or nil)
 				h:SetAttribute("LastHitGun", id)
 				h:SetAttribute("LastHitHead", isHead)
-				h:TakeDamage(dmg)
+				Downed.hurt(h, dmg, isHead)
 				hit, head = true, isHead
 			end
 			break

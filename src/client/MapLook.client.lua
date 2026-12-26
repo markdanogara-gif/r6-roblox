@@ -61,3 +61,17 @@ local function dress()
 end
 workspace:GetAttributeChangedSignal("Map"):Connect(function() task.spawn(dress) end)
 task.spawn(dress)
+
+-- how even are the frames? Set the attribute FrameReport on workspace to a number of seconds in a playtest and play on: the Output
+-- then says how long the frames took. An average of 60 FPS can hide a stutter every second; the worst frames show it.
+workspace:GetAttributeChangedSignal("FrameReport"):Connect(function()
+	local secs = tonumber(workspace:GetAttribute("FrameReport"))
+	if not secs or secs <= 0 then return end
+	local t, t0 = {}, os.clock()
+	while os.clock() - t0 < secs do table.insert(t, game:GetService("RunService").RenderStepped:Wait() * 1000) end
+	table.sort(t)
+	local long = 0
+	for _, ms in ipairs(t) do if ms > 25 then long += 1 end end
+	print(string.format("[frames] %d in %.0f s, middle %.1f ms, slowest 1 in 100 %.1f ms, slowest %.1f ms, over 25 ms: %d",
+		#t, secs, t[#t // 2 + 1], t[math.max(1, math.ceil(#t * 0.99))], t[#t], long))
+end)

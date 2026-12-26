@@ -2,11 +2,13 @@
 -- numbers instead of recorded animations. Client only.
 --   local o = Operator.New("Attacker", parent, "Ridgeback")   -- nil until the meshes are ready
 --   Operator.Pose(o, ground, {move, phase, crouch, prone, lean, aim})  -- ground = CFrame at the feet, facing -Z
---   Operator.Fall(o, velocity, push, inTheHead)   -- he's dead: goes limp from the pose he's in
+--   Operator.Fall(o, velocity, push, inTheHead, blast) -- he's dead: goes limp from the pose he's in
 --   Operator.FallStep(o, dt, raycastParams)       -- every frame after that; false once he's lying still
+--   Operator.Fade(o, 0 to 1)                      -- see-through, on the way out
 --   Operator.Remove(o)
 local Skin = require(script.Parent:WaitForChild("Skin"))
 local Models = require(script.Parent:WaitForChild("Models"))
+local Ragdoll = require(script.Parent:WaitForChild("Ragdoll"))
 local O = {}
 local V, CF, ANG = Vector3.new, CFrame.new, CFrame.Angles
 -- joints, in studs; bone lengths as in tools/models/operators.py
@@ -58,6 +60,10 @@ function O.SetGun(o, id)
 	o.gun.Parent = o.model
 end
 function O.Remove(o) o.model:Destroy() end
+function O.Fade(o, x)
+	for _, p in ipairs(o.parts) do p.Transparency = x end
+	for _, e in ipairs(o.gunList) do e[1].Transparency = x end
+end
 
 -- where the middle of the head goes in each stance: up from the floor, and out in front. The same numbers as STANCE in
 -- MechanicsServer (what bullets hit) and EYE in FPControls (what you see from), so heads are where the crosshair looks.
@@ -146,8 +152,9 @@ function O.Pose(o, ground, s)
 		end
 		local knee, ankle = bend(hip, body * foot, THIGH, SHIN, pole)
 		put(o, FLIP[side] .. "Thigh", bone(hip, knee, front)); put(o, FLIP[side] .. "Shin", bone(knee, ankle, front))
-		put(o, FLIP[side] .. "Boot", CF(ankle) * body.Rotation * ANG(toes, -side * 0.14, 0))
-		j[side].hip, j[side].knee, j[side].ankle = hip, knee, ankle
+		local boot = CF(ankle) * body.Rotation * ANG(toes, -side * 0.14, 0)
+		put(o, FLIP[side] .. "Boot", boot)
+		j[side].hip, j[side].knee, j[side].ankle, j[side].toe = hip, knee, ankle, boot * Ragdoll.TOE
 	end
 
 	-- the gun, then both hands on it
@@ -187,189 +194,44 @@ function O.Pose(o, ground, s)
 end
 
 -- ===== dying =====
--- He goes limp: 14 points (hips, shoulders, neck, head, elbows, wrists, knees, ankles) that fall, hit the map and rub along it,
--- held together by bone lengths and by how far joints bend. The body is drawn between them. It starts from the pose he died in,
--- with the speed he had and a push from what killed him, so no two falls are alike.
-local FALL_G, RATE, SPEED_MAX = 46, 1 / 90, 45
-local POINTS = { -- radius against the map, weight
-	hip1 = {0.34, 3}, ["hip-1"] = {0.34, 3}, sh1 = {0.3, 2.5}, ["sh-1"] = {0.3, 2.5}, neck = {0.27, 2.5}, head = {0.4, 1.6},
-	el1 = {0.2, 0.7}, ["el-1"] = {0.2, 0.7}, wr1 = {0.17, 0.5}, ["wr-1"] = {0.17, 0.5},
-	kn1 = {0.25, 1.4}, ["kn-1"] = {0.25, 1.4}, an1 = {0.26, 1}, ["an-1"] = {0.26, 1},
-}
-local BONES = {} -- {point, point, shortest, longest}
-do
-	local function link(a, b, len, lo, hi) table.insert(BONES, {a, b, len * (lo or 1), len * (hi or 1)}) end
-	local shY, neckY = WAIST.Y + SHOULDER.Y - LEG.Y, WAIST.Y + NECK.Y - LEG.Y
-	link("hip1", "hip-1", LEG.X * 2); link("sh1", "sh-1", SHOULDER.X * 2); link("neck", "head", HEADMID)
-	link("kn1", "kn-1", 1, 0.42, 9); link("an1", "an-1", 1, 0.4, 9) -- not through each other
-	for _, s in ipairs(SIDES) do
-		link("hip" .. s, "sh" .. s, math.sqrt((SHOULDER.X - LEG.X) ^ 2 + shY ^ 2), 0.86); link("hip" .. s, "sh" .. -s, math.sqrt((SHOULDER.X + LEG.X) ^ 2 + shY ^ 2), 0.88)
-		link("hip" .. s, "neck", math.sqrt(LEG.X ^ 2 + neckY ^ 2), 0.86); link("neck", "sh" .. s, math.sqrt(SHOULDER.X ^ 2 + (NECK.Y - SHOULDER.Y) ^ 2))
-		link("head", "sh" .. s, math.sqrt(SHOULDER.X ^ 2 + (NECK.Y - SHOULDER.Y + HEADMID) ^ 2), 0.78, 1.1); link("head", "hip" .. s, neckY + HEADMID, 0.82, 1.05)
-		link("sh" .. s, "el" .. s, UP); link("el" .. s, "wr" .. s, FORE); link("sh" .. s, "wr" .. s, 1, 0.5, 9)
-		link("el" .. s, "neck", 1, 0.62, 9); link("el" .. s, "hip" .. s, 1, 0.42, 9); link("wr" .. s, "hip" .. s, 1, 0.42, 9); link("wr" .. s, "neck", 1, 0.5, 9)
-		link("hip" .. s, "kn" .. s, THIGH); link("kn" .. s, "an" .. s, SHIN); link("hip" .. s, "an" .. s, 1, 0.75, 9)
-		link("kn" .. s, "hip" .. -s, 1, 0.8, 1.62); link("kn" .. s, "neck", 1, 0.95, 9)
-	end
-end
-function O.Fall(o, velocity, push, inTheHead)
+-- He goes limp from the pose he died in, with the speed he had and a push from what killed him: Guns/Ragdoll works out where his
+-- joints go, and the body is drawn between them.
+local SKELETON = {WAIST = WAIST, NECK = NECK, SHOULDER = SHOULDER, LEG = LEG, UP = UP, FORE = FORE, THIGH = THIGH, SHIN = SHIN, HEADMID = HEADMID}
+local TOE_TILT = math.atan2(-Ragdoll.TOE.Y, -Ragdoll.TOE.Z)
+function O.Fall(o, velocity, push, inTheHead, blast)
 	local j = o.joints
 	if not j then return end
-	local f = {p = {}, was = {}, age = 0, still = 0, left = 0}
-	local function point(name, at, share)
-		local v = velocity + push * share + V(math.random() - 0.5, math.random() * 0.4, math.random() - 0.5) * 1.6
-		if v.Magnitude > SPEED_MAX then v = v.Unit * SPEED_MAX end
-		f.p[name] = at; f.was[name] = at - v * RATE
+	local f = Ragdoll.New(SKELETON, j, velocity, push, {head = inTheHead, blast = blast})
+	if o.gunCF and #o.gunList > 0 then
+		f.gun = Ragdoll.Gun(o.gunCF, math.max(0.5, -Models.Specs[o.gunId].Muzzle.Z * GUN - 0.1), velocity * 0.7 + push * (blast and 0.8 or 0.2))
 	end
-	point("neck", j.neck, inTheHead and 0.7 or 0.8); point("head", j.head, inTheHead and 1.5 or 0.6)
-	for _, s in ipairs(SIDES) do
-		local side, twist = j[s], 1 + s * 0.3 -- one shoulder takes more of it: he turns as he goes
-		point("hip" .. s, side.hip, 0.25); point("sh" .. s, side.shoulder, (inTheHead and 0.45 or 0.9) * twist)
-		point("el" .. s, side.elbow, 0.5); point("wr" .. s, side.wrist, 0.4); point("kn" .. s, side.knee, 0.05); point("an" .. s, side.ankle, 0)
-	end
-	if o.gunCF and #o.gunList > 0 then f.gun = {cf = o.gunCF, v = velocity * 0.7 + push * 0.15 + V(0, 1.5, 0), yaw = math.random() * 6} end
 	o.fall = f
-end
--- one point from where it was to where it wants to be, stopped and slowed by whatever is in the way
-local function slide(from, to, radius, params)
-	local go = to - from
-	for _ = 1, 2 do
-		local len = go.Magnitude
-		if len < 1e-5 then return from end
-		local hit = workspace:Spherecast(from, radius, go, params)
-		if not hit then
-			-- a cast that starts inside something doesn't see it: never let the middle through
-			local block = workspace:Raycast(from, go, params)
-			return block and from or from + go
-		end
-		local n = hit.Normal
-		from += go.Unit * math.max(0, hit.Distance - 0.01)
-		local rest = go.Unit * math.max(0, len - hit.Distance)
-		go = (rest - n * rest:Dot(n)) * 0.45 + n * 0.002 -- (rubs)
-	end
-	return from
-end
-local function frame(at, x, y) -- axes from a rough right and an exact up
-	y = y.Unit
-	x = x - y * x:Dot(y)
-	x = x.Magnitude > 1e-3 and x.Unit or y:Cross(V(0, 0, 1)).Unit
-	return CFrame.fromMatrix(at, x, y, x:Cross(y))
-end
-local function torso(p)
-	local mid = (p.hip1 + p["hip-1"]) / 2
-	local pelvis = frame(mid, p.hip1 - p["hip-1"], (p.sh1 + p["sh-1"]) / 2 - mid)
-	return pelvis * CF(0, -LEG.Y, 0), frame(p.neck, p.sh1 - p["sh-1"], p.neck - pelvis * (WAIST - V(0, LEG.Y, 0))) * CF(-NECK)
-end
--- the middle joint of a limb only bends one way: push it back over if it's on the wrong side
-local function hinge(p, a, b, c, way, give)
-	local line = p[c] - p[a]
-	local d = line.Magnitude > 1e-3 and line.Unit or V(0, -1, 0)
-	way = way - d * way:Dot(d)
-	if way.Magnitude < 0.2 then return end
-	way = way.Unit
-	local off = (p[b] - p[a]):Dot(way)
-	if off < give then
-		local fix = way * (give - off) * 0.5
-		p[b] += fix; p[a] -= fix * 0.25; p[c] -= fix * 0.25
-	end
-end
-local function fallStep(f, params)
-	local p, was = f.p, f.was
-	local top = 0
-	local start = {}
-	local calm = 0.996 - math.clamp((f.age - (f.since or 0) - 1.2) / 2, 0, 1) * 0.12 -- (settles instead of twitching)
-	for name, at in pairs(p) do
-		local v = (at - was[name]) * calm
-		if v.Magnitude > SPEED_MAX * RATE then v = v.Unit * SPEED_MAX * RATE end
-		start[name] = at
-		p[name] = at + v - V(0, FALL_G * RATE * RATE, 0)
-	end
-	for _ = 1, 4 do
-		for _, b in ipairs(BONES) do
-			local d = p[b[2]] - p[b[1]]
-			local len = d.Magnitude
-			local want = math.clamp(len, b[3], b[4])
-			if want ~= len and len > 1e-4 then
-				local w1, w2 = 1 / POINTS[b[1]][2], 1 / POINTS[b[2]][2]
-				local fix = d * ((len - want) / len / (w1 + w2))
-				p[b[1]] += fix * w1; p[b[2]] -= fix * w2
-			end
-		end
-		local pelvis, chest = torso(p)
-		for _, s in ipairs(SIDES) do
-			hinge(p, "hip" .. s, "kn" .. s, "an" .. s, pelvis.LookVector + pelvis.UpVector * 0.4, 0.03)
-			hinge(p, "sh" .. s, "el" .. s, "wr" .. s, chest.RightVector * s * 0.5 - chest.LookVector - chest.UpVector * 0.3, 0.02)
-			local back = (p["kn" .. s] - p["hip" .. s]):Dot(pelvis.LookVector) -- a thigh doesn't go far back
-			if back < -0.4 then p["kn" .. s] += pelvis.LookVector * (-0.4 - back) * 0.5 end
-		end
-	end
-	for name, to in pairs(p) do
-		local at = slide(start[name], to, POINTS[name][1], params)
-		was[name] = start[name]; p[name] = at
-		top = math.max(top, (at - start[name]).Magnitude)
-	end
-	return top / RATE
 end
 function O.FallStep(o, dt, params)
 	local f = o.fall
 	if not f then return false end
-	f.age += dt
-	if f.asleep then
-		if f.age > f.asleep then -- still something under him?
-			f.asleep = f.age + 0.5
-			if not workspace:Raycast((f.p.hip1 + f.p["hip-1"]) / 2, V(0, -1.2, 0), params) then f.asleep = nil; f.still = 0; f.since = f.age end
-		end
-		if f.asleep then return false end
+	if f.gun then
+		local cf = Ragdoll.GunStep(f.gun, dt, params)
+		if cf then for _, e in ipairs(o.gunList) do e[1].CFrame = cf * e[2] end end
 	end
-	if not f.begun then -- a knee on the floor or a gun arm through a wall: start clear of the map, on the side he's on
-		f.begun = true
-		local mid = (f.p.neck + f.p.hip1 + f.p["hip-1"]) / 3
-		for name, at in pairs(f.p) do
-			local r, to = POINTS[name][1], at
-			local wall = workspace:Raycast(mid, at - mid, params)
-			if wall then to = wall.Position + wall.Normal * (r + 0.02) end
-			local floor = workspace:Raycast(V(to.X, math.max(to.Y, mid.Y), to.Z), V(0, -math.max(mid.Y - to.Y, 0) - r, 0), params)
-			if floor then to = V(to.X, floor.Position.Y + r + 0.02, to.Z) end
-			f.was[name] += to - at; f.p[name] = to
-		end
-	end
-	f.left = math.min(f.left + dt, 0.05)
-	while f.left >= RATE do
-		f.left -= RATE
-		f.still = fallStep(f, params) < 0.9 and f.still + RATE or 0
-	end
-	if f.still > 0.35 or f.age - (f.since or 0) > 6 then f.asleep = f.age + 0.5 end
-	local g = f.gun
-	if g and not g.down then
-		g.v -= V(0, FALL_G * dt, 0)
-		local at = g.cf.Position
-		local hit = workspace:Spherecast(at, 0.14, g.v * dt, params)
-		if hit then
-			at += g.v.Unit * math.max(0, hit.Distance - 0.01)
-			g.v = (g.v - hit.Normal * g.v:Dot(hit.Normal) * 1.25) * 0.55
-			g.flat = g.flat or hit.Normal.Y > 0.6
-			if g.v.Magnitude < 1 and g.flat then g.rest = (g.rest or 0) + dt end
-		else at += g.v * dt end
-		local flat = ANG(0, g.yaw, 0) * ANG(0, 0, math.rad(84))
-		g.cf = CF(at) * g.cf.Rotation:Lerp(flat, math.min(1, dt * (g.flat and 14 or 3.5)))
-		if (g.rest or 0) > 0.3 or f.age > 5 then g.down = true end
-		for _, e in ipairs(o.gunList) do e[1].CFrame = g.cf * e[2] end
-	end
+	if not Ragdoll.Step(f, dt, params) then return false end
 
 	-- draw him between the points
 	local p = f.p
-	local pelvis, chest = torso(p)
+	local pelvis, chest = Ragdoll.Torso(SKELETON, p)
 	local front, out = pelvis.LookVector, chest.LookVector
 	putAll(o, "Pelvis", pelvis); putAll(o, "Chest", chest)
-	local skull = frame(p.neck, chest.RightVector, p.head - p.neck)
-	putAll(o, "Head", skull)
+	putAll(o, "Head", Ragdoll.Frame(p.neck, chest.RightVector, p.head - p.neck))
 	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do put(o, "Hand" .. key, nil) end
 	for _, s in ipairs(SIDES) do
 		local k = FLIP[s]
 		local hip, knee, ankle = pelvis * (LEG * V(s, 1, 1)), p["kn" .. s], p["an" .. s]
-		local shin = bone(knee, ankle, front + pelvis.UpVector * 0.3)
-		put(o, k .. "Thigh", bone(hip, knee, front + pelvis.UpVector * 0.3)); put(o, k .. "Shin", shin)
-		put(o, k .. "Boot", CF(ankle) * shin.Rotation * ANG(-0.45, -s * 0.2, 0))
+		local toes = p["to" .. s] - ankle
+		put(o, k .. "Thigh", bone(hip, knee, front + pelvis.UpVector * 0.3)); put(o, k .. "Shin", bone(knee, ankle, toes + front * 0.2))
+		local z = -toes.Unit
+		local x = (knee - ankle):Cross(z)
+		x = x.Magnitude > 1e-3 and x.Unit or pelvis.RightVector
+		put(o, k .. "Boot", CFrame.fromMatrix(ankle, x, z:Cross(x), z) * ANG(TOE_TILT, 0, 0))
 		local shoulder, elbow, wrist = chest * (SHOULDER * V(s, 1, 1)), p["el" .. s], p["wr" .. s]
 		local fore = bone(elbow, wrist, out)
 		put(o, k .. "UpperArm", bone(shoulder, elbow, out)); put(o, k .. "Forearm", fore)

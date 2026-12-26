@@ -44,6 +44,7 @@
         "Skin": { "$path": "src/shared/Guns/Skin.lua" },
         "Skins": { "$path": "src/shared/Guns/Skins" },
         "Operator": { "$path": "src/shared/Guns/Operator.lua" },
+        "Ragdoll": { "$path": "src/shared/Guns/Ragdoll.lua" },
         "BombMeshA": { "$path": "src/shared/Guns/BombMeshA.lua" },
         "BombMeshB": { "$path": "src/shared/Guns/BombMeshB.lua" },
         "BombMeshC": { "$path": "src/shared/Guns/BombMeshC.lua" },

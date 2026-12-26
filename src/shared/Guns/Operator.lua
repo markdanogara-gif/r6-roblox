@@ -86,7 +86,11 @@ local HEADMID = 0.47 -- from the neck
 local function ss(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
 
 local FAR = CF(0, -5000, 0)
-local function put(o, key, cf) local a = o.at[key]; if a then o.cfs[a.i] = cf and cf * a.off or FAR end end
+local LEGS = {Pelvis = true, Pelvis2 = true, Pelvis3 = true, Pelvis4 = true, Thigh = true, Shin = true, Boot = true, LThigh = true, LShin = true, LBoot = true}
+local function put(o, key, cf) -- (o.legsOnly: your own body seen from your own eyes, on a rope)
+	local a = o.at[key]
+	if a then o.cfs[a.i] = cf and (not o.legsOnly or LEGS[key]) and cf * a.off or FAR end
+end
 -- the Chest of one operator is in two pieces: everything whose name starts with the key moves with it
 local function putAll(o, key, cf)
 	put(o, key, cf)
@@ -149,16 +153,44 @@ function O.Advance(a, char, root, hum, dt)
 		if g and g ~= a.gait then a.gait = g; a.off = (g - a.phase + math.pi) % (2 * math.pi) - math.pi end
 		if a.off then local k = a.off * (1 - math.exp(-6 * dt)); a.phase += k; a.off -= k end
 	end
+	O.OnRope(a, char, root, go, dt)
 	local lean = a.lean or {x = 0, v = 0}; a.lean = lean -- (the same spring as the view)
 	local w = 21
 	local d = lean.x - (char:GetAttribute("Lean") or 0)
 	local t, e = (lean.v + w * d) * dt, math.exp(-w * dt)
 	lean.v = (lean.v - w * t) * e; lean.x += (d + t) * e - d
 end
+-- ===== on a rope =====
+-- The character's attributes say so: Rope = "Wall" (feet on it), "Kick" (swinging in through a window), RopeN = the wall's normal
+-- and RopeD = how far along it the wall is (RappelServer). The speed comes from how the body moves: a rope carries it, not physics.
+local WALL_STEP, RUN_STEP = 1.15, 2.6 -- studs a step: walking on the wall, running along it
+function O.RopeStride(speed, run) return WALL_STEP + (RUN_STEP - WALL_STEP) * run end
+function O.OnRope(a, char, root, go, dt)
+	local way = char:GetAttribute("Rope")
+	if a.kick and a.kick > 0.6 and not way then a.land = 1 end -- off the swing and onto his feet: the knees give
+	a.rope = go(a.rope or 0, way and 1 or 0, 0.2)
+	a.kick = go(a.kick or 0, way == "Kick" and 1 or 0, 0.16)
+	a.land = math.max(0, (a.land or 0) - dt / 0.4)
+	if not way then a.ropeAt = nil; return end
+	local at = root.Position
+	local v = a.ropeAt and dt > 0 and (at - a.ropeAt) / dt or Vector3.zero
+	a.ropeAt = at
+	if v.Magnitude > 60 then v = Vector3.zero end
+	a.ropeV = (a.ropeV or Vector3.zero):Lerp(v, 1 - math.exp(-10 * dt))
+	a.wallN, a.wallD = char:GetAttribute("RopeN"), char:GetAttribute("RopeD")
+	a.vel = a.ropeV
+	a.move = Vector3.zero
+	local speed = a.ropeV.Magnitude
+	a.ropeRun = ss((math.abs(a.ropeV:Dot(root.CFrame.RightVector)) - 6.5) / 4)
+	if way == "Wall" then a.phase += dt * math.min(speed, 20) * math.pi / O.RopeStride(speed, a.ropeRun) end
+end
 function O.Stand(o, a, char, held) -- poses him like that; returns where his feet are
 	VaultMotion = VaultMotion or require(script.Parent:WaitForChild("VaultMotion"))
 	local at, low = VaultMotion.Body(char, a.ground, a.crouch)
-	O.Pose(o, at, {move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held})
+	local rope
+	if a.rope and a.rope > 0 and a.wallN then rope = {k = ss(a.rope), kick = ss(a.kick), v = a.ropeV or Vector3.zero, run = a.ropeRun or 0, n = a.wallN, d = a.wallD} end
+	if a.land and a.land > 0 then low = math.max(low, 0.6 * math.sin(math.pi * math.min(1, a.land * 1.15))) end
+	O.Pose(o, at, {move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
 	return at
 end
 
@@ -190,12 +222,27 @@ function O.Pose(o, ground, s)
 	local hipAt = V(0, hipY, 0.10 * crouch)
 	local pelvis, chest, head = upper(hipAt)
 	-- slide the hips so the head ends up where the stance and the lean say
+	local rope = s.rope
 	local at = ground:PointToObjectSpace(head * V(0, HEADMID, 0))
 	local want = V(at.X, at.Y, at.Z):Lerp(V(0, EYE.crouch[1], -EYE.crouch[2]), crouch):Lerp(V(0, EYE.prone[1], -EYE.prone[2]), low)
 	want = V(want.X * (1 - math.abs(lean)) + LEAN_OUT * lean, want.Y - 0.1 * math.abs(lean), want.Z)
 	-- up over the leg he stands on, down as the feet change over, and across onto that leg. The head goes along with a little of it
 	local bob = V(0.07 * cos * sneak + 0.05 * sin * crawl, (0.5 - cos * cos) * 0.09 * sneak + (0.5 - cos * cos) * 0.05 * crawl, 0)
 	pelvis, chest, head = upper(hipAt + body:VectorToObjectSpace(ground:VectorToWorldSpace(want - at - bob)))
+	local wall -- on a rope: {up along the wall, sideways, which way he's going on it}
+	if rope then
+		local up = body.UpVector; up = (up - rope.n * up:Dot(rope.n)).Unit
+		local side = body.RightVector; side = (side - rope.n * side:Dot(rope.n)).Unit
+		local v = rope.v - rope.n * rope.v:Dot(rope.n)
+		local fast = v.Magnitude
+		wall = {up = up, side = side, go = fast > 0.3 and v.Unit or up, amount = math.clamp(fast / 3, 0, 1) * (1 - rope.kick) * rope.k}
+		-- sitting in the harness the hips fold and hang out from the wall; running along it they turn into the run, and swinging in he leans right back
+		local turn = -math.clamp(v:Dot(side) / 9, -1, 1) * 0.65 * rope.run * rope.k * (1 - rope.kick)
+		local give = V(0, -0.05 * rope.k - 0.06 * math.abs(cos) * wall.amount, 0.12 * rope.k * (1 - rope.kick))
+		pelvis = pelvis * CF(give) * ANG(0.30 * rope.k + 0.28 * rope.kick, turn, turn * 0.25 + 0.05 * sin * wall.amount)
+		chest = CF((pelvis * CF(WAIST)).Position) * chest.Rotation * ANG(0.10 * rope.kick, turn * 0.45, 0)
+		head = CF((chest * CF(NECK)).Position) * head.Rotation
+	end
 	putAll(o, "Pelvis", pelvis); putAll(o, "Chest", chest); putAll(o, "Head", head)
 	local j = {pelvis = pelvis, chest = chest, neck = head.Position, head = head * V(0, HEADMID, 0), [1] = {}, [-1] = {}} -- where every joint is (Fall)
 	o.joints = j
@@ -224,9 +271,28 @@ function O.Pose(o, ground, s)
 			foot = foot:Lerp(V(side * (0.55 + 0.42 * drawn * crawl), 0.34 + (body:PointToObjectSpace(hip).Y - 2.5 + STEP.prone * GROUNDED * 2 * drawn) * crawl, 0.1 + (0.1 * up01 - 0.06) * crawl), low); toes = toes * (1 - low) - 0.9 * low
 			pole = pole * (1 - 0.95 * crawl) + right * side * (0.6 + 1.6 * crawl) * low
 		end
-		local knee, ankle = bend(hip, body * foot, THIGH, SHIN, pole)
-		put(o, FLIP[side] .. "Thigh", bone(hip, knee, front)); put(o, FLIP[side] .. "Shin", bone(knee, ankle, front))
-		local boot = CF(ankle) * body.Rotation * ANG(toes, -side * (0.14 + 0.35 * crawl), 0)
+		local target, kneeFront, bootTurn = body * foot, front, body.Rotation * ANG(toes, -side * (0.14 + 0.35 * crawl), 0)
+		if rope then
+			-- soles flat on the wall, a shoulder's width apart, stepping the way he goes; running along it the toes point into the run
+			local run = rope.run
+			local a, off = stepAt(ph)
+			local reach = math.min(O.RopeStride(0, run) * GROUNDED, 1.0) * wall.amount
+			local down = 0.62 - 0.2 * run
+			local on = hip - rope.n * (hip:Dot(rope.n) - rope.d - ANKLE - 0.02 - off * (0.3 + 0.25 * run) * wall.amount)
+				- wall.up * (down - (side > 0 and 0.16 or 0) * (1 - run)) + wall.side * side * 0.16 * (1 - run) + wall.go * a * reach
+			local along = wall.side * math.clamp(rope.v:Dot(wall.side) / 6, -1, 1) * 1.2 * run + wall.up + wall.side * side * 0.18 * (1 - run)
+			local sole = CFrame.fromMatrix(Vector3.zero, along:Cross(rope.n).Unit, rope.n, -along.Unit) * ANG(-0.55 * math.max(0, -0.2 - a) * wall.amount, 0, 0)
+			-- the kick: both legs out in front, soles first, heels a little above the hips
+			local fly = hip + front * 2.05 + up * 0.22 + right * side * 0.06
+			on = on:Lerp(fly, rope.kick)
+			sole = sole:Lerp(CFrame.fromMatrix(Vector3.zero, right, -front, -up) * ANG(-0.25, 0, 0), rope.kick)
+			target = target:Lerp(on, rope.k); bootTurn = bootTurn:Lerp(sole, rope.k)
+			pole = pole:Lerp(up * 1.1 + front * 0.35 + right * side * 0.35 * (1 - rope.kick) + wall.side * side * 0.1, rope.k)
+			kneeFront = front:Lerp(up, 0.75 * rope.k)
+		end
+		local knee, ankle = bend(hip, target, THIGH, SHIN, pole)
+		put(o, FLIP[side] .. "Thigh", bone(hip, knee, kneeFront)); put(o, FLIP[side] .. "Shin", bone(knee, ankle, kneeFront))
+		local boot = CF(ankle) * bootTurn
 		put(o, FLIP[side] .. "Boot", boot)
 		j[side].hip, j[side].knee, j[side].ankle, j[side].toe = hip, knee, ankle, boot * Ragdoll.TOE
 	end
@@ -237,7 +303,7 @@ function O.Pose(o, ground, s)
 	local hands = {}
 	if hold then
 		local base = CF(chest.Position) * body.Rotation * ANG((s.aim or 0) + math.rad(86) * low, 0, -lean * 0.42)
-		local run = math.clamp((speed - 11) / 5, 0, 1) * (1 - low) -- sprinting: across the chest
+		local run = math.max(math.clamp((speed - 11) / 5, 0, 1) * (1 - low), rope and rope.k * math.max(rope.run, rope.kick) or 0) -- sprinting: across the chest
 		local g = base * CF(hold.at:Lerp(V(0.3, 0.42, -2.05), low) + V(-0.02, -0.12 * run - 0.25 * between, 0.12 * run)) * ANG(-0.55 * run - 0.05 - 0.4 * between, 0.75 * run + 0.03, 0.25 * run)
 		-- it's held by moving shoulders: it sinks and rolls a little with every step, and crawling it's pulled along from elbow to elbow
 		if sneak > 0 then g = g * CF(-0.03 * cos * sneak, (-0.05 - 0.035 * (0.5 - cos * cos)) * sneak, 0.03 * sin * sneak) * ANG((-0.05 + 0.02 * math.sin(2 * s.phase)) * sneak, 0.035 * sin * sneak, 0.05 * cos * sneak) end

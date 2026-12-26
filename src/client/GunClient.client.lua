@@ -204,7 +204,7 @@ local function vmRoot()
 	local swing = Melee.Gun()
 	off = CFrame.new(swing.Position) * CFrame.new(off.Position) * swing.Rotation * off.Rotation
 	local body = (_G.MechBodySway or CFrame.identity):Lerp(CFrame.identity, adsK * 0.8) -- crouching and going prone (FPControls)
-	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * off
+	return cam.CFrame * CFrame.Angles(0, 0, _G.MechLeanRoll or 0) * body * (_G.VaultPose or CFrame.identity) * (_G.RopePose or CFrame.identity) * off
 end
 
 local function poseViewmodel(root)
@@ -543,8 +543,8 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 			reloading = false
 			nextShot = now + 0.25 -- (time to close the pump on the first one)
 		end
-		local over = plr:GetAttribute("Vaulting") and not _G.VaultFree -- hands full: no shooting or aiming until you drop down the far side
-		local up = sprintK <= RAISED and not (_G.MechSprinting and _G.MechSprinting()) -- no shooting with the gun down across your chest
+		local over = plr:GetAttribute("Vaulting") and not _G.VaultFree or _G.RopeSwing -- hands full: no shooting or aiming until you drop down the far side
+		local up = sprintK <= RAISED and not (_G.MechSprinting and _G.MechSprinting()) and not _G.RopeRun -- no shooting with the gun down across your chest
 		if (trigger or tapped) and up and not free and not over and not reloading and not Melee.State() and now >= nextShot then
 			tapped = false
 			shoot()
@@ -611,8 +611,8 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 	local md = UIS:GetMouseDelta()
 	swayX += (math.clamp(-md.X * 0.0016, -0.08, 0.08) - swayX) * math.min(1, dt * 10)
 	swayY += (math.clamp(-md.Y * 0.0016, -0.08, 0.08) - swayY) * math.min(1, dt * 10)
-	local mv = moveFrac()
-	local sprinting = _G.MechSprinting and _G.MechSprinting() and mv > 0.3
+	local mv = _G.RopeRun and 1 or moveFrac()
+	local sprinting = _G.RopeRun or _G.MechSprinting and _G.MechSprinting() and mv > 0.3
 	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * ((trigger or tapped) and not sprinting and 9 or 5)) -- (up quicker when you want to shoot: about a quarter of a second)
 	if sprinting then lastSprintT = os.clock(); tapped = false end
 	walkK += (math.clamp(mv, 0, 1) - walkK) * math.min(1, dt * 6)

@@ -310,8 +310,8 @@ function eyes(char, hum, root, dt)
 	end
 	local floor = body:Floor(at, dt, busy, look)
 	local y = floor + body.y + body.b + vault.y - root.Position.Y - headOver(hum, root)
-	-- (GadgetKneel: GadgetClient, bending down to set up a shield)
-	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0), -push) + body.gait.cam
+	-- (GadgetKneel: GadgetClient, bending down to set up a shield; RopeDip: RappelClient, landing and running on a rope)
+	hum.CameraOffset = Vector3.new(slide.x, y - (_G.GadgetKneel or 0) - (_G.RopeDip or 0), -push) + body.gait.cam
 end
 RunService:BindToRenderStep("MechEyes", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	dt = math.min(dt, 0.1)

@@ -133,12 +133,16 @@ S.CUES = {
 	GadgetDud = {vol = 0.7, roll = NEAR, pitch = 0.6, fallback = {94132381437254}},
 	CamOpen = {vol = 0.6, fallback = {94132381437254}}, CamClose = {vol = 0.6, pitch = 1.0, fallback = {94132381437254}},
 	CamSwitch = {vol = 0.5, fallback = {94132381437254}},
-	RappelHook = {vol = 1.0, roll = MID, client = true, fallback = {84721635015280}}, RappelClimb = {vol = 0.8, roll = MID, client = true, fallback = {117040995559862}},
-	RappelSwing = {vol = 0.9, roll = MID, client = true, pitch = 0.8, fallback = {117040995559862}}, RappelTurn = {vol = 0.7, roll = NEAR, client = true, pitch = 0.9, fallback = {117040995559862}},
+	-- the rope: a snap link and hands on the rope to hook on, boots on the wall, the rope running through the descender
+	RappelHook = {vol = 0.9, roll = MID, client = true, pv = 0.04, fallback = {9116728376, 9116728377}}, RappelGrab = {vol = 0.9, roll = MID, client = true, pv = 0.05, fallback = {9118714577, 9118714980}},
+	RappelClimb = {vol = 0.8, roll = MID, client = true, pv = 0.05, fallback = {9118713951}}, RappelSlide = {vol = 0.45, roll = NEAR, client = true, pv = 0.08, fallback = {9118718610}},
+	RappelTurn = {vol = 0.8, roll = NEAR, client = true, pv = 0.05, fallback = {9118716580}}, RappelCreak = {vol = 0.5, roll = NEAR, client = true, pv = 0.06, fallback = {9118720383, 9117952181}},
+	RappelSwing = {vol = 0.6, roll = MID, client = true, pv = 0.05, fallback = {9120709477, 9120709480}},
+	RappelStep = {vol = 0.45, roll = {8, 90}, client = true, pv = 0.08, fallback = {9114523161, 9114523345, 9114523358, 9114523629, 9114523636, 9114523612}},
+	RappelKick = {vol = 0.9, roll = MID, client = true, pv = 0.05, pitch = 0.9, fallback = {9114523351, 9114523358}}, RappelLand = {vol = 1.0, roll = MID, client = true, pv = 0.05, pitch = 0.8, fallback = {9114523161, 9114523629}},
 	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05, -- the swoosh
 		fallback = {9120972321, 9120972323, 9120972444}},
 	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05, fallback = {9116197520, 9116197517, 9116197790}},
-	RappelStep = {vol = 0.5, roll = NEAR, client = true, pv = 0.1, pitch = 0.8, fallback = {81604939900257}},
 }
 
 -- Uploaded ids (Mark imported audio/cues Dec 20; each checked by name with GetProductInfo). Variants may be a subset of files.

@@ -62,6 +62,7 @@
         "Reload": { "$path": "src/shared/Guns/Reload.lua" },
         "ShotFx": { "$path": "src/shared/Guns/ShotFx.lua" },
         "MeleeBody": { "$path": "src/shared/Guns/MeleeBody.lua" },
+        "RopeKit": { "$path": "src/shared/Guns/RopeKit.lua" },
         "Gadgets": { "$path": "src/shared/Guns/Gadgets.lua" },
         "Plate": { "$path": "src/shared/Guns/Plate.lua" },
         "BreachCharge": { "$path": "src/shared/Guns/BreachCharge.lua" }

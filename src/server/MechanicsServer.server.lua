@@ -455,10 +455,17 @@ local function useMap(name) -- then call resetRange to have it built
 	if not focus then
 		focus = Instance.new("Part"); focus.Name = "MapFocus"; focus.Size = Vector3.one; focus.Transparency = 1; focus.Anchored = true
 		focus.CanCollide = false; focus.CanQuery = false; focus.CanTouch = false; focus.Parent = workspace
-		Players.PlayerAdded:Connect(function(p) p.ReplicationFocus = focus end)
+		-- only while they have no body: Roblox sends movement less often the further it is from the focus, so with everybody's focus
+		-- left in the middle of Umbra, the players and bots right beside you moved in jerks. None = around your own body
+		local function watch(p)
+			p.CharacterAdded:Connect(function() p.ReplicationFocus = nil end)
+			p.CharacterRemoving:Connect(function() p.ReplicationFocus = focus end)
+			p.ReplicationFocus = not p.Character and focus or nil
+		end
+		Players.PlayerAdded:Connect(watch)
+		for _, p in ipairs(Players:GetPlayers()) do watch(p) end
 	end
 	focus.Position = backup:IsA("Model") and backup:GetPivot().Position or Vector3.new(0, 5, -30)
-	for _, p in ipairs(Players:GetPlayers()) do p.ReplicationFocus = focus end
 	workspace:SetAttribute("Map", name)
 	return true
 end

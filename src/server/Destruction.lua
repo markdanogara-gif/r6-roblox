@@ -147,7 +147,54 @@ local floorParams = RaycastParams.new() -- for what lies under a blast: everythi
 floorParams.FilterType = Enum.RaycastFilterType.Exclude
 floorParams.RespectCanCollide = true
 local builtFolders = {} -- every built wall's layers
+-- Heavy bits that are real parts (steel from a cut reinforcement): flyPart throws one, landLater lays it on the floor.
 local RunService = game:GetService("RunService")
+local falling = {}
+local DEBRIS_STAY = 6
+local function landLater(b, life, stay)
+	local res = workspace:Raycast(b.Position, Vector3.new(0, -40, 0), floorParams)
+	if res then
+		table.insert(falling, {part = b, y = res.Position.Y, t = os.clock()})
+		Debris:AddItem(b, (stay or DEBRIS_STAY) + math.random() * 2)
+	else
+		Debris:AddItem(b, life)
+	end
+end
+RunService.Heartbeat:Connect(function()
+	for i = #falling, 1, -1 do
+		local f = falling[i]
+		local b = f.part
+		if not b.Parent then
+			table.remove(falling, i)
+		elseif b.Position.Y <= f.y + 0.05 and os.clock() - f.t > 0.05 then
+			b.Anchored = true
+			b.AssemblyLinearVelocity = Vector3.zero
+			-- lie flat on the floor: thinnest side up, random spin
+			local sz = b.Size
+			local flat, h = CFrame.identity, sz.Y
+			if sz.Z <= sz.X and sz.Z <= sz.Y then flat, h = CFrame.Angles(math.pi/2, 0, 0), sz.Z
+			elseif sz.X <= sz.Y then flat, h = CFrame.Angles(0, 0, math.pi/2), sz.X end
+			b.CFrame = CFrame.new(b.Position.X, f.y + h / 2, b.Position.Z) * CFrame.Angles(0, math.random() * 6.28, 0) * flat
+			table.remove(falling, i)
+		elseif os.clock() - f.t > 4 then
+			table.remove(falling, i)
+		end
+	end
+end)
+
+local function flyPart(size, cf, color, mat, push, spin, speed, lift, class)
+	local b = Instance.new(class or "Part")
+	b.Size = size; b.CFrame = cf
+	b.Color = color; b.Material = mat
+	b.CanCollide = false; b.CanQuery = false; b.CanTouch = false; b.Massless = true; b.CastShadow = false
+	b.TopSurface = Enum.SurfaceType.Smooth; b.BottomSurface = Enum.SurfaceType.Smooth
+	b.Parent = workspace
+	b.AssemblyLinearVelocity = (push or Vector3.zero) * (speed * (0.5 + math.random()))
+		+ Vector3.new((math.random()-0.5)*4, lift * (0.5 + math.random()), (math.random()-0.5)*4)
+	b.AssemblyAngularVelocity = Vector3.new(math.random()-0.5, math.random()-0.5, math.random()-0.5) * spin
+	return b
+end
+
 RunService.Heartbeat:Connect(function()
 	if #pieces > 0 then wallRemote:FireAllClients(pieces); pieces = {} end
 end)
@@ -389,7 +436,7 @@ do
 		local even = r / math.sqrt(sum / n) -- the same opening as a circle of that radius
 		local pts = {}
 		for i, q in ipairs(ks) do
-			local d = even * math.max(q[2], 1 - 0.5 * wild)
+			local d = even * math.max(q[2], wild < 0.5 and 0.95 or 0.5) -- a blast's hole must stay big enough to vault
 			pts[i] = pt(x + math.cos(q[1]) * d, y + math.sin(q[1]) * d)
 		end
 		return pts
@@ -1368,7 +1415,7 @@ local function blastWall(data, pos, radius, normal, square)
 	local r = dt < radius and math.sqrt(radius * radius - dt * dt) or 0
 	if r < 0.3 then return end
 	local pts = square and GEOM.square(c.X, c.Y, radius, 0.02)
-		or GEOM.torn(c.X, c.Y, r, math.clamp(math.floor(2 * math.pi * r / 0.26), 14, 88), 0.3)
+		or GEOM.torn(c.X, c.Y, r * 1.02, math.clamp(math.floor(2 * math.pi * r / 0.26), 14, 88), 0.3)
 	local far = GEOM.wider(pts, c, 0.12) -- the side it comes out of breaks a little further
 	-- the blast can be next to this panel rather than on it: is any of it actually inside the outline?
 	local before = data.removed

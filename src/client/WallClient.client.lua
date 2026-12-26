@@ -130,7 +130,7 @@ function dress.TornEdge(p, wall)
 	if not wall then return end
 	local out = (p.Position - wall.at.Position):Dot(wall.out) > 0 and wall.out or -wall.out
 	local z = p.CFrame.ZVector:Dot(out) > 0 and 1 or -1
-	local h = math.clamp(s.X * 1.1, 0.075, 0.19) * (0.8 + pick(p.Position, 97) / 97 * 0.6)
+	local h = math.clamp(s.X * 1.15 - 0.035, 0.055, 0.19) * (0.8 + pick(p.Position, 97) / 97 * 0.6)
 	local c = ghost(); c.Name = "Lip"; c.Transparency = 1
 	c.Size = Vector3.new(s.X * 1.03, h, 0.004)
 	local n = pick(p.Position, 8)

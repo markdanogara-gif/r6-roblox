@@ -458,6 +458,15 @@ vaultBreak.OnServerEvent:Connect(function(plr, glass, dir)
 	D.Damage(glass, glass.Position, "melee", dir)
 end)
 
+-- somebody vaults: marked on the body with when and how long, for whoever draws it (VaultMotion.Body)
+local vaultMove = remotes:FindFirstChild("VaultMove")
+if not vaultMove then vaultMove = Instance.new("RemoteEvent"); vaultMove.Name = "VaultMove"; vaultMove.Parent = remotes end
+vaultMove.OnServerEvent:Connect(function(plr, long)
+	local char = plr.Character
+	if not alive(char) or type(long) ~= "number" or long ~= long then return end
+	char:SetAttribute("VaultTime", math.clamp(long, 0.3, 2)); char:SetAttribute("VaultAt", workspace:GetServerTimeNow())
+end)
+
 remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	local char = plr.Character
 	if not alive(char) or typeof(dir) ~= "Vector3" then return end

@@ -25,7 +25,7 @@ function M.New(ui, parent)
 		local line = outline(b, main and ui.LAMP or ui.EDGE, 2)
 		b.MouseEnter:Connect(function() line.Color = ui.LAMP; if main then b.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end end)
 		b.MouseLeave:Connect(function() line.Color = main and ui.LAMP or ui.EDGE; if main then b.BackgroundColor3 = ui.LAMP end end)
-		b.MouseButton1Click:Connect(fn)
+		b.Activated:Connect(fn)
 		return b
 	end
 	local function cut(t, w) t.AutomaticSize = Enum.AutomaticSize.None; t.Size = UDim2.fromOffset(w, t.Size.Y.Offset); t.TextTruncate = Enum.TextTruncate.AtEnd; return t end
@@ -60,7 +60,7 @@ function M.New(ui, parent)
 			if tag then local t = text(f, tag, 17, ui.FB, ui.LAMP, UDim2.new(1, -16, 0.5, -10)); t.AnchorPoint = Vector2.new(1, 0) end
 			if host and not me then
 				f.MouseEnter:Connect(function() s.Color = ui.LAMP end); f.MouseLeave:Connect(function() s.Color = chosen == p and ui.LAMP or ui.EDGE end)
-				f.MouseButton1Click:Connect(function() chosen = chosen ~= p and p or nil; draw() end)
+				f.Activated:Connect(function() chosen = chosen ~= p and p or nil; draw() end)
 			end
 		end
 		local W, y0 = 420, TOP + 116

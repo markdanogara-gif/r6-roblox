@@ -37,6 +37,12 @@ local H = 110 + #SLIDERS * 54 + 160
 local panel = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(560, H),
 	BackgroundColor3 = PANEL, BorderSizePixel = 0}, shade)
 make("UICorner", {CornerRadius = UDim.new(0, 6)}, panel)
+local scale = make("UIScale", {}, panel)
+local function fit()
+	scale.Scale = math.min(1, shade.AbsoluteSize.X / 580, shade.AbsoluteSize.Y / (H + 20))
+end
+shade:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+fit()
 local function label(txt, x, y, w, ts, color, align, parent)
 	return make("TextLabel", {BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, 22), Text = txt,
 		TextColor3 = color or TEXT, Font = Enum.Font.GothamMedium, TextSize = ts or 15, TextXAlignment = align or Enum.TextXAlignment.Left}, parent or panel)
@@ -57,10 +63,13 @@ local function page(name, x)
 end
 local gamePage = page("Game", 180)
 local ctrlPage = page("Controls", 286)
+local padPage = page("Controller", 392)
+local capturing -- keyboard action and button
 local function showPage(name)
+	if name ~= "Controls" and capturing then capturing[2].Text = Binds.label(capturing[1], true); capturing = nil end
 	for n, f in pairs(pages) do f.Visible = n == name; tabs[n].BackgroundColor3 = n == name and ACCENT or DARK; tabs[n].TextColor3 = n == name and DARK or TEXT end
 end
-for n, b in pairs(tabs) do b.MouseButton1Click:Connect(function() showPage(n) end) end
+for n, b in pairs(tabs) do b.Activated:Connect(function() showPage(n) end) end
 showPage("Game")
 
 local function fmt(v, step) return step >= 1 and tostring(math.floor(v + 0.5)) or string.format(step >= 0.1 and "%.1f" or "%.2f", v) end
@@ -122,9 +131,8 @@ end
 local list = make("ScrollingFrame", {Position = UDim2.fromOffset(20, yBinds + 26), Size = UDim2.new(1, -40, 1, -(yBinds + 26) - 56),
 	BackgroundColor3 = DARK, BackgroundTransparency = 0.4, BorderSizePixel = 0, ScrollBarThickness = 6,
 	CanvasSize = UDim2.fromOffset(0, #Binds.List * 32 + 6)}, ctrlPage)
-local capturing -- {action, button}
 local bindBtns = {}
-local function bindText(action) return Binds.label(action) end
+local function bindText(action) return Binds.label(action, true) end
 local function refreshBinds()
 	for action, b in pairs(bindBtns) do
 		if not (capturing and capturing[1] == action) then
@@ -140,7 +148,7 @@ for i, e in ipairs(Binds.List) do
 	local b = button("", 370, y, 130, 26, list)
 	b.BackgroundColor3 = PANEL
 	bindBtns[action] = b
-	b.MouseButton1Click:Connect(function()
+	b.Activated:Connect(function()
 		if capturing then return end
 		capturing = {action, b}; b.Text = "press a key..."; b.TextColor3 = ACCENT
 	end)
@@ -153,7 +161,86 @@ local function setBind(action, name)
 end
 local resetBinds = button("Reset key binds", 20, 0, 150, 30, ctrlPage)
 resetBinds.Position = UDim2.new(0, 20, 1, -44)
-resetBinds.MouseButton1Click:Connect(function() for _, e in ipairs(Binds.List) do setBind(e[1], nil) end; refreshBinds() end)
+resetBinds.Activated:Connect(function() for _, e in ipairs(Binds.List) do setBind(e[1], nil) end; refreshBinds() end)
+
+-- Each row owns one physical button. Reassigning a used button swaps the rows.
+local GS = game:GetService("GuiService")
+local CAS = game:GetService("ContextActionService")
+local padHint = label("Choose an action, then press a button. Occupied buttons swap.", 20, 12, 525, 14, DIM, nil, padPage)
+local padList = make("ScrollingFrame", {BackgroundTransparency = 1, BorderSizePixel = 0,
+	Position = UDim2.fromOffset(20, 44), Size = UDim2.new(1, -40, 1, -144),
+	CanvasSize = UDim2.fromOffset(0, #Binds.PadList * 34), ScrollBarThickness = 4}, padPage)
+local padButtons, padCodes = {}, {}
+for name in pairs(Binds.PadButtons) do table.insert(padCodes, Enum.KeyCode[name]) end
+local padReset = button("Reset controller", 20, 0, 144, 30, padPage)
+padReset.Position = UDim2.new(0, 20, 1, -44)
+local cancelPad = button("Cancel", 180, 0, 100, 30, padPage)
+cancelPad.Position = UDim2.new(0, 180, 1, -44)
+local padCapture
+local function drawPad()
+	for id, b in pairs(padButtons) do
+		b.Text = padCapture == id and "Press button" or Binds.padLabel(id)
+		b.TextColor3 = (padCapture == id or Binds.pad(id) ~= Binds.PadDefault[id]) and ACCENT or TEXT
+	end
+	cancelPad.Visible = padCapture ~= nil
+	padHint.Text = padCapture and "Press a controller button. Cancel with Esc or wait 8 seconds."
+		or "Choose an action, then press a button. Occupied buttons swap."
+end
+local function writePad(id, key)
+	local value = key ~= Binds.PadDefault[id] and key or nil
+	plr:SetAttribute("Pad_" .. id, value)
+	send("Pad_" .. id, value or false)
+end
+local function stopPad()
+	if not padCapture then return end
+	local old = padCapture
+	padCapture = nil
+	CAS:UnbindAction("CaptureControllerBind")
+	if gui.Enabled and padPage.Visible and Binds.usingPad() then GS.SelectedObject = padButtons[old] end
+	drawPad()
+	task.defer(function() if not padCapture then Binds.capturing = false end end)
+end
+local function listenPad(id)
+	if padCapture or capturing or not gui.Enabled then return end
+	padCapture = id
+	GS.SelectedObject = nil
+	drawPad()
+	local chosen
+	CAS:BindActionAtPriority("CaptureControllerBind", function(_, state, input)
+		if state == Enum.UserInputState.Begin and not chosen then
+			chosen = input.KeyCode
+			local new = chosen.Name
+			for other in pairs(padButtons) do
+				if other ~= id and Binds.pad(other) == new then writePad(other, Binds.pad(id)); break end
+			end
+			writePad(id, new)
+		elseif chosen == input.KeyCode and (state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel) then
+			task.defer(stopPad)
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value + 100, table.unpack(padCodes))
+	local token = {}
+	Binds.capturing = token
+	task.delay(8, function() if Binds.capturing == token then stopPad() end end)
+end
+for n, row in ipairs(Binds.PadList) do
+	local id, y = row[1], (n - 1) * 34
+	label(row[2], 4, y + 3, 374, 14, TEXT, nil, padList)
+	local b = button("", 380, y, 124, 28, padList)
+	padButtons[id] = b
+	b.Activated:Connect(function() listenPad(id) end)
+	plr:GetAttributeChangedSignal("Pad_" .. id):Connect(drawPad)
+end
+padReset.Activated:Connect(function()
+	stopPad()
+	for id in pairs(padButtons) do writePad(id, nil) end
+	drawPad()
+end)
+cancelPad.Activated:Connect(stopPad)
+padPage:GetPropertyChangedSignal("Visible"):Connect(function() if not padPage.Visible then stopPad() end end)
+UIS:GetPropertyChangedSignal("PreferredInput"):Connect(drawPad)
+label("Left stick moves. Right stick looks. Click a stick while aiming to lean.", 20, 0, 520, 13, DIM, nil, padPage).Position = UDim2.new(0, 20, 1, -90)
+drawPad()
 
 -- in a custom game or a ranked match: the way out, and for a host the way to stop it
 do
@@ -170,23 +257,56 @@ do
 	draw()
 	for _, a in ipairs({"Mode", "Room"}) do MS:GetAttributeChangedSignal(a):Connect(draw) end
 	lobby:GetAttributeChangedSignal("Host"):Connect(draw); gui:GetPropertyChangedSignal("Enabled"):Connect(draw)
-	leave.MouseButton1Click:Connect(function()
+	leave.Activated:Connect(function()
 		if sure == 0 then sure = 1; leave.Text = "Sure? Click again"; return end
 		remotes:WaitForChild(MS:GetAttribute("Room") == "Ranked" and "Ranked" or "Lobby"):FireServer("Leave")
 		draw(); gui.Enabled = false; _G.MechMenuOpen = _G.TestMenuOpen == true
 	end)
-	stop.MouseButton1Click:Connect(function() remotes:WaitForChild("Lobby"):FireServer("Stop"); gui.Enabled = false; _G.MechMenuOpen = _G.TestMenuOpen == true end)
+	stop.Activated:Connect(function() remotes:WaitForChild("Lobby"):FireServer("Stop"); gui.Enabled = false; _G.MechMenuOpen = _G.TestMenuOpen == true end)
 end
 
 local reset = button("Reset to defaults", 20, 0, 150, 30, gamePage)
 reset.Position = UDim2.new(0, 20, 1, -44)
-reset.MouseButton1Click:Connect(function() for _, s in ipairs(sliders) do s.set(s.def) end end)
-label(Binds.label("Settings") .. " to close", 400, H - 40, 140, 13, DIM, Enum.TextXAlignment.Right)
+reset.Activated:Connect(function() for _, s in ipairs(sliders) do s.set(s.def) end end)
+label(Binds.label("Settings", true) .. " to close", 400, H - 40, 140, 13, DIM, Enum.TextXAlignment.Right)
 
-local function setOpen(open) gui.Enabled = open; _G.MechMenuOpen = open or _G.TestMenuOpen == true; if not open then capturing = nil; refreshBinds() end end
-close.MouseButton1Click:Connect(function() setOpen(false) end)
+local previousSelection
+local function setOpen(open)
+	if open and not gui.Enabled then previousSelection = GS.SelectedObject end
+	gui.Enabled = open
+	_G.MechMenuOpen = open or _G.TestMenuOpen == true
+	if open and Binds.usingPad() then
+		showPage("Controller")
+		GS.SelectedObject = padButtons.Fire
+	elseif not open then
+		stopPad()
+		capturing = nil
+		refreshBinds()
+		if GS.SelectedObject and GS.SelectedObject:IsDescendantOf(panel) then
+			GS.SelectedObject = previousSelection and previousSelection.Parent and previousSelection or nil
+		end
+	end
+end
+close.Activated:Connect(function() setOpen(false) end)
 _G.OpenSettings = function() setOpen(true) end -- the gear on the selection menu
 UIS.InputBegan:Connect(function(i, gp)
+	if padCapture or Binds.capturing then
+		if i.KeyCode == Enum.KeyCode.Escape then stopPad() end
+		return
+	end
+	if Binds.gamepad(i) then
+		if gui.Enabled and not GS.SelectedObject and Binds.usingPad() then GS.SelectedObject = tabs.Controller end
+		if gui.Enabled and i.KeyCode == Enum.KeyCode.ButtonB then task.defer(setOpen, false)
+		elseif not gui.Enabled and not _G.CamsOpen and i.KeyCode == Binds.padCode("Settings") and not GS.MenuIsOpen then
+			local menu = _G.MechMenuOpen
+			task.delay(Binds.HoldTime, function()
+				if not gui.Enabled and not GS.MenuIsOpen and not _G.CamsOpen and menu == _G.MechMenuOpen
+					and i.UserInputState ~= Enum.UserInputState.End and i.UserInputState ~= Enum.UserInputState.Cancel
+					and Binds.padDown("Settings") then setOpen(true) end
+			end)
+		end
+		return
+	end
 	if capturing then
 		local name
 		if i.UserInputType == Enum.UserInputType.Keyboard then

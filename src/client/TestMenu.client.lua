@@ -168,13 +168,13 @@ do
 	round(box(gear, 14, 14, 22, 22, WHITE)); round(box(gear, 20, 20, 10, 10, DARK))
 end
 local main = box(bar, 100, 0, 200, 62, WHITE, 1, "TextButton"); text(main, "< MAIN MENU", 20, 0, 0, 200, 62, WHITE, FB)
-main.MouseButton1Click:Connect(function() if _G.OpenMainMenu then _G.OpenMainMenu() end end)
+main.Activated:Connect(function() if _G.OpenMainMenu then _G.OpenMainMenu() end end)
 do -- it starts to the right of Roblox's own buttons, which keep their size when the menu shrinks
 	local GuiService = game:GetService("GuiService")
 	local function place() main.Position = UDim2.fromOffset(math.max(100, GuiService.TopbarInset.Min.X / scale.Scale + 10), 0) end
 	place(); GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(place); scale:GetPropertyChangedSignal("Scale"):Connect(place)
 end
-gear.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
+gear.Activated:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
 
 -- ===== tabs =====
 local TABS = {"SIDE", "OPERATORS", "LOADOUT"}
@@ -190,7 +190,7 @@ local function drawTabs()
 		local on = i == at
 		local b = box(tabBar, x, 0, 180, 36, WHITE, 1, "TextButton")
 		text(b, name, on and 28 or 22, 0, 0, 180, 36, WHITE, FN, MID)
-		b.MouseButton1Click:Connect(function() if i == 1 or pick.Side then fit = nil; show(name) end end)
+		b.Activated:Connect(function() if i == 1 or pick.Side then fit = nil; show(name) end end)
 		if i < #TABS then box(tabBar, x + 98, 46, 164, 2, WHITE, i < at and 0 or 0.6) end
 	end
 	box(tabBar, (at - 1) * 180, 44, 180, 5, ORANGE)
@@ -236,7 +236,7 @@ function pages.SIDE()
 		local key = text(lift, "PRESS " .. i, 18, 0, 476, 490, 24, WHITE, FB, MID); key.TextTransparency = 0.35
 		card.MouseEnter:Connect(function() edge.Transparency = 0; edge.Thickness = 2; bottom.BackgroundColor3 = WHITE; g.Transparency = NumberSequence.new(0.8, 0) end)
 		card.MouseLeave:Connect(function() edge.Transparency = 0.7; edge.Thickness = 1; bottom.BackgroundColor3 = col; g.Transparency = NumberSequence.new(1, 0.35) end)
-		card.MouseButton1Click:Connect(function() choose(side) end)
+		card.Activated:Connect(function() choose(side) end)
 	end
 end
 
@@ -256,7 +256,7 @@ function pages.OPERATORS()
 				text(b, op.Name, 17, 0, 96, 104, 24, WHITE, FB, MID)
 			end
 			recruitEmblem(b, on and 11 or 0, on and 10 or 0, on and 82 or 72, pick.Side)
-			b.MouseButton1Click:Connect(function() pick.Operator = op.Id; show("LOADOUT") end)
+			b.Activated:Connect(function() pick.Operator = op.Id; show("LOADOUT") end)
 		else
 			local e = box(content, x, y, 72, 72, DARK, 0.62)
 			round(box(e, 29, 18, 14, 14, WHITE, 0.86)); round(box(e, 23, 35, 26, 20, WHITE, 0.86), 6)
@@ -339,7 +339,7 @@ local function drawVotes()
 		dots(b, w / 2 - math.max(n, 1) * 8 + 4, 42, n, n, 8)
 		for _, c in ipairs(b:GetChildren()) do if on and c:IsA("Frame") then c.BackgroundColor3 = DARK end end
 		b.MouseEnter:Connect(function() st.Transparency = 0 end); b.MouseLeave:Connect(function() st.Transparency = on and 0 or 0.7 end)
-		b.MouseButton1Click:Connect(function() matchPick:FireServer(attack and "Spawn" or "Site", i) end)
+		b.Activated:Connect(function() matchPick:FireServer(attack and "Spawn" or "Site", i) end)
 	end
 end
 local function cycle(list, now, by) return list[(table.find(list, now) - 1 + by) % #list + 1] end
@@ -351,7 +351,7 @@ local function card(n0, y, h, title, item, name, list, turn, kit, open) -- open 
 	if open then
 		f.MouseEnter:Connect(function() edge.Transparency = 0; f.BackgroundTransparency = 0.3 end)
 		f.MouseLeave:Connect(function() edge.Transparency = 0.75; f.BackgroundTransparency = 0.45 end)
-		f.MouseButton1Click:Connect(open)
+		f.Activated:Connect(open)
 		text(f, "CLICK TO FIT ATTACHMENTS", 13, 0, 5, 428, 18, DIM, FB, MID)
 	end
 	if item then picture(f, 84, 8, 260, h - 48, item, kit) end
@@ -366,7 +366,7 @@ local function card(n0, y, h, title, item, name, list, turn, kit, open) -- open 
 			text(b, d[2], 26, 0, 0, 44, 66, WHITE, FB, MID)
 			b.MouseEnter:Connect(function() st.Transparency = 0; b.BackgroundColor3 = ORANGE end)
 			b.MouseLeave:Connect(function() st.Transparency = 0.45; b.BackgroundColor3 = DARK end)
-			b.MouseButton1Click:Connect(function() turn(d[3]); show("LOADOUT") end)
+			b.Activated:Connect(function() turn(d[3]); show("LOADOUT") end)
 		end
 	end
 end
@@ -389,7 +389,7 @@ end
 local function fitting()
 	local kit, base = kitOf(fit), C.Guns[fit]
 	local back = box(content, 76, 14, 260, 40, WHITE, 1, "TextButton"); text(back, "<  BACK TO LOADOUT", 20, 0, 0, 260, 40, WHITE, FB)
-	back.MouseButton1Click:Connect(function() fit = nil; show("LOADOUT") end)
+	back.Activated:Connect(function() fit = nil; show("LOADOUT") end)
 	table.clear(turns)
 	for n, slot in ipairs(A.Slots) do
 		local choices, y = A.Choices(fit, slot, pick.Side), 70 + (n - 1) * 84
@@ -401,7 +401,7 @@ local function fitting()
 			turns[n] = function(by) setPart(slot, cycle(choices, kit[slot], by)) end
 			text(f, tostring(n), 18, 380, 24, 28, 28, DIM, FB, RIGHT)
 			f.MouseEnter:Connect(function() st.Transparency = 0 end); f.MouseLeave:Connect(function() st.Transparency = on and 0 or 0.75 end)
-			f.MouseButton1Click:Connect(function() fitSlot = slot; show("LOADOUT") end)
+			f.Activated:Connect(function() fitSlot = slot; show("LOADOUT") end)
 		end
 	end
 	-- the gun with it all on, seen from where the picked slot shows best
@@ -418,7 +418,7 @@ local function fitting()
 		text(b, x.Name, 20, 16, 10, 280, 26, on and DARK or WHITE, FB)
 		local about = text(b, x.Text, 15, 16, 36, 284, 30, on and Color3.fromRGB(60, 66, 74) or DIM, FM); about.TextWrapped = true
 		b.MouseEnter:Connect(function() st.Transparency = 0 end); b.MouseLeave:Connect(function() st.Transparency = on and 0 or 0.75 end)
-		b.MouseButton1Click:Connect(function() setPart(fitSlot, id) end)
+		b.Activated:Connect(function() setPart(fitSlot, id) end)
 	end
 	-- the numbers, against the bare gun
 	local g = A.ConfigOf(fit, kit)
@@ -449,7 +449,7 @@ function pages.LOADOUT()
 	goText = not picking() and t or nil
 	local st = stroke(go, WHITE, 2, 1)
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
-	go.MouseButton1Click:Connect(deploy)
+	go.Activated:Connect(deploy)
 
 	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
 	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
@@ -514,7 +514,7 @@ function show(name)
 	if plr:GetAttribute("TestSide") and not picking() then
 		local b = box(content, 0, 0, 300, 30, WHITE, 1, "TextButton"); b.AnchorPoint = Vector2.new(0, 1); b.Position = UDim2.new(0, 100, 1, -34)
 		text(b, "[" .. Binds.label("TestMenu") .. "]  BACK TO THE TESTING GROUND", 17, 0, 0, 420, 30, WHITE, FB)
-		b.MouseButton1Click:Connect(function() remote:FireServer("Close") end)
+		b.Activated:Connect(function() remote:FireServer("Close") end)
 	end
 	figure.Position = UDim2.new(1, name == "SIDE" and 0 or 70, 1, 0)
 	figure.ImageTransparency = name == "OPERATORS" and 0.45 or 0
@@ -541,7 +541,7 @@ if MS:GetAttribute("Mode") ~= "Match" and not MS:GetAttribute("Room") and not _G
 _G.RefreshTestMenu = refresh -- MainMenu opened or closed
 plr:GetAttributeChangedSignal("InMenu"):Connect(refresh)
 
-plr.AttributeChanged:Connect(function(a) if open and a:sub(1, 5) == "Bind_" then show(page) end end) -- key labels
+plr.AttributeChanged:Connect(function(a) if open and (a:sub(1, 5) == "Bind_" or a:sub(1, 4) == "Pad_") then show(page) end end) -- key labels
 local CARD_KEYS = {"One", "Two", "Three", "Four"}
 local FIT_KEYS = {Five = "Primary", Six = "Secondary"}
 UIS.InputBegan:Connect(function(i, gp)

@@ -135,7 +135,7 @@ local function say(str, seconds, actions) -- actions: {{name, what it does}, ...
 	for i, a in ipairs(actions or {}) do
 		local b = box(toast, "TextButton", UDim2.new(), UDim2.fromOffset(#a[1] * 13 + 34, 42), i == 1 and LAMP or EDGE); b.LayoutOrder = i
 		b.Text = a[1]; b.TextSize = 23; b.FontFace = FS; b.TextColor3 = i == 1 and INK or WHITE
-		b.MouseButton1Click:Connect(function() asking = false; toast.Visible = false; if a[2] then a[2]() end end)
+		b.Activated:Connect(function() asking = false; toast.Visible = false; if a[2] then a[2]() end end)
 	end
 	task.delay(seconds or 6, function()
 		if toastN ~= mine then return end
@@ -166,7 +166,7 @@ local function drawPeople() -- who a + can ask: the others in this server, and e
 		local b = box(people, "TextButton", UDim2.fromOffset(6, 6 + (i - 1) * 52), UDim2.new(1, -12, 0, 46), EDGE, 0.5)
 		local t = text(b, e[1], 23, FS, WHITE, UDim2.fromOffset(16, 9)); t.AutomaticSize = Enum.AutomaticSize.None; t.Size = UDim2.new(1, -30, 0, 28); t.TextTruncate = Enum.TextTruncate.AtEnd
 		b.MouseEnter:Connect(function() t.TextColor3 = LAMP end); b.MouseLeave:Connect(function() t.TextColor3 = WHITE end)
-		b.MouseButton1Click:Connect(function() people.Visible = false; e[2]() end)
+		b.Activated:Connect(function() people.Visible = false; e[2]() end)
 	end
 	people.Size = UDim2.fromOffset(SQUAD * 86 - 10, 12 + #list * 52 - 6)
 end
@@ -187,7 +187,7 @@ local function drawSquad()
 			box(b, "Frame", UDim2.fromOffset(30, 37), UDim2.fromOffset(16, 2), LAMP); box(b, "Frame", UDim2.fromOffset(37, 30), UDim2.fromOffset(2, 16), LAMP)
 			b.MouseEnter:Connect(function() line.Color = LAMP end); b.MouseLeave:Connect(function() line.Color = EDGE end)
 		end
-		b.MouseButton1Click:Connect(function() if not people.Visible then drawPeople() end; people.Visible = not people.Visible end)
+		b.Activated:Connect(function() if not people.Visible then drawPeople() end; people.Visible = not people.Visible end)
 	end
 	if people.Visible then drawPeople() end
 end
@@ -259,11 +259,11 @@ for i, m in ipairs(MODES) do
 	local b = box(list, "TextButton", UDim2.fromOffset(0, (i - 1) * 86), UDim2.new(1, 0, 0, 84), NIGHT, 0.04)
 	choices[i] = text(b, m.name, 32, FS, WHITE, UDim2.fromOffset(22, 10)); text(b, m.line, 23, FR, SOFT, UDim2.fromOffset(22, 47))
 	b.MouseEnter:Connect(function() b.BackgroundColor3 = Color3.fromRGB(35, 40, 56) end); b.MouseLeave:Connect(function() b.BackgroundColor3 = NIGHT end)
-	b.MouseButton1Click:Connect(function() if not plr:GetAttribute("Queue") then pickMode(i) end end)
+	b.Activated:Connect(function() if not plr:GetAttribute("Queue") then pickMode(i) end end)
 end
 pickMode(1)
-picker.MouseButton1Click:Connect(function() unfold(not list.Visible) end)
-other.MouseButton1Click:Connect(function() if not plr:GetAttribute("Queue") then pickMode(mode % #MODES + 1) end end)
+picker.Activated:Connect(function() unfold(not list.Visible) end)
+other.Activated:Connect(function() if not plr:GetAttribute("Queue") then pickMode(mode % #MODES + 1) end end)
 
 -- the SMG 11 on the locker card, side on
 local function gunPicture()
@@ -289,14 +289,14 @@ do
 	text(f, "Custom Games", 54, FB, WHITE, UDim2.fromOffset(44, 34)); text(f, "Up to ten players. You choose the teams and the rules.", 25, FR, SOFT, UDim2.fromOffset(46, 104))
 	local make = box(f, "TextButton", UDim2.fromOffset(44, 180), UDim2.fromOffset(430, 130), LAMP); make.Text = "Create a lobby"; make.TextSize = 40; make.FontFace = FB; make.TextColor3 = INK
 	make.MouseEnter:Connect(function() make.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end); make.MouseLeave:Connect(function() make.BackgroundColor3 = LAMP end)
-	make.MouseButton1Click:Connect(function() lobbyRemote:FireServer("Create") end)
+	make.Activated:Connect(function() lobbyRemote:FireServer("Create") end)
 	text(f, "Join with a code", 27, FS, WHITE, UDim2.fromOffset(510, 180))
 	local code = box(f, "TextBox", UDim2.fromOffset(510, 226), UDim2.fromOffset(270, 84), Color3.fromRGB(33, 37, 50)); outline(code, EDGE, 2)
 	code.PlaceholderText = "ABC234"; code.Text = ""; code.TextSize = 44; code.FontFace = FB; code.TextColor3 = WHITE; code.PlaceholderColor3 = EDGE; code.ClearTextOnFocus = false
 	code:GetPropertyChangedSignal("Text"):Connect(function() local t = code.Text:upper():gsub("[^%w]", ""):sub(1, 6); if t ~= code.Text then code.Text = t end end)
 	local join = box(f, "TextButton", UDim2.fromOffset(796, 226), UDim2.fromOffset(140, 84), EDGE); join.Text = "Join"; join.TextSize = 32; join.FontFace = FB; join.TextColor3 = WHITE
 	local function go() if #code.Text > 0 then lobbyRemote:FireServer("Join", code.Text) end end
-	join.MouseButton1Click:Connect(go); code.FocusLost:Connect(function(enter) if enter then go() end end)
+	join.Activated:Connect(go); code.FocusLost:Connect(function(enter) if enter then go() end end)
 	text(f, "Press Backspace to go back", 20, FR, SOFT, UDim2.fromOffset(46, 356))
 end
 -- ranked's own server: before the match starts, and after it
@@ -376,10 +376,10 @@ for i, name in ipairs({"Play", "Operators", "Career", "Locker", "Shop", "Setting
 	b.MouseLeave:Connect(function() b.TextColor3 = b:GetAttribute("On") and LAMP or WHITE end)
 	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 30); pad.PaddingRight = UDim.new(0, 30); pad.Parent = b
 	local l = box(b, "Frame", UDim2.new(0, -30, 1, 0), UDim2.new(1, 60, 0, 6), LAMP); l.Name = "Line"; l.AnchorPoint = Vector2.new(0, 1); l.Visible = false
-	if name == "Settings" then b.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
-	else buttons[name] = b; b.MouseButton1Click:Connect(function() show(name) end) end
+	if name == "Settings" then b.Activated:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
+	else buttons[name] = b; b.Activated:Connect(function() show(name) end) end
 end
-locker.MouseButton1Click:Connect(function() show("Locker") end)
+locker.Activated:Connect(function() show("Locker") end)
 show("Play")
 
 -- ===== Roblox's own chat and player list keep out of the way =====
@@ -415,7 +415,7 @@ local function play()
 	elseif #Players:GetPlayers() > 1 and not RunService:IsStudio() then RS.MechRemotes:WaitForChild("TestMenu"):FireServer("Practice") -- a house of your own (TestGround)
 	else visited = true; setOpen(false) end
 end
-go.MouseButton1Click:Connect(play)
+go.Activated:Connect(play)
 -- looking for a match: how long already, and Play cancels it
 local function searching()
 	local since = plr:GetAttribute("Queue")

@@ -205,7 +205,7 @@ local function stop()
 	end
 end
 UIS.InputBegan:Connect(function(i, gp)
-	if gp then return end
+	if Binds.blocked(i, gp) then return end
 	for _, g in ipairs(L.Kit(plr)) do
 		if CARRY[g] and Binds.is(i, L.BindFor(plr, g)) then
 			if out and out.kind == g then putAway(true) elseif not (out and out.hold) then takeOut(g) end
@@ -345,7 +345,7 @@ local function throwDrone()
 	throwing = {t0 = os.clock(), model = model, drone = d, list = list, rig = Arms.New(model)}
 	Sfx.Play("DroneReady", plr.Character:FindFirstChild("Head"))
 end
-UIS.InputBegan:Connect(function(i, gp) if not gp and Binds.is(i, "DroneThrow") then throwDrone() end end)
+UIS.InputBegan:Connect(function(i, gp) if not Binds.blocked(i, gp) and Binds.is(i, "DroneThrow") then throwDrone() end end)
 RunService:BindToRenderStep("DroneThrow", Enum.RenderPriority.Camera.Value + 5, function()
 	local t = throwing
 	if not t then return end

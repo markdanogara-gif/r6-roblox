@@ -17,7 +17,7 @@ local cam = workspace.CurrentCamera
 
 local lastSwing, wait = 0, 0
 UIS.InputBegan:Connect(function(i, gp)
-	if gp or not Binds.is(i, "Melee") then return end
+	if Binds.blocked(i, gp) or not Binds.is(i, "Melee") then return end
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or plr:GetAttribute("MatchFrozen") or plr:GetAttribute("MatchBusy") then return end

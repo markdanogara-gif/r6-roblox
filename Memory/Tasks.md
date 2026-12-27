@@ -48,3 +48,6 @@ The project notes say Mark answered "dont fix them" about these two on 27 Dec. T
 - Half reinforcements, Shop and Locker contents, a ringing sound for deafened players, Team Deathmatch (maybe later).
 - The menu still says SIEGEBLOX (`NAME` in `MainMenu.client.lua`), while the published name is "SiegeBlox: Operation Eclipse". Mark hasn't been asked about the menu.
 - Mark's gadget recordings are parked. See [[Audio]].
+
+## Controller checks
+- Test both sticks, prompts, menus, rappel and trigger travel on a physical controller. Confirm saved remaps on a published rejoin. Studio simulated button tests covered swaps, reset, aiming, leaning, fire, reload, stance and drone entry/exit. Studio API access was off.

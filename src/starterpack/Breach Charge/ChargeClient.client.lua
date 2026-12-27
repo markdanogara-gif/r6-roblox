@@ -80,7 +80,7 @@ tool.Equipped:Connect(function()
 end)
 tool.Unequipped:Connect(away)
 UIS.InputBegan:Connect(function(i, gp)
-	if gp or not equipped or blocked() then return end
+	if Binds.blocked(i, gp) or not equipped or blocked() then return end
 	if Binds.is(i, "Fire") and not plr:GetAttribute("ChargePlanted") and plr:GetAttribute("Has_Breach") ~= 0 and not holdT and not placed and surfaceAhead() then
 		holdT = os.clock(); stage = 0; holdSounds = {}
 	end

@@ -136,6 +136,10 @@ local function helpText()
 	local l = Binds.label
 	local mine = cur and cur:GetAttribute("Gadget") == "Drone" and cur:GetAttribute("Owner") == plr.UserId
 	help.Text = (mine and ("WASD drive   ·   hold " .. l("Sprint") .. " boost   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   " .. "hold " .. l("Grenade") .. " scan   ·   " .. l("Ping") .. " ping   ·   " .. l("Drone") .. " leave"
+	if Binds.usingPad() then
+		help.Text = (mine and ("LS drive · " .. l("Sprint") .. " boost · " .. l("Vault") .. " hop · ") or "")
+			.. l("PreviousView") .. " / " .. l("NextView") .. " change view · hold " .. l("Scan") .. " scan · " .. l("Ping") .. " ping · " .. l("ExitView") .. " leave"
+	end
 	jumpBar.Visible = mine == true
 end
 local function watch(m)
@@ -226,7 +230,14 @@ local function cycle(d)
 end
 
 UIS.InputBegan:Connect(function(i, gp)
-	if gp then return end
+	if Binds.blocked(i, gp) then return end
+	if open and Binds.gamepad(i) then
+		if Binds.is(i, "Drone") or Binds.is(i, "ExitView") then leave()
+		elseif Binds.is(i, "PreviousView") then cycle(-1)
+		elseif Binds.is(i, "NextView") then cycle(1)
+		elseif Binds.is(i, "Scan") then scan() end
+		return
+	end
 	if Binds.is(i, "Drone") then if open then leave() else enter() end; return end
 	if not open then return end
 	if Binds.is(i, "LeanLeft") then cycle(-1) elseif Binds.is(i, "LeanRight") then cycle(1) elseif Binds.is(i, "Grenade") then scan() end
@@ -235,12 +246,15 @@ _G.DroneHop = function() -- FPControls owns the Vault key and passes it on
 	local l = drive and look[drive.model]
 	if l and drive.ground and not cur:GetAttribute("Disabled") and os.clock() - (l.hop or -9) > I.JumpWait then l.hop = os.clock(); drive.jump = true; Sfx.Play("DroneHop", drive.model.PrimaryPart) end
 end
-UIS.InputChanged:Connect(function(i)
-	if not open or not cur or not look[cur] or i.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+local function turnView(delta)
+	if not open or not cur or not look[cur] then return end
 	local l = look[cur]
-	l[1] -= i.Delta.X * 0.0042 * (plr:GetAttribute("SensX") or 1); l[2] -= i.Delta.Y * 0.0042 * (plr:GetAttribute("SensY") or 1)
+	l[1] -= delta.X * 0.0042 * (plr:GetAttribute("SensX") or 1); l[2] -= delta.Y * 0.0042 * (plr:GetAttribute("SensY") or 1)
 	if cur:GetAttribute("Gadget") == "Drone" then l[2] = math.clamp(l[2], rad(-45), rad(60))
 	else local t = rad(cur:GetAttribute("Turn") or 45); l[1] = math.clamp(l[1], -t, t); l[2] = math.clamp(l[2], -t * 0.7, t * 0.7) end
+end
+UIS.InputChanged:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseMovement then turnView(i.Delta) end
 end)
 local function hook(char)
 	local hum = char:WaitForChild("Humanoid")
@@ -312,6 +326,8 @@ local function step(d, dt, live) -- live = you're at the controls
 	local l = look[d.model]
 	local face = ANG(0, l[1], 0)
 	local want = not live and Vector3.zero or V((UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0), 0, (UIS:IsKeyDown(Enum.KeyCode.S) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.W) and 1 or 0))
+	local stick = Binds.stick()
+	if live and stick.Magnitude > 0 then want = V(stick.X, 0, -stick.Y) end
 	if want.Magnitude > 0 then want = face:VectorToWorldSpace(want.Unit) * (boosting(d) and I.Boost or I.Speed) * slowed(d.pos) end
 	local flat = V(d.vel.X, 0, d.vel.Z)
 	flat += (want - flat) * math.min(1, dt * (d.ground and 9 or 2.5))
@@ -480,6 +496,8 @@ end)
 
 local lastList = 0
 RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, function(dt)
+	local stick = Binds.stick(true)
+	if open and stick.Magnitude > 0 then turnView(Vector2.new(stick.X, -stick.Y) * (650 * dt)) end
 	for m, d in pairs(coast) do
 		if not m.Parent then coast[m] = nil
 		else
@@ -526,7 +544,7 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 	local secs = MS:GetAttribute("Mode") == "Match" and MS:GetAttribute("TimeLeft")
 	left.Text = secs and string.format("%s%d:%02d", MS:GetAttribute("Phase") == "Prep" and "PREP  " or "", math.ceil(secs) // 60, math.ceil(secs) % 60) or ""
 	-- scan
-	if scanning and (scanning.view ~= cur or bad or not Binds.down("Grenade")) then scanning = nil end
+	if scanning and (scanning.view ~= cur or bad or not (Binds.padDown("Scan") or Binds.keyboardDown("Grenade"))) then scanning = nil end
 	local k = scanning and (os.clock() - scanning.t0) / SCAN_TIME or 0
 	scanBar.Visible = scanning ~= nil; scanFill.Size = UDim2.fromScale(math.min(k, 1), 1)
 	if k >= 1 then scanning = nil; scanDone() end

@@ -58,12 +58,18 @@ local help = text(UDim2.new(0,24,1,-24), Vector2.new(0,1), Enum.TextXAlignment.L
 help.TextSize = 14; help.TextYAlignment = Enum.TextYAlignment.Bottom
 local function helpText()
 	local L = Binds.label
+	if Binds.usingPad() then
+		help.Text = string.format("%s fire · %s aim · %s/%s lean while aiming · tap %s crouch / hold prone · %s vault · hold %s settings",
+			L("Fire"), L("Aim"), L("LeanLeft"), L("LeanRight"), L("Crouch"), L("Vault"), L("Settings"))
+		return
+	end
 	help.Text = string.format("%s fire · %s reload · %s/%s lean · %s crouch · %s prone · %s melee · %s, %s and %s gadgets (hold %s to set up) · %s cameras / drones · %s throw a drone · hold %s at an outside wall to rappel · %s inspect · %s/%s or wheel: weapons · %s ping · %s settings · W + tap %s sprint · hold %s slow walk · %s cursor",
 		L("Fire"), L("Reload"), L("LeanLeft"), L("LeanRight"), L("Crouch"), L("Prone"), L("Melee"), L("Grenade"), L("Flash"), L("Breach"), L("Fire"),
 		L("Drone"), L("DroneThrow"), L("Vault"), L("Inspect"), L("Primary"), L("Secondary"), L("Ping"), L("Settings"), L("Sprint"), L("SlowWalk"), L("Cursor"))
 end
 helpText()
-plr.AttributeChanged:Connect(function(a) if a:sub(1, 5) == "Bind_" then helpText() end end)
+UIS:GetPropertyChangedSignal("PreferredInput"):Connect(helpText)
+plr.AttributeChanged:Connect(function(a) if a:sub(1, 5) == "Bind_" or a:sub(1, 4) == "Pad_" then helpText() end end)
 local status = text(UDim2.new(0.5,0,0,16), Vector2.new(0.5,0), Enum.TextXAlignment.Center, UDim2.fromOffset(400,24))
 
 local function refreshAmmo() ammo.Text = plr:GetAttribute("AmmoText") or "" end
@@ -226,17 +232,31 @@ task.spawn(function()
 end)
 
 local pinged, PING_AGAIN = -1, 0.35 -- when you last pinged; how soon after it a second tap counts (an estimate, nothing is published)
+local function ping()
+	if os.clock() - pinged < PING_AGAIN then pinged = -1; remotes:WaitForChild("Ping"):FireServer("Danger"); return end
+	local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {plr.Character, cam, _G.CamsOpen and workspace:FindFirstChild("Gadgets") or nil}; rp.FilterType = Enum.RaycastFilterType.Exclude -- (not the drone you look out of)
+	local res = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * 400, rp)
+	if res then pinged = os.clock(); remotes:WaitForChild("Ping"):FireServer(res.Position) end
+end
+local function changeStance(want)
+	if plr:GetAttribute("Downed") or _G.CamsOpen or _G.GadgetBusy or _G.Rappelling then return end
+	sprinting = false
+	local new = (stance == want) and "Stand" or want
+	if not roomFor(new) then return end -- under a barricade remnant / low ceiling: no room to get up
+	stance = new
+	if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
+	plr:SetAttribute("Stance", stance) -- HUD updates instantly; the server sets the same value
+	remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
+end
 UIS.InputBegan:Connect(function(input, gp)
-	local k = input.KeyCode
 	if Binds.is(input, "Cursor") and not gp and not _G.CamsOpen then
 		free = not free; updateStatus(); return
 	end
-	if gp then return end
-	if Binds.is(input, "Ping") then -- a second tap turns the ping you just made into a warning (!), as in Siege
-		if os.clock() - pinged < PING_AGAIN then pinged = -1; remotes:WaitForChild("Ping"):FireServer("Danger"); return end
-		local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {plr.Character, cam, _G.CamsOpen and workspace:FindFirstChild("Gadgets") or nil}; rp.FilterType = Enum.RaycastFilterType.Exclude -- (not the drone you look out of)
-		local res = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * 400, rp)
-		if res then pinged = os.clock(); remotes:WaitForChild("Ping"):FireServer(res.Position) end
+	if Binds.blocked(input, gp) then return end
+	if Binds.is(input, "Ping") then
+		if Binds.gamepad(input) and not _G.CamsOpen then
+			Binds.tapHold(input, ping, function() Binds.Board:Fire(true) end, function() Binds.Board:Fire(false) end)
+		else ping() end
 		return
 	end
 	if plr:GetAttribute("Downed") then return end -- on the floor: crawling is all there is
@@ -244,7 +264,7 @@ UIS.InputBegan:Connect(function(input, gp)
 	if _G.Rappelling and (Binds.is(input, "Sprint") or Binds.is(input, "Crouch") or Binds.is(input, "Prone")) then return end -- RappelClient's
 	if Binds.is(input, "Sprint") then
 		-- Siege-style: tap Shift while holding W. Sprinting from a crouch stands you up; not from prone.
-		if UIS:IsKeyDown(Enum.KeyCode.W) and not Binds.down("Fire") and stance ~= "Prone" and roomFor("Stand") then
+		if Binds.forward() and not Binds.down("Fire") and stance ~= "Prone" and roomFor("Stand") then
 			if stance == "Crouch" then stance = "Stand"; plr:SetAttribute("Stance", stance); remotes:WaitForChild("Stance"):FireServer(stance) end
 			sprinting = true
 			if lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- sprinting cancels the lean at once
@@ -253,14 +273,10 @@ UIS.InputBegan:Connect(function(input, gp)
 		return
 	end
 	if Binds.is(input, "Crouch") or Binds.is(input, "Prone") then
-		sprinting = false
-		local want = Binds.is(input, "Crouch") and "Crouch" or "Prone"
-		local new = (stance == want) and "Stand" or want
-		if not roomFor(new) then return end -- under a barricade remnant / low ceiling: no room to get up
-		stance = new
-		if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
-		plr:SetAttribute("Stance", stance) -- HUD updates instantly; the server sets the same value
-		remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
+		if Binds.gamepad(input) then
+			Binds.tapHold(input, function() changeStance("Crouch") end, function() changeStance("Prone") end)
+		else changeStance(Binds.is(input, "Crouch") and "Crouch" or "Prone") end
+		return
 	end
 	local isL, isR = Binds.is(input, "LeanLeft"), Binds.is(input, "LeanRight")
 	if stance == "Prone" and (isL or isR) then return end
@@ -388,7 +404,7 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 	glide(tilt, -lean, speed * 1.9, dt)
 	-- walk speed: sprint ends when W is released or you slow walk
 	-- right-click during a sprint drops you to walking speed; GunClient brings the sights up at the slower post-sprint rate
-	if sprinting and (not UIS:IsKeyDown(Enum.KeyCode.W) or Binds.down("SlowWalk") or Binds.down("Aim")) then sprinting = false; updateStatus() end
+	if sprinting and (not Binds.forward() or Binds.down("SlowWalk") or Binds.down("Aim")) then sprinting = false; updateStatus() end
 	if hum then
 		local walk = setting("WalkSpeed", MOVE.Walk) * (plr:GetAttribute("GunMove") or 1) -- (a horizontal grip: AttachClient)
 		local want = walk * ((stance == "Crouch" and MOVE.Crouch) or (stance == "Prone" and MOVE.Prone) or 1)
@@ -705,7 +721,7 @@ local function doVault()
 	end
 	local tool = char:FindFirstChildOfClass("Tool")
 	vault:Start(root.CFrame, pts, fwd, {speed = root.AssemblyLinearVelocity:Dot(fwd), room = clear, armed = tool and tool:GetAttribute("GunId") ~= nil,
-		keep = UIS:IsKeyDown(Enum.KeyCode.W) and math.min(hum.WalkSpeed, 9) or 3})
+		keep = Binds.forward() and math.min(hum.WalkSpeed, 9) or 3})
 	vaultBody = {char = char, hum = hum, root = root, groups = groups}
 	local tell = remotes:FindFirstChild("VaultMove") -- so the others see it (MechanicsServer)
 	if tell then tell:FireServer(vault.t3) end
@@ -751,14 +767,17 @@ end)
 local function bindVault()
 	CAS:UnbindAction("MechVault")
 	local k = Binds.keyCode("Vault") or Enum.KeyCode.Space
-	CAS:BindActionAtPriority("MechVault", function(_, state)
+	CAS:BindActionAtPriority("MechVault", function(_, state, input)
+		if Binds.gamepad(input) and Binds.blocked(input) then return Enum.ContextActionResult.Pass end
+		if state == Enum.UserInputState.Change then return Enum.ContextActionResult.Sink end
 		local down = state == Enum.UserInputState.Begin
 		if down and _G.CamsOpen then if _G.DroneHop then _G.DroneHop() end -- driving a drone (also while you hang on a rope)
 		elseif not (_G.RappelKey and _G.RappelKey(down)) and down then task.spawn(doVault) end -- on a rope, or holding to hook on
 		return Enum.ContextActionResult.Sink
-	end, false, Enum.ContextActionPriority.High.Value, k)
+	end, false, Enum.ContextActionPriority.High.Value, k, Binds.padCode("Vault"))
 end
 bindVault()
+plr:GetAttributeChangedSignal("Pad_Vault"):Connect(bindVault)
 plr:GetAttributeChangedSignal("Bind_Vault"):Connect(bindVault)
 
 plr.CharacterAdded:Connect(function() lean = 0 -- respawn

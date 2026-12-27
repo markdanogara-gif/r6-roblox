@@ -88,8 +88,9 @@ local function setOffC4() -- a nitro cell you've thrown (GadgetServer); with non
 end
 
 UIS.InputBegan:Connect(function(i, gp)
-	if gp or blocked() then return end
-	if Binds.is(i, "Primary") then equip(gunTool(GUNS[1]))
+	if Binds.blocked(i, gp) or blocked() then return end
+	if Binds.is(i, "Swap") then equip(gunTool(GUNS[currentGun() == 1 and 2 or 1]))
+	elseif Binds.is(i, "Primary") then equip(gunTool(GUNS[1]))
 	elseif Binds.is(i, "Secondary") then equip(gunTool(GUNS[2]))
 	elseif L.BindFor(plr, "Breach") and Binds.is(i, L.BindFor(plr, "Breach")) then
 		if plr:GetAttribute("ChargePlanted") then detonate()

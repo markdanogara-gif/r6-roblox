@@ -274,6 +274,7 @@ local function deathView(dt)
 	cam.CFrame = from:Lerp((mine.at - eye).Magnitude > 0.8 and CFrame.lookAt(eye, mine.at) or from, k)
 end
 RunService:BindToRenderStep("Operators", Enum.RenderPriority.Last.Value + 1, function(dt)
+	if _G.HoldBodies then return end -- (MapLook's F7, measuring)
 	local eye = workspace.CurrentCamera.CFrame.Position
 	for char, a in pairs(actors) do
 		if not char:IsDescendantOf(workspace) then drop(char); continue end

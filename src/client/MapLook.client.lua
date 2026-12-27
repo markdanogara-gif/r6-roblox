@@ -221,22 +221,28 @@ local function cost()
 	local lamps = pick(scene, function(d) return d:IsA("Light") and d.Shadows and d.Enabled end) -- nearest first
 	table.sort(lamps, function(x, y) return away(x) < away(y) end)
 	local function some(test) local out = {}; for i, l in ipairs(lamps) do if test(i, l) then table.insert(out, l) end end return out end
-	_G.HoldBodies = true -- (OperatorClient) the other bodies stand still: anything that moves near a lamp has its shadows drawn again
-	report("bodies held still", 0)
-	without("bodies still, no lamp shadows", lamps, "Shadows", false)
-	_G.HoldBodies = nil
-	without("no lamp shadows", lamps, "Shadows", false)
-	for _, n in ipairs({8, 16, 32, 48, 64}) do without("only the nearest " .. n .. " cast shadows", some(function(i) return i > n end), "Shadows", false) end
-	without("no shadows from lamps within 25", some(function(_, l) return away(l) < 25 end), "Shadows", false)
-	without("no shadows from wall lamps", some(function(_, l) return l:IsA("PointLight") end), "Shadows", false)
-	local points, spots = some(function(_, l) return l:IsA("PointLight") end), {}
-	for _, l in ipairs(points) do -- a spot has one picture of its shadows to draw, a point has six
-		local s = Instance.new("SpotLight"); s.Angle = 170; s.Range = l.Range; s.Brightness = l.Brightness; s.Color = l.Color; s.Shadows = true
-		s.Parent = l.Parent; table.insert(spots, s)
+	-- anything that moves near a lamp has its shadows drawn again: who's to blame?
+	local tracks = {}
+	local function still(others, gun, body)
+		_G.HoldBodies = others or nil; _G.HoldGun = gun or nil -- (OperatorClient, GunClient)
+		for t in pairs(tracks) do t:AdjustSpeed(1) end
+		table.clear(tracks)
+		local char = plr.Character
+		local animator = body and char and char:FindFirstChildWhichIsA("Animator", true)
+		for _, t in ipairs(animator and animator:GetPlayingAnimationTracks() or {}) do t:AdjustSpeed(0); tracks[t] = true end
 	end
-	without("wall lamps as wide spots", points, "Enabled", false)
-	for _, s in ipairs(spots) do s:Destroy() end
-	without("no sun or moon shadows", {Lighting}, "GlobalShadows", false)
+	still(true); report("others held still", 0)
+	still(false, true); report("your gun held still", 0)
+	still(false, false, true); report("your own body held still", 0)
+	still(true, true, true); report("everything held still", 0)
+	without("everything still, no lamp shadows", lamps, "Shadows", false)
+	still()
+	without("no lamp shadows", lamps, "Shadows", false)
+	for _, n in ipairs({1, 2, 4}) do without("only the nearest " .. n .. " cast shadows", some(function(i) return i > n end), "Shadows", false) end
+	still(true, true, true)
+	without("still, only the nearest 8", some(function(i) return i > 8 end), "Shadows", false)
+	still()
+	without("no shadows from wall lamps", some(function(_, l) return l:IsA("PointLight") end), "Shadows", false)
 	without("no models", pick(scene:FindFirstChild("BlenderProps"), function(d) return d:IsA("BasePart") and d.LocalTransparencyModifier < 1 end), "LocalTransparencyModifier", 1)
 	holdLamps = false
 	without("as it is", {}, "", nil)

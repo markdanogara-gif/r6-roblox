@@ -273,12 +273,45 @@ local function deathView(dt)
 	local from = CFrame.lookAt(eye, eye + mine.look)
 	cam.CFrame = from:Lerp((mine.at - eye).Magnitude > 0.8 and CFrame.lookAt(eye, mine.at) or from, k)
 end
+-- A lamp draws its shadows again whenever something near it moves, even someone breathing two rooms away. So whoever stands still where
+-- you can't see them is only posed four times a second; the moment they move, or could be in sight, it's every frame again.
+local REST, LOOK = 0.25, 0.1
+local sightParams = RaycastParams.new(); sightParams.FilterType = Enum.RaycastFilterType.Exclude; sightParams.RespectCanCollide = true
+local function inSight(root)
+	local cam = workspace.CurrentCamera
+	local eye, at = cam.CFrame, root.Position
+	if (at - eye.Position).Magnitude < 12 then return true end
+	local p, size = cam:WorldToViewportPoint(at), cam.ViewportSize
+	if p.Z < 0 or p.X < -0.15 * size.X or p.X > 1.15 * size.X or p.Y < -0.3 * size.Y or p.Y > 1.3 * size.Y then return false end
+	local side = eye.RightVector * 1.6
+	for _, to in ipairs({at + Vector3.new(0, 1.8, 0), at - Vector3.new(0, 2, 0), at + side, at - side}) do
+		local hit = workspace:Raycast(eye.Position, to - eye.Position, sightParams)
+		if not hit or hit.Instance.Transparency > 0.05 or hit.Instance:FindFirstAncestorOfClass("Model") == root.Parent then return true end
+	end
+	return false
+end
+local function resting(a, dt) -- true: leave him as he is this frame; otherwise how long it's been since he was posed
+	local root, hum = a.char:FindFirstChild("HumanoidRootPart"), a.char:FindFirstChildOfClass("Humanoid")
+	a.idle = (a.idle or 0) + dt
+	local now = os.clock()
+	if root and hum and hum.Health > 0 and a.o and not a.dead and a.char ~= plr.Character and a.restAt and (root.Position - a.restAt).Magnitude < 0.02 then
+		if now >= (a.lookT or 0) then a.lookT = now + LOOK; a.seen = inSight(root) end
+		if not a.seen and a.idle < REST then return true end
+	else a.lookT = nil end
+	a.restAt = root and root.Position
+	local passed = a.idle
+	a.idle = 0
+	return false, passed
+end
 RunService:BindToRenderStep("Operators", Enum.RenderPriority.Last.Value + 1, function(dt)
 	if _G.HoldBodies then return end -- (MapLook's F7, measuring)
 	local eye = workspace.CurrentCamera.CFrame.Position
+	sightParams.FilterDescendantsInstances = {folder, workspace.CurrentCamera, plr.Character}
 	for char, a in pairs(actors) do
 		if not char:IsDescendantOf(workspace) then drop(char); continue end
-		local ok, err = pcall(step, a, dt, eye)
+		local rest, passed = resting(a, dt)
+		if rest then continue end
+		local ok, err = pcall(step, a, passed, eye)
 		if not ok and not a.warned then a.warned = true; warn("OperatorClient: " .. tostring(err)) end
 	end
 	fallStep(dt)

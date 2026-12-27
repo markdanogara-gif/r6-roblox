@@ -223,6 +223,7 @@ local function vmRoot()
 end
 
 local function poseViewmodel(root)
+	if _G.HoldGun then return end -- (MapLook's F7, measuring)
 	local now = os.clock()
 	vmAt = root
 	-- the left hand first: a shell in its fingers moves with it

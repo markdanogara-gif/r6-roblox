@@ -1,0 +1,20 @@
+# Bomb Mode
+
+Rules and numbers: `src/server/MatchRules.lua` (`M.CFG`, `M.BOT`). Match: `MatchServer`. Client: `MatchClient`, `DefuserClient`, `BombClient`. Bots: `MatchBots.lua`.
+
+**Round:** 20 s loadout, 45 s preparation, 3 min action. Plant and disable take 7 s each. A planted defuser lasts 45 s. One life per round. Hosts can change these, see [[Modes and Ranked]].
+
+- Defenders share 10 reinforcements. The map resets each round.
+- Friendly fire is on, except in preparation. Every damage source must ask `Fair.lua`.
+- Defenders vote for a site, attackers choose a spawn. Dead players spectate in first person.
+- The defuser drops if its carrier dies, and teammates can pick it up. Bots trip gadgets, can't see through smoke, and plant and disable.
+- Planting works anywhere in the site's room, up to its doorways.
+
+**Bomb**
+- Modelled in Blender from Mark's two pictures (`tools/blender/bomb.py`), scaled from a real 55 gallon drum because no size is published. Drawn at 3 studs per model metre, so the top bar is at 4.1, under a 4.7 eye.
+
+**Defuser:** a tan hard case with a keyboard, screen and aerial, planted by hand (`Guns/DefuserKit.lua`, `tools/blender/defuser.py`). The attackers' backpack was removed on 26 December.
+
+**Maps** can set their own sites and spawns with tagged parts: `BombSite`, `BombSpot`, `AttackSpawn`, `DefendSpawn`. Details are at the top of `MatchMap.lua`.
+
+**Bots:** 14 damage, 0.7 to 1.2 s reaction. They were made easier after killing players in about 3 seconds.

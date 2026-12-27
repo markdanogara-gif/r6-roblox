@@ -1,24 +1,23 @@
-# Instructions for AI agents (ChatGPT, Codex, Claude)
+# Instructions for Claude and Codex
 
-A Siege-style first-person breach-and-defend game for Roblox, made by Mark. The scripts here sync into Roblox Studio with Rojo. The beta, "Siegeblox Beta", is private.
+A Siege-style first-person breach-and-defend game for Roblox, made by Mark. Scripts here sync into Studio with Rojo. `CLAUDE.md` imports this file, so both assistants follow the same rules.
 
-**Before your first change, read sections 0 to 5 of `docs/handoff.md`.** They hold the current state, the open work, the full game rules and the setup. Section 6 is history: look things up in it when needed. Section 0 is the newest and wins over everything else, then sections 2 to 5. It was written on 26 December 2026 for Claude, so check anything that may have changed.
+## Shared memory
 
-## Where things are
+Project knowledge lives in `Memory/`, an Obsidian vault both assistants read and write. It replaces the old handoff.
 
-| Path | What |
-| --- | --- |
-| `src/server`, `src/client`, `src/shared` | The game's scripts |
-| `default.project.json` | Which scripts Rojo syncs. A new script needs an entry here |
-| `maps/Umbra.rbxm` | The finished map, imported into the place by hand |
-| `tools/umbra` | The Python that builds the map, plus concept pictures. Needs `shapely` and `numpy`. `python tools/umbra/build_game.py out.rbxmx` |
-| `src/shared/Guns/UmbraLamps.lua` | Which of Umbra's lamps can be seen from where. Made by `tools/umbra/lamps.py`: run that again after any change to Umbra's walls, floors or lamps |
-| `tools/models`, `tools/meshes`, `tools/blender` | Scripts that make the guns, characters and gadgets |
-| `tools/tests` | Checks that run without Studio: `lune run tools/tests/rules.luau` and `lune run tools/tests/servers.luau` |
-| `docs/references` | Mark's reference pictures. Look here before building anything visual |
-| `docs/handoff.md` | State, rules, setup and history |
+**Reading: as little as the task needs**
+- Simple question: answer directly, without opening memory or exploring the repo.
+- Project work: read `Memory/Index.md`, then only the notes for that task. Read `Memory/Systems/Game Rules.md` before changing gameplay.
+- Continuing or choosing work: also `Memory/Current State.md` and `Memory/Tasks.md`.
+- Search with `rg` before opening files, and read the part you need. Don't reread unchanged files.
+- Never load the whole vault, `Memory/Archive/` or `Memory/Session Logs/` on your own. Search them only when a note isn't enough.
+- Keep command output short. Skip tool calls and web research the task doesn't need. Gameplay changes do need Siege research.
 
-The handoff names `/mnt/project-files/...` paths. That folder belongs to the Claude project and can't be reached from here. Its references are in `docs/references` as JPGs (names are the same, `.png` became `.jpg`) and the Umbra build files are in `tools/umbra`. Mark's knife clip, the older offline tests and some preview pictures were not copied.
+**Writing: without being asked, after meaningful work**
+- In the same branch, update only the notes that changed, plus `Tasks.md`, and `Current State.md` or `Decisions.md` (with the reason) if they're affected.
+- Replace outdated facts, don't add a diary. Leave enough for the other assistant to continue without your chat.
+- Nothing for simple questions or small talk. More in `Memory/Workflows/Memory Upkeep.md`.
 
 ## Rules that are easy to break
 
@@ -28,18 +27,15 @@ The handoff names `/mnt/project-files/...` paths. That folder belongs to the Cla
 - Only defenders barricade and reinforce. Only attackers rappel and use drones.
 - Never replace sounds Mark provided unless they ask.
 - Keep existing mechanics working, and make only the change that was asked for.
-- Edit scripts in this repo, never in Studio: Rojo overwrites Studio's copy.
-- Maps, parts and models live only in the place file, so changes to those are made in Studio and saved there.
+- Edit scripts in this repo, never in Studio: Rojo overwrites Studio's copy. A new script needs an entry in `default.project.json`.
+- Maps, parts and models live only in the place file, so change and save those in Studio. Umbra is the exception: it's built by `tools/umbra` and imported from `maps/Umbra.rbxm`.
 - Keep one Testing map file. Never save another copy.
 
 ## Working with Mark
 
-- Work on a branch and open a pull request. Ask before merging, and before publishing to Roblox.
+- Work on a branch and open a pull request. Ask before each merge, and before publishing to Roblox.
 - Only say something works if it was seen working. Otherwise say what was tested and how.
-- Never ask Mark for asset ids or to import models by hand if a tool can do it.
+- Never ask Mark for asset ids, or to import models by hand if a tool can do it.
 - Do as much as possible away from Studio, then do the Studio checks in one short session.
-- Keep replies short and plain.
-
-## Two assistants, one project
-
-Claude works on this repo too. Only one assistant should change scripts or use Studio at a time. Pull `main` before starting, and check for open pull requests. When you finish a piece of work, update sections 0, 2 and 3 of `docs/handoff.md` in the same pull request, so the other one can pick it up.
+- Keep replies short and plain, unless they ask for detail.
+- Only one assistant changes scripts or uses Studio at a time. Fetch first, and check for open pull requests and the other assistant's branches.

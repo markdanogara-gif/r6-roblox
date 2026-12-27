@@ -30,4 +30,6 @@
 
 **Checked by Codex:** all ten spawns, invalid weapon picks, F2 control and release, both roster screens, a bot match, all 188 scripts against Studio's Edit session, and meshes, kits and scopes in Edit.
 
+**Merging it:** the only conflict with this vault is in the archived handoff. Keep the archive's version, since the branch's lines are already saved in [[Archive Guide|the archive]]. Then update this note, [[Weapons]], [[Gadgets]] and [[Controls]].
+
 **Still to check:** defender SMG reloads, ADS and tuning, the sight picture and gadget cards in a fresh Play session. With real teammates: balance, gas damage, motion marks, cooldowns and first-person F2 framing.

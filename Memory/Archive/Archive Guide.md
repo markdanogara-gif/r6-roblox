@@ -7,4 +7,4 @@ Originals, kept unchanged. **Never load them automatically.** Search first: `rg 
 
 They're out of date in places. Section 0 is the newest, from 27 December, and wins inside that file. Older sections still describe bodies, the menu and operators as they were. The notes win over the archive.
 
-The Codex branch has its own copy of `docs/handoff.md` with extra lines. They're in [[Operators]].
+The Codex branch has its own copy of `docs/handoff.md` with extra lines. They're kept in [[Handoff Codex additions]] and summed up in [[Operators]].

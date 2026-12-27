@@ -9,20 +9,25 @@ local WAIT = 45 -- seconds for the parts to arrive; after that it's dressed with
 
 local FIELDS = {"Ambient", "OutdoorAmbient", "Brightness", "ClockTime", "ColorShift_Top", "ColorShift_Bottom", "EnvironmentDiffuseScale", "EnvironmentSpecularScale",
 	"ExposureCompensation", "FogColor", "FogEnd", "FogStart", "GeographicLatitude", "GlobalShadows", "ShadowSoftness"}
-local before -- {fields, children}: the lighting as the place has it
-local function keep()
-	if before then return end
-	before = {fields = {}, children = {}}
-	for _, f in ipairs(FIELDS) do pcall(function() before.fields[f] = Lighting[f] end) end
-	for _, c in ipairs(Lighting:GetChildren()) do table.insert(before.children, c:Clone()) end
+local function own(c) return c.Name ~= "FlashBlur" end -- GrenadeClient's: it holds on to it, so it's never swapped
+local function snapshot() -- {fields, children}: the lighting as it is now
+	local s = {fields = {}, children = {}}
+	for _, f in ipairs(FIELDS) do pcall(function() s.fields[f] = Lighting[f] end) end
+	for _, c in ipairs(Lighting:GetChildren()) do if own(c) then table.insert(s.children, c:Clone()) end end
+	return s
 end
-local function putBack()
-	if not before then return end
-	for f, v in pairs(before.fields) do pcall(function() Lighting[f] = v end) end
-	Lighting:ClearAllChildren()
-	for _, c in ipairs(before.children) do c.Parent = Lighting end
-	before = nil
+local function show(s)
+	for f, v in pairs(s.fields) do pcall(function() Lighting[f] = v end) end
+	for _, c in ipairs(Lighting:GetChildren()) do if own(c) then c:Destroy() end end
+	for _, c in ipairs(s.children) do c:Clone().Parent = Lighting end
 end
+local before -- the lighting as the place has it
+local function keep() before = before or snapshot() end
+local function putBack() if before then show(before); before = nil end end
+-- the map built last: {scene, look = its lighting, done}. A map that goes and comes back quickly can still be the same scene, its
+-- models in place: then only the lighting has to go on again
+local built
+local current -- the one standing now
 
 local run = 0
 local function dress()
@@ -30,6 +35,7 @@ local function dress()
 	local mine = run
 	local name = workspace:GetAttribute("Map")
 	if not name then return end
+	current = nil
 	if name == "House" then putBack(); plr:SetAttribute("MapLoad", nil); remote:FireServer("MapReady", name); return end
 	local scene = workspace:FindFirstChild("UmbraObservatory")
 	local t0 = os.clock()
@@ -46,21 +52,47 @@ local function dress()
 	end
 	if run ~= mine then return end
 	local look = scene and scene:FindFirstChild("MeshProps")
-	if look and not scene:FindFirstChild("BlenderProps") then
+	local b = scene and built and built.scene == scene and built or nil
+	if b then
+		keep(); show(b.look)
+	elseif look then
+		local ok, make = pcall(require, look)
+		if run ~= mine then return end
 		keep()
 		local grade = Lighting:FindFirstChild("Grade") or Instance.new("ColorCorrectionEffect") -- MeshProps sets the numbers
 		grade.Name = "Grade"; grade.Parent = Lighting
 		for _, c in ipairs(Lighting:GetChildren()) do if c:IsA("SunRaysEffect") or c:IsA("DepthOfFieldEffect") then c.Enabled = false end end
 		plr:SetAttribute("MapLoad", 0.8)
-		local ok, err = pcall(function() require(look)() end)
-		if not ok then warn("MapLook: the map stays plain: " .. tostring(err)) end
+		b = {scene = scene}; built = b
+		task.spawn(function() -- sets the lighting first, then builds for 15 to 25 seconds
+			local err = make
+			if ok then ok, err = pcall(make) end
+			if not ok then warn("MapLook: the map stays plain: " .. tostring(err)) end
+			b.done = true
+		end)
+		b.look = snapshot()
+	else
+		warn("MapLook: " .. name .. " came without its models and lighting")
 	end
-	if run ~= mine then if workspace:GetAttribute("Map") == "House" then putBack() end return end
+	current = b
+	while b and not b.done and run == mine do task.wait(0.1) end
+	if run ~= mine then return end
 	plr:SetAttribute("MapLoad", nil)
 	remote:FireServer("MapReady", name)
 end
 workspace:GetAttributeChangedSignal("Map"):Connect(function() task.spawn(dress) end)
 task.spawn(dress)
+-- the map's lighting stays on for as long as the map does, whatever else touches it
+task.spawn(function()
+	while true do
+		task.wait(1)
+		local look = current and current.look
+		if look and (math.abs(Lighting.ClockTime - look.fields.ClockTime) > 0.01 or not Lighting:FindFirstChild("Grade")) then
+			warn("MapLook: something changed the map's lighting (ClockTime " .. Lighting.ClockTime .. "); putting it back")
+			show(look)
+		end
+	end
+end)
 
 -- Does it run evenly? In Studio press F8 while playing (or set the attribute FrameReport on workspace to a number of seconds) and
 -- keep moving: the Output then says how long the frames took, and how evenly the body, the view and other bodies moved. An average

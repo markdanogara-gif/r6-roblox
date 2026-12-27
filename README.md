@@ -20,7 +20,7 @@ Scripts for the Siege-style Roblox game, synced into Roblox Studio with [Rojo](h
 2. Add an entry for it in `default.project.json`.
 
 ## For AI assistants
-Read `AGENTS.md` first, then `docs/handoff.md`.
+Read `AGENTS.md`. Project knowledge is in `Memory/`, an Obsidian vault that starts at `Memory/Index.md`.
 
 ## Daily use
 1. Open Testing map 1 in Studio.

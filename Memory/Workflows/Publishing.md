@@ -1,0 +1,25 @@
+# Publishing
+
+**Never publish without Mark's yes.**
+
+**The game:** "SiegeBlox: Operation Eclipse" (called "Siegeblox Beta" until 27 December), private and invite only, on the Roblox account signed in to Studio on the desktop. Studio still lists its place as "loganmclaughlin123's Place: 12262026_1".
+
+**Getting a change to players**
+1. Merge with Mark's yes, pull, and let Rojo sync into that place. See [[Git and Rojo]].
+2. If Umbra changed, import it by hand. See [[Umbra Build]].
+3. File > Publish to Roblox from that place. Window > Activity History shows each publish.
+
+**Settings**
+- "Allow Mesh / Image APIs" is under Experience Settings > Security. Activity History shows it was turned on on 26 December. Without it, guns and Umbra's models fall back to simple shapes. It needs a verified owner.
+- Lighting > LightingStyle should be Realistic, set by hand.
+- Name, icon and thumbnail are under File > Manage Audience > Edit game details. The genre is still empty, and can change only every 3 months. Art is in `tools/launch-art`.
+- Roblox's AI training on the game's data was turned off.
+
+**Playing and inviting**
+- A private game isn't in search or on the profile. Open it from the Creator Dashboard, signed in as the owner.
+- File > Manage Audience > Invite early testers, up to 10 friends.
+- Umbra's first load takes about 25 seconds.
+
+**Going public** needs an age check and Roblox's content questions, and starts limited to players 16 and over and trusted friends.
+
+Name research: another Roblox game is called Siegeblox. Also taken: RoSiege, Operations: Siege, Siege Mentality, Breachpoint, Project Breach.

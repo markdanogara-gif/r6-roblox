@@ -356,13 +356,6 @@ def dress(b):
             if not any(s.buffer(.3).contains(Point(x,y)) for s in softs[f]):
                 for s0,s1 in((-.4,.05),(w-.05,w+.4)):F.box('DoorFrame',s0,s1,-.66,.66,0,6.9,cm)
                 F.box('DoorFrame',-.4,w+.4,-.66,.66,6.45,6.9,cm)
-            # a sign over the door on each side, naming the room behind it
-            for sd in(1,-1):
-                q=Point(x-nn[0]*sd*1.5,y-nn[1]*sd*1.5);t=next(((n,k) for n,k,g in RM[f] if g.contains(q)),None)
-                if not t or t[1] in('hall','round','stair') and 'Stairs' not in t[0]:continue
-                site=SITES.get(t[0]);txt=t[0].upper()+(f'  |  BOMB {site}' if site else '')
-                L=max(2.6,min(5.6,.24*len(txt)+.6));lo,hi=(.7,.82) if sd>0 else(-.82,-.7)
-                F.box('Sign',w/2-L/2,w/2+L/2,lo,hi,7.15,7.85,((24,22,26),'SmoothPlastic'),sign=(txt,5 if sd>0 else 2,(255,96,64) if site else(214,196,160)))
         for d in b.W[f]:
             x,y,ax,w=d;u,nn=((1,0),(0,1)) if ax=='h' else((0,1),(-1,0));F=Fr(f'{f}/Trim',(x-u[0]*w/2,y-u[1]*w/2),u,nn,z)
             for s0,s1 in((-.3,.05),(w-.05,w+.3)):F.box('WindowFrame',s0,s1,-.64,.64,b.SILL-.2,7.2,IRON)

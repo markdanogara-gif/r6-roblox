@@ -434,6 +434,8 @@ local function useMap(name) -- then call resetRange to have it built
 		scenery[name] = {}
 		for _, m in ipairs(model:GetChildren()) do if m.Name ~= "MechanicsRange" then table.insert(scenery[name], m) end end
 		for _, m in ipairs(scenery[name]) do
+			-- no room names on boards over the doors (Mark); an Umbra imported before they came out of the build still has them
+			for _, d in ipairs(m:GetDescendants()) do if d.Name == "Sign" and d:IsA("BasePart") then d:Destroy() end end
 			pcall(function() m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent end) -- the whole of it, for every player
 			m:SetAttribute("Pieces", #m:GetDescendants()) -- so a client can tell when all of it has arrived (MapLook)
 			-- the lamps' lights and the haze sit in invisible blocks (Umbra has hundreds, most of them 6 studs up in the middle of a room):

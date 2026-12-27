@@ -300,7 +300,19 @@ local function slotIcon(parent, slot, x, y, col, k) -- 18 x 18
 	elseif slot == "Grip" then bit(1, 2, 16, 4, 1); bit(6, 7, 6, 10, 2)
 	else bit(0, 5, 9, 8, 2); bit(10, 8, 3, 2); bit(14, 8, 3, 2) end
 end
+local mapT0 = os.clock()
+workspace:GetAttributeChangedSignal("Map"):Connect(function() mapT0 = os.clock() end)
+local function mapLoad() -- how much of the map is here (0 to 1), nil once it's ready (MapLook)
+	if picking() or plr:GetAttribute("MapReady") == workspace:GetAttribute("Map") or os.clock() - mapT0 > 60 then return nil end
+	return plr:GetAttribute("MapLoad") or 0
+end
+local function deployText()
+	local load = mapLoad()
+	return load and string.format("LOADING THE MAP  %d%%", load * 100) or plr:GetAttribute("TestSide") ~= nil and "RESPAWN" or "DEPLOY", load and 28 or 36
+end
+local goText -- the words on the button, while it's up outside a match
 local function deploy()
+	if mapLoad() then return end
 	if not picking() then remote:FireServer("Deploy", pick); return end
 	if plr:GetAttribute("Ready") then matchPick:FireServer("Wait"); return end
 	remote:FireServer("Pick", pick)
@@ -429,11 +441,12 @@ local function fitting()
 end
 function pages.LOADOUT()
 	if fit then fitting(); return end
-	local was = plr:GetAttribute("TestSide") ~= nil
 	local go = box(content, 68, 4, 444, 72, ORANGE, 0, "TextButton")
 	gradient(go, Color3.fromRGB(170, 170, 170), Color3.new(1, 1, 1), 90); box(go, 0, 66, 444, 6, Color3.fromRGB(255, 120, 74)).ZIndex = 2
 	local ready = picking() and plr:GetAttribute("Ready")
-	text(go, ready and "WAITING FOR THE OTHERS" or picking() and "READY" or was and "RESPAWN" or "DEPLOY", ready and 28 or 36, 0, 0, 444, 66, WHITE, FN, MID)
+	local words, size = deployText()
+	local t = text(go, ready and "WAITING FOR THE OTHERS" or picking() and "READY" or words, (ready and 28) or picking() and 36 or size, 0, 0, 444, 66, WHITE, FN, MID)
+	goText = not picking() and t or nil
 	local st = stroke(go, WHITE, 2, 1)
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
 	go.MouseButton1Click:Connect(deploy)
@@ -554,6 +567,10 @@ end)
 local sent = false
 RunService.Heartbeat:Connect(function()
 	if not open then return end
+	if goText and goText.Parent then
+		local words, size = deployText()
+		if goText.Text ~= words then goText.Text, goText.TextSize = words, size end
+	end
 	if picking() then
 		local left = MS:GetAttribute("TimeLeft") or 0
 		timer.Text = string.format("0:%02d", math.ceil(left)); timer.TextColor3 = left < 6 and ORANGE or WHITE

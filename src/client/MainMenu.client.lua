@@ -201,7 +201,7 @@ end
 
 -- ===== the cards: the gamemode with Play, the next gamemode, the locker =====
 local MODES = {{name = "Ranked", line = "5 v 5 on Umbra Observatory", art = "Bomb"}, {name = "Custom Games", line = "Your own lobby with friends", art = "Custom"},
-	{name = "Clear House", line = "Practise on your own", art = "Testing"}}
+	{name = "Clear House", line = "On your own in Umbra Observatory", art = "Testing"}}
 local mode = 1
 local cards = box(home, "Frame", UDim2.new(0, SIDE, 1, -42), UDim2.new(1, -SIDE * 2, 0, 290), nil, 1); cards.AnchorPoint = Vector2.new(0, 1)
 local GAP = 20

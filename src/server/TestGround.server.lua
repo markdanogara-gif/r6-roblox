@@ -1,4 +1,4 @@
--- The testing ground: Testing map 1 played like a clear-the-house drill, apart from live bomb matches (MatchServer).
+-- The testing ground: Clear House, a drill apart from live bomb matches (MatchServer), in Umbra Observatory (Modes.HOME).
 -- You start on the selection menu (TestMenu: side, operator, loadout) and only enter once you deploy. The house
 -- then has to be cleared of targets, one floor at a time; when it's empty the drill starts again.
 -- The drill only runs while MatchState.Mode is "Training" and this isn't a server for matches (MatchState.Room). A match closes the
@@ -16,16 +16,27 @@ local Gd = require(RS:WaitForChild("Guns"):WaitForChild("Gadgets"))
 local Attach = require(RS.Guns:WaitForChild("Models")).Attach
 local remotes = RS:WaitForChild("MechRemotes")
 local Travel = require(script.Parent:WaitForChild("Travel"))
+local MatchMap = require(script.Parent:WaitForChild("MatchMap"))
+local Modes = require(RS:WaitForChild("Modes"))
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local remote = Instance.new("RemoteEvent"); remote.Name = "TestMenu"; remote.Parent = remotes
 
 local DRILL_TIME = 60 * 60 -- seconds; starts again when it runs out
 local AGAIN = 6            -- seconds between clearing the house and the next run
--- {x, z, way it faces in degrees}: 0 = towards the back of the house (-Z)
-local FLOORS = {
+-- for each map, its floors in the order they're cleared. {x, z, way it faces in degrees}: 0 = towards -Z
+local HOUSE = {
 	{name = "FIRST FLOOR", y = 0, spots = {{-13, -23, 200}, {-4, -23, 150}, {-5, -36, 180}, {-13, -37, 210}, {4, -37, 190}, {13, -36, 160}, {12, -23, 100}}},
 	{name = "SECOND FLOOR", y = 10, spots = {{12, -36, 200}, {3, -37, 230}, {4, -23, 270}, {-4, -24, 260}, {-13, -23, 300}, {-11, -36, 200}}},
 }
+local UMBRA = {
+	-- Lobby, Boot Room, Kitchen, Dining Hall, Archive, Mirror Workshop, Optics Lab, Loading Bay
+	{name = "FIRST FLOOR", y = 0, spots = {{4, 44.3, 23}, {-33.5, -39.5, 23}, {-56, -24.5, 214}, {-65, -2, 270}, {-66.5, 32.5, 281}, {55, 13, 113}, {58, 43, 281}, {70, -23, 259}}},
+	-- Director's Office, Chart Room, Hidden Study, Long Gallery, Telescope Deck, Dormitory, Control Room, Signal Room
+	{name = "SECOND FLOOR", y = 10, spots = {{-62, -3.5, 202}, {-42.5, -41, 259}, {-29, 20.5, 34}, {1, 36.8, 349}, {-14, 1, 326}, {-6.9, -36.5, 248}, {44.5, 41.5, 326}, {53.5, 14.5, 135}}},
+	-- Boiler Room, Cistern, Filter Room, Battery Vault, Sea Cave, Long Drain
+	{name = "BASEMENT", y = -10, spots = {{-44, 19, 281}, {-6.9, 34, 315}, {22, 31, 135}, {46, 17.5, 79}, {68.5, -8, 270}, {5.5, -42.5, 281}}},
+}
+local function floors() return workspace:GetAttribute("Map") == "Umbra" and UMBRA or HOUSE end
 
 local function training() return MS:GetAttribute("Mode") ~= "Match" end
 local function room() return MS:GetAttribute("Room") ~= nil end -- a custom game's or a ranked match's server: no drill, only the menu
@@ -42,11 +53,15 @@ end
 local startDrill
 local function nextFloor()
 	floorNo += 1
-	local f = FLOORS[floorNo]
+	local f = floors()[floorNo]
 	local mine = run
 	if not f then
 		MS:SetAttribute("HouseFloor", "CLEAR")
-		task.delay(AGAIN, function() if run == mine then startDrill() end end)
+		task.delay(AGAIN, function()
+			if run ~= mine then return end
+			if workspace:GetAttribute("Map") ~= "House" then _G.MechRange.reset(true) end -- walls and windows whole again (the test house has a pedestal for it)
+			startDrill()
+		end)
 		return
 	end
 	local left = #f.spots
@@ -132,10 +147,20 @@ local function applyKit(plr, char)
 		plr:SetAttribute(L.CountAttr(g), table.find(kit.Gadgets, g) and n or 0)
 	end
 end
+-- the test house has a pad to start on. Any other map starts you where attackers do, at one of its places
+local function place(plr, char)
+	if not training() or room() or workspace:GetAttribute("Map") == "House" then return end
+	local at = MatchMap.load().attack
+	local cf = at[math.random(#at)]
+	task.wait() -- let the engine finish its own spawn placement first
+	if not char.Parent then return end
+	char:PivotTo(cf * CFrame.new(0, 3.1, 0))
+	remotes:WaitForChild("Match"):FireClient(plr, "Face", cf.LookVector) -- (as MatchServer does)
+end
 local function onCharacter(plr, char)
 	char:WaitForChild("HumanoidRootPart", 10)
-	if not plr:GetAttribute("InMenu") then applyKit(plr, char)
-	elseif chosen[plr] then hold(plr, true)
+	if not plr:GetAttribute("InMenu") then place(plr, char); applyKit(plr, char)
+	elseif chosen[plr] then place(plr, char); hold(plr, true)
 	else plr.Character = nil; char:Destroy() end -- still on the menus: nobody stands about in somebody else's house
 end
 local function onPlayer(plr)
@@ -186,7 +211,8 @@ local function matchKit(plr, side) -- MatchServer, at the start of each round
 	inRound[plr] = mine[side] or L.Check({Side = side, Primary = last.Primary, Secondary = last.Secondary, Attach = last.Attach}) -- never picked for this side: the first two gadgets
 	carry(plr, inRound[plr])
 end
-if Travel.here().kind == "House" then MS:SetAttribute("Practice", true) end -- straight to the loadout menu (MainMenu)
+local kind = Travel.here().kind
+if kind == "House" then MS:SetAttribute("Practice", true) end -- straight to the loadout menu (MainMenu)
 _G.TestGround = {restart = startDrill, matchKit = matchKit} -- the Reset pedestal starts the drill again too
 Players.PlayerAdded:Connect(onPlayer)
 for _, p in ipairs(Players:GetPlayers()) do onPlayer(p) end
@@ -215,3 +241,6 @@ MS:GetAttributeChangedSignal("Mode"):Connect(function()
 		end
 	end
 end)
+
+-- the map Clear House is played in goes up last, once everything above is listening (other servers load what they play)
+if (kind == "House" or kind == "Hub") and not room() and training() and _G.MechRange.use(Modes.HOME) then _G.MechRange.reset(true) end

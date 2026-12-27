@@ -4,6 +4,7 @@ local M = {}
 
 M.TEAM_SIZE = 5
 M.LOBBY_SIZE = 10 -- the host and nine more, spectators included
+M.HOME = "Umbra" -- what stands when there's no match: Clear House is played in it
 M.MAPS = {Umbra = "Umbra Observatory", House = "Test House"}
 
 -- {key, name, what each choice is worth, what it's called, the default}

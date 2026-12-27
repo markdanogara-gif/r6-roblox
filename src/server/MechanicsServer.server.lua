@@ -382,10 +382,10 @@ local function makeDummy()
 	end
 	local V, CF, A, rad = Vector3.new, CFrame.new, CFrame.Angles, math.rad
 	local root = part("HumanoidRootPart", V(2,2,1), CF(0, 3, 0)); root.Transparency = 1; root.CanCollide = false
-	part("Torso", V(1.75,2.2,1.2), CF(0, 3.7, 0))
-	part("Head", V(.9,1.05,1), CF(0, 5.2, 0)).Color = Color3.fromRGB(200,170,140)
-	part("Left Leg", V(.75,2.65,.8), CF(-.42, 1.325, 0)); part("Right Leg", V(.75,2.65,.8), CF(.42, 1.325, 0))
-	part("Left Arm", V(.42,1.8,.42), CF(-.2, 4.25, -1.1) * A(rad(84), 0, rad(-26))); part("Right Arm", V(.42,1.3,.42), CF(.62, 4.2, -.4) * A(rad(75), 0, rad(8)))
+	part("Torso", V(1.75,2.05,1.2), CF(0, 3.48, 0))
+	part("Head", V(.9,1.05,1), CF(0, 4.9, 0)).Color = Color3.fromRGB(200,170,140)
+	part("Left Leg", V(.75,2.5,.8), CF(-.42, 1.25, 0)); part("Right Leg", V(.75,2.5,.8), CF(.42, 1.25, 0))
+	part("Left Arm", V(.42,1.8,.42), CF(-.2, 4.0, -1.1) * A(rad(84), 0, rad(-26))); part("Right Arm", V(.42,1.3,.42), CF(.62, 3.95, -.4) * A(rad(75), 0, rad(8)))
 	local h = Instance.new("Humanoid"); h.RequiresNeck = false; h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
 	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer; h.Parent = m
 	m.PrimaryPart = root
@@ -691,9 +691,9 @@ end
 local TweenService = game:GetService("TweenService")
 -- eye = middle of the head above the floor (the same numbers as EYE in FPControls), out = how far it is in front of the root
 local STANCE = {
-	Stand  = {drop = 0,   pitch = 0,  eye = 5.2,  out = 0,   time = 0.2},
-	Crouch = {drop = 1.2, pitch = 22, eye = 2.65, out = 0.6, time = 0.25},
-	Prone  = {drop = 1.4, pitch = 78, eye = 1.25, out = 1.1, time = 0.5}, -- walk speeds per stance live in FPControls (MOVE)
+	Stand  = {drop = 0,   pitch = 0,  eye = 4.7,  out = 0,   time = 0.2},
+	Crouch = {drop = 1.0, pitch = 22, eye = 2.65, out = 0.6, time = 0.25},
+	Prone  = {drop = 1.2, pitch = 78, eye = 1.25, out = 1.1, time = 0.5}, -- walk speeds per stance live in FPControls (MOVE)
 }
 -- Camera jitter fix: below about 0.5 HipHeight the Humanoid's root part skims the floor and the
 -- controller bounces it every step (measured: 0 bounce at 0.6, constant bounce at 0.3, big at 0.1).
@@ -702,8 +702,9 @@ local MIN_HIP = 0.6
 local stanceRemote = remotes:FindFirstChild("Stance")
 if not stanceRemote then stanceRemote = Instance.new("RemoteEvent"); stanceRemote.Name = "Stance"; stanceRemote.Parent = remotes end
 
--- Everyone is the same size, whatever avatar they have (as in Siege): 5.86 studs (1.8 m) tall with the head's middle at about 5.2.
-local BODY = {BodyHeightScale = 1.16, BodyWidthScale = 1, BodyDepthScale = 1, HeadScale = 1, BodyTypeScale = 0, BodyProportionScale = 0}
+-- Everyone is the same size, whatever avatar they have (as in Siege): 5.3 studs tall, with the eyes at 4.7. What others
+-- see (Guns/Operator) is drawn slightly taller than that, and bulkier: Mark wants other players to look bigger without doorways feeling low.
+local BODY = {BodyHeightScale = 1.05, BodyWidthScale = 1, BodyDepthScale = 1, HeadScale = 1, BodyTypeScale = 0, BodyProportionScale = 0}
 local function sameSize(char)
 	local hum = char:WaitForChild("Humanoid", 10)
 	if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 then return end

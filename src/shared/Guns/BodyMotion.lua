@@ -9,8 +9,8 @@ local B = {}
 B.__index = B
 -- Eye height above the floor. Everyone's head sits at the same heights (MechanicsServer STANCE, Guns/Operator), so with the
 -- view level the crosshair is on the heads of whoever is in the same stance.
-B.EYE = {Stand = 5.2, Crouch = 2.65, Prone = 1.25}
-B.DROP = {Stand = 0, Crouch = 1.2, Prone = 1.4} -- how much lower the root rides (MechanicsServer STANCE[*].drop)
+B.EYE = {Stand = 4.7, Crouch = 2.65, Prone = 1.25}
+B.DROP = {Stand = 0, Crouch = 1.0, Prone = 1.2} -- how much lower the root rides (MechanicsServer STANCE[*].drop)
 B.MIN_HIP = 0.6                                 -- never lower: the Humanoid bounces along the floor under about 0.5
 
 local function ss(x) x = math.clamp(x, 0, 1); return x * x * (3 - 2 * x) end
@@ -57,7 +57,7 @@ function B:Move(stance, dt)
 		self.move = b == "Prone" and MOVES.down or a == "Prone" and MOVES.up or MOVES.crouch
 		self.from, self.to = self.y, B.EYE[b]
 		-- turned round half way, or between crouched and prone: less far to go, so quicker
-		self.time = self.move.time * math.clamp(math.abs(self.to - self.from) / (self.move == MOVES.crouch and 2.55 or 3.95), 0.55, 1)
+		self.time = self.move.time * math.clamp(math.abs(self.to - self.from) / (self.move == MOVES.crouch and 2.05 or 3.45), 0.55, 1)
 		self.u, self.landed, self.stance = 0, false, b
 		self.carry, self.age = self.vy, 0 -- a body doesn't stop dead: the speed it had runs out while the new move sets off
 	end

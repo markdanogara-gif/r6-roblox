@@ -198,37 +198,46 @@ local function cost()
 		table.sort(ms)
 		return ms[#ms // 2 + 1]
 	end
+	local function report(name, count)
+		local ms = frame()
+		print(string.format("[cost] %-34s %5.2f ms, %4.0f FPS (%d things)", name, ms, 1000 / ms, count))
+	end
 	local function without(name, list, field, value)
 		local old = {}
 		for _, d in ipairs(list) do old[d] = d[field]; d[field] = value end
-		local ms = frame()
+		report(name, #list)
 		for d, v in pairs(old) do d[field] = v end
-		print(string.format("[cost] %-34s %5.2f ms, %4.0f FPS (%d things)", name, ms, 1000 / ms, #list))
 	end
 	local function pick(from, test)
 		local out = {}
 		for _, d in ipairs(from and from:GetDescendants() or {}) do if test(d) then table.insert(out, d) end end
 		return out
 	end
-	local function casts(d) return d:IsA("BasePart") and d.CastShadow end
-	local function shown(d) return d:IsA("BasePart") and d.LocalTransparencyModifier < 1 end
 	local at = workspace.CurrentCamera.CFrame.Position
+	local function away(l) local p = l.Parent; return ((p:IsA("Attachment") and p.WorldPosition or p.Position) - at).Magnitude end
 	print(string.format("[cost] from %.0f, %.0f, %.0f: %d of %d lamps on", at.X, at.Y, at.Z, sight and sight.lit or 0, sight and sight.count or 0))
 	without("as it is", {}, "", nil)
 	holdLamps = true
-	if sight then
-		local was = pick(scene, function(d) return d:IsA("Light") and not d.Enabled end)
-		without("with every lamp on", was, "Enabled", true)
+	local lamps = pick(scene, function(d) return d:IsA("Light") and d.Shadows and d.Enabled end) -- nearest first
+	table.sort(lamps, function(x, y) return away(x) < away(y) end)
+	local function some(test) local out = {}; for i, l in ipairs(lamps) do if test(i, l) then table.insert(out, l) end end return out end
+	_G.HoldBodies = true -- (OperatorClient) the other bodies stand still: anything that moves near a lamp has its shadows drawn again
+	report("bodies held still", 0)
+	without("bodies still, no lamp shadows", lamps, "Shadows", false)
+	_G.HoldBodies = nil
+	without("no lamp shadows", lamps, "Shadows", false)
+	for _, n in ipairs({8, 16, 32, 48, 64}) do without("only the nearest " .. n .. " cast shadows", some(function(i) return i > n end), "Shadows", false) end
+	without("no shadows from lamps within 25", some(function(_, l) return away(l) < 25 end), "Shadows", false)
+	without("no shadows from wall lamps", some(function(_, l) return l:IsA("PointLight") end), "Shadows", false)
+	local points, spots = some(function(_, l) return l:IsA("PointLight") end), {}
+	for _, l in ipairs(points) do -- a spot has one picture of its shadows to draw, a point has six
+		local s = Instance.new("SpotLight"); s.Angle = 170; s.Range = l.Range; s.Brightness = l.Brightness; s.Color = l.Color; s.Shadows = true
+		s.Parent = l.Parent; table.insert(spots, s)
 	end
-	without("lamps without shadows", pick(scene, function(d) return d:IsA("Light") and d.Shadows end), "Shadows", false)
-	without("no lamps at all", pick(scene, function(d) return d:IsA("Light") and d.Enabled end), "Enabled", false)
+	without("wall lamps as wide spots", points, "Enabled", false)
+	for _, s in ipairs(spots) do s:Destroy() end
 	without("no sun or moon shadows", {Lighting}, "GlobalShadows", false)
-	without("models cast no shadows", pick(scene:FindFirstChild("BlenderProps"), casts), "CastShadow", false)
-	without("nothing casts shadows", pick(workspace, casts), "CastShadow", false)
-	without("no models", pick(scene:FindFirstChild("BlenderProps"), shown), "LocalTransparencyModifier", 1)
-	without("no sky panels", pick(scene:FindFirstChild("Sky"), shown), "LocalTransparencyModifier", 1)
-	without("no outside walls", pick(scene:FindFirstChild("Facade"), shown), "LocalTransparencyModifier", 1)
-	without("no HUD", pick(plr.PlayerGui, function(d) return d:IsA("ScreenGui") and d.Enabled end), "Enabled", false)
+	without("no models", pick(scene:FindFirstChild("BlenderProps"), function(d) return d:IsA("BasePart") and d.LocalTransparencyModifier < 1 end), "LocalTransparencyModifier", 1)
 	holdLamps = false
 	without("as it is", {}, "", nil)
 	measuring = false

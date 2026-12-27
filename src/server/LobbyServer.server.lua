@@ -55,8 +55,8 @@ local function loadMap(name) -- true once it stands in the world
 	local mine = loading
 	if workspace:GetAttribute("Map") ~= name then
 		if not _G.MechRange.use(name) then return false end
-		_G.MechRange.reset(name == "House" and lobby == nil)
-	end
+		_G.MechRange.reset(lobby == nil)
+	elseif lobby == nil then _G.MechRange.reset(true) end -- the lobby played on it: whole again
 	return loading == mine
 end
 
@@ -97,12 +97,12 @@ local function open(code, settings, wants)
 	task.spawn(loadMap, settings.Map)
 	if wants then task.delay(60, function() if lobby and lobby.wants then lobby.wants = nil; if not host() then newHost() end end end) end
 end
-local function close() -- Studio only: back to the testing ground
+local function close() -- Studio only: back to Clear House
 	lobby = nil
 	table.clear(arrived)
 	for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("LobbyTeam", nil) end
 	state:SetAttribute("Active", nil); state:SetAttribute("Host", nil)
-	loadMap("House")
+	loadMap(Modes.HOME)
 	Players.CharacterAutoLoads = true
 	MS:SetAttribute("Room", nil)
 end

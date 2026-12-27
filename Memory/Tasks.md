@@ -3,10 +3,13 @@
 Remove a line when it's done. Put lasting outcomes in the matching note.
 
 ## Reported by Mark, open
-- **Crouch feels too low** (27 Dec, 16:34). Mark wanted the crouch unchanged and only the furniture resized. Not traced. The code's crouched eye height is still 2.65, unchanged since 25 Dec, and pull request 67 changed only furniture. Find out first whether the Roblox player really shows a lower view, or the lower furniture only makes it feel low.
-- **View bobs while crouched** (27 Dec, 16:34), in the Roblox player, not seen in Studio. Not traced. Look at `eyes()` and `bodyHeight()` in `FPControls`, and `B:Floor` and `B:Hip` in `Guns/BodyMotion.lua`. A real server's delay is one guess.
 - 26 Dec: the mechanics in Umbra felt bad and jittery. Pull request 57 aimed to fix it. Not confirmed.
 - 120 FPS without losing graphics. Outdoors is about there, rooms weren't. Waiting for Mark's F7 results after pull request 66. See [[Performance]].
+
+## On hold: don't fix unless Mark asks
+The project notes say Mark answered "dont fix them" about these two on 27 Dec. That message could no longer be opened, so it's unconfirmed.
+- **Crouch feels too low** (27 Dec, 16:34). Mark wanted the crouch unchanged and only the furniture resized. Not traced. The code's crouched eye height is still 2.65, unchanged since 25 Dec, and pull request 67 changed only furniture. Find out first whether the Roblox player really shows a lower view, or the lower furniture only makes it feel low.
+- **View bobs while crouched** (27 Dec, 16:34), in the Roblox player, not seen in Studio. Not traced. Look at `eyes()` and `bodyHeight()` in `FPControls`, and `B:Floor` and `B:Hip` in `Guns/BodyMotion.lua`. A real server's delay is one guess.
 
 ## Next, in Mark's order
 1. Fix what Mark and friends find, together in one pull request.

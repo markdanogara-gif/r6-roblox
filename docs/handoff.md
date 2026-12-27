@@ -8,13 +8,59 @@ Written 24 December 2026, about 16:10 UK. This is one handoff for every thread i
 
 **Updated 26 December 2026, about 18:30 UK:** it now covers the private beta, Mark's 26 December mechanics list and pull requests 50 to 55. Sections 2 and 3 are rewritten and checked against GitHub, the code and both open threads. Where an older part of section 6 disagrees with sections 2 to 5, go by sections 2 to 5.
 
-**Updated 26 December 2026, about 20:50 UK:** section 0 is new and covers this evening's work in pull request 57. Where it disagrees with anything below, section 0 wins.
+**Updated 26 December 2026, about 20:50 UK:** section 0b covers that evening's work in pull request 57. Where it disagrees with anything below, 0b wins.
 
-**Updated 27 December 2026, about 13:30 UK:** pull requests 57 to 66 are merged, and this note wins over section 0. Clear House is played in Umbra (`Modes.HOME`). Umbra's low furniture is 2.35 studs high, just under a crouched player's eyes (2.65), so it works as headglitch cover: Mark asked for that, so keep new cover pieces at `COVER` in `tools/umbra/art.py`. The game's name is "SiegeBlox: Operation Eclipse", private and invite only, with its thumbnail and icon in `tools/launch-art`. Mark wants 120 FPS without losing graphics: outdoors in Umbra is about there, rooms aren't, and F7 in Studio measures what costs frame time.
+**Updated 27 December 2026, about 16:45 UK:** section 0 is new and covers the thread "Improve Umbra's map graphics" (pull requests 58 to 67). It wins over everything below it.
 
-## 0. Latest: read this first (26 December, evening)
+## 0. Latest: read this first (27 December)
 
-**This evening's game changes are not on `main` unless [pull request 57](https://github.com/markdanogara-gif/r6-roblox/pull/57) has been merged.** They're on its branch, `claude/project-thread-630510`. Mark stopped that work at 20:44, partly because it was slow and used up their usage. Check pull request 57 first: build on it or merge it with Mark's yes, and don't redo it.
+Pull requests 57 to 67 are merged into `main`. The game is published on Roblox (version 6, 27 December, 13:41) with all of them in it, along with whatever ChatGPT's branch `codex/umbra-operators` had in Studio then.
+
+**Open: Mark's two reports from playing it in the Roblox player (27 December, 16:34). Neither is fixed or traced yet.**
+1. **Crouch feels too low.** Mark's words: "it feels like youve made the crouch almost go too low now, i just wanted the crouch to stay the same but for you to change sizing of the furniture".
+   - In the code the crouched eye height is still 2.65 studs, and has been since 25 December (`7be4357`). Pull request 67 changed only furniture.
+   - Standing eye height went 4.7, 5.2, then back to 4.7 (pull requests 57 and 60), and the crouch body drop went 1.0, 1.2, then back to 1.0 with it.
+   - So find out first whether the player shows a lower view than 2.65, or whether lower furniture only makes it feel low. If the crouch height does change, `COVER` in `tools/umbra/art.py` has to change with it (see below).
+2. **The view bobs while crouched, in the Roblox player.** Not seen in Studio. The crouched view is made in `eyes()` and `bodyHeight()` in `FPControls.client.lua`, and in `B:Floor` and `B:Hip` in `Guns/BodyMotion.lua`. A real server's delay is a difference worth checking, but that's a guess. Mark's standing rule: crouch-walking has no view bob, and feels like smooth, slower walking.
+
+**What this thread did**
+
+| Pull request | Change |
+|---|---|
+| 58, 59 | Every room in Umbra has the telescope deck's look, with darker breakable walls. Bombs stand beside a wall or structure |
+| 60 | Your own height is back to 4.7 studs at the eyes. Other players stay bulky and are drawn 5.5 studs tall, so their heads sit about 0.2 above your view |
+| 61 | The night lighting comes back whenever the map is loaded again |
+| 62 | Lamps nobody can see from where you stand are off. The table is `src/shared/Guns/UmbraLamps.lua` |
+| 63 | F7 in Studio measures what costs frame time |
+| 64 | No room nameplates over the doors |
+| 65 | Clear House is played in Umbra (`Modes.HOME`) |
+| 66 | People you can't see are posed only four times a second while they stand still |
+| 67 | Low furniture became headglitch cover, and the thumbnail and icon were added |
+
+**Headglitch cover.** Mark wants to see just over most furniture from a crouch, so an opponent sees only your head. Tables, desks, counters, cabinets, crates, sofas and armchairs now stop at about 2.2 to 2.35 studs, under the crouched eyes (2.65). Cover must stay above about 2.1, where a crouched body starts to show. Keep new pieces at `COVER` in `tools/umbra/art.py`. Shelves, lockers and racks stay full height. It was seen working at the Lobby desk only: not in every room, and not from the opponent's side.
+
+**Changing Umbra**
+- Build it with `tools/umbra/build_game.py`, then import `maps/Umbra.rbxm` under `ServerStorage.Maps` in Studio and delete the old Umbra, so exactly one is left.
+- If walls or lamps change, `UmbraLamps.lua` has to be made again with `tools/umbra/lamps.py`. Otherwise Studio's Output shows a "LampSight" warning and every lamp stays on. Pull request 67 didn't need it.
+
+**Frame rate.** Mark wants at least 120 FPS, and doesn't "want it to come at the sacrifice of any graphics". They run the F7 test themselves, so don't run it on their PC.
+- Measured in Studio: 121 FPS on the beach, 75 to 85 in the Sea Cave.
+- The cost comes from lamps redrawing their shadows when anything moves near them, not from how many lamps there are. With no shadows from the wall lamps, the Sea Cave reached 129.
+- Pull request 66 came after those numbers and hasn't been measured. If rooms are still under 120, Mark's F7 results (the `[cost]` lines in the Output) are the next step.
+
+**The published game**
+- It's called "SiegeBlox: Operation Eclipse" (it was "Siegeblox Beta"), on the Roblox account loganmclaughlin123. It's private and invite only.
+- Mesh and Image API access was turned on on 26 December.
+- Private games don't show in search or on the profile. Open it from the [Creator Dashboard](https://create.roblox.com/dashboard/creations).
+- To publish: File > Publish in Studio, from the place called "loganmclaughlin123's Place: 12262026_1". Window > Activity History shows whether it worked.
+- Name, icon and thumbnail: File > Manage Audience > Edit game details. The pictures are in `tools/launch-art`. The genre is still empty, and can only be changed every 3 months.
+- Friends: File > Manage Audience > Invite, up to 10. Inviting is Mark's to do.
+
+**Git on the desktop.** The clone is on `codex/umbra-operators`, ChatGPT's branch, with `main` merged into it. The merge of pull request 67 there isn't on GitHub. Don't switch it or push from it without checking with Mark first.
+
+## 0b. The evening of 26 December
+
+[Pull request 57](https://github.com/markdanogara-gif/r6-roblox/pull/57) holds that evening's game changes and is now merged. Mark stopped the work at 20:44, partly because it was slow and used up their usage.
 
 **What pull request 57 holds** (its description has the details)
 - Umbra: smoother walking view, other bodies glide, a lighter minimap, invisible lamp and haze blocks no longer stop bullets, and 20 more breakable inside walls. The walls need the new `maps/Umbra.rbxm` imported into the place.
@@ -49,14 +95,14 @@ Make the best Siege-style game on Roblox: first person, breach and defend, with 
 
 | Part | State |
 |---|---|
-| **The beta** | Published privately on Roblox as "Siegeblox Beta" on 26 December. Only Mark can join until two steps are done (see section 3) |
+| **The beta** | Published privately on Roblox as "SiegeBlox: Operation Eclipse". Only Mark and collaborators can join until friends are invited (see section 0) |
 | **Modes** | Ranked, Clear House and Custom Games, plus a Career page. Custom Games and Clear House ran in Studio against bots or alone. Nothing has been tried with a second real player |
 | **Mechanics** | Everything on Mark's 26 December list is built and merged: 9 guns with attachments, 13 gadgets, drones, cameras, rappelling, stances, vaulting, destruction with floors, reinforcing and the new defuser. Most of it was seen working in Studio. Mark is testing it and hasn't sent findings yet |
 | **Umbra Observatory** (the beta's one map) | In the game, with breaking walls, floors, hatches, windows and barricades, wall cameras, four bomb sites, three attacker spawns and rounds. It ran at 60 FPS in Studio, on both sides against bots |
 | **Testing map 1** (the test house) | Same place file as Umbra. The game swaps between the two |
 | **Main menu** | Card layout over Umbra. It says SIEGEBLOX because the name isn't settled. Shop and Locker are empty pages |
 | **Summit Station** (ski lodge map) | Parked. Mark said it isn't "exactly playable" and asked for a new map |
-| **Scripts on GitHub** | [r6-roblox](https://github.com/markdanogara-gif/r6-roblox). Pull requests 1 to 55 are merged. 57 holds the evening's game changes (see section 0) |
+| **Scripts on GitHub** | [r6-roblox](https://github.com/markdanogara-gif/r6-roblox). Pull requests 1 to 67 are merged |
 
 **Threads right now**
 
@@ -70,7 +116,7 @@ Every older thread is finished or gone. Their leftovers are in section 3.
 ## 3. Everything still open
 
 **Waiting for Mark: the beta**
-1. **Turn on "Allow Mesh / Image APIs", then press Save.** It's in Studio under Experience Settings > Security, near the bottom, and that page was left open on the desktop. Without it, friends won't see the guns and Umbra's models properly. Turning it on means agreeing to Roblox's terms, so Mark has to do it. If it refuses, the account needs ID verification.
+1. **Done on 26 December: turn on "Allow Mesh / Image APIs", then press Save.** It was in Studio under Experience Settings > Security, near the bottom, and that page was left open on the desktop. Without it, friends won't see the guns and Umbra's models properly. Turning it on means agreeing to Roblox's terms, so Mark has to do it. If it refuses, the account needs ID verification.
 2. **Invite friends:** File > Manage Audience > Invite early testers, up to 10. Try a lobby code with one friend first.
 
 **Waiting for Mark: testing**
@@ -86,7 +132,7 @@ Every older thread is finished or gone. Their leftovers are in section 3.
 3. **Look at Umbra's outside, telescope deck and other rooms.** Is anywhere too dark to spot players? The place should have Lighting > **LightingStyle** on **Realistic**. It was on Soft, and only a person can change it, in Studio's Properties. Nobody has confirmed that it was changed before publishing.
 
 **Smaller things for Mark, whenever**
-- Pick the game's name: Rebar Siege, Hardwall Siege, Breach Siege, or keep Siegeblox. Someone else already has a game called Siegeblox.
+- The name is picked: "SiegeBlox: Operation Eclipse" (27 December). The menu still says SIEGEBLOX (`NAME` in `MainMenu.client.lua`).
 - Import the sounds in `audio/cues` (smoke, drone, claymore and hard breach recordings) and `audio/weapons` (gun, reload, knife, drone and defuser samples). None are in yet. Nothing is silent without them any more, because stand-ins from Roblox's own sound library play instead. Claude finds the ids afterwards.
 - Send a video of hitting a wall with the gun. The gun now turns sideways for it, but the timing is Claude's own.
 - Send short clips of a vault and of crouch to prone, if the timings should match Siege exactly.
@@ -206,7 +252,7 @@ Mark has two computers, each with its own copy of Testing map 1. Script changes 
 | Repo folder | `C:\Users\mark\OneDrive - C2k\Documents\GitHub\r6-roblox` | `C:\Users\markd\OneDrive\Documents\GitHub\r6-roblox` |
 | Testing map 1 | `Testing map 1 - 25 Dec.rbxl` in the repo folder. It's the only one | In the OneDrive Documents folder. An older copy |
 
-**The beta place.** "Siegeblox Beta" is a private experience on the Roblox account signed in to Studio on the desktop. It was made from Testing map 1, and Studio lists its place as "loganmclaughlin123's Place: 12262026_1".
+**The beta place.** "SiegeBlox: Operation Eclipse" ("Siegeblox Beta" until 27 December) is a private experience on the Roblox account signed in to Studio on the desktop. It was made from Testing map 1, and Studio lists its place as "loganmclaughlin123's Place: 12262026_1".
 - That online place is the one friends play. `Testing map 1 - 25 Dec.rbxl` is a separate local copy.
 - **To get a change to players:** merge it, Pull origin, let Rojo sync into the online place, then File > Publish from that place. Tell the beta thread first.
 - **Umbra isn't synced by Rojo.** Its 12,626 objects froze the plugin. It sits in `ServerStorage.Maps.Umbra` inside the place. To update it, delete the old model there, then right-click `Maps` > Insert > Import Roblox Model and choose `maps/Umbra.rbxm`.

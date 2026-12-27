@@ -3,6 +3,7 @@
 -- Tells the server when it's done (MechRemotes.Lobby "MapReady"), so a match waits for slower computers, and shows how far it is.
 local RS = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
 local plr = game:GetService("Players").LocalPlayer
 local remote = RS:WaitForChild("MechRemotes"):WaitForChild("Lobby")
 local WAIT = 45 -- seconds for the parts to arrive; after that it's dressed with what is there
@@ -22,12 +23,39 @@ local function show(s)
 	for _, c in ipairs(s.children) do c:Clone().Parent = Lighting end
 end
 local before -- the lighting as the place has it
+local sight, sightOf -- which lamps this player can see (LampSight), and the scene it's for
 local function keep() before = before or snapshot() end
 local function putBack() if before then show(before); before = nil end end
 -- the map built last: {scene, look = its lighting, done}. A map that goes and comes back quickly can still be the same scene, its
 -- models in place: then only the lighting has to go on again
 local built
 local current -- the one standing now
+
+local lowShadows = false -- at the lowest graphics settings Roblox draws no lamp shadows: light goes through walls, so no lamp may go off
+local function readQuality()
+	local ok, level = pcall(function() return UserSettings():GetService("UserGameSettings").SavedQualityLevel.Value end)
+	lowShadows = ok and level >= 1 and level <= 4 -- 0 is automatic
+end
+local function startSight(scene)
+	if sightOf == scene then return end
+	sight, sightOf = nil, scene
+	local ok, err = pcall(function()
+		local guns = RS:WaitForChild("Guns", 5)
+		sight = require(guns:WaitForChild("LampSight", 5)).new(scene, require(guns:WaitForChild("UmbraLamps", 5)))
+	end)
+	if not ok then warn("MapLook: every lamp stays on: " .. tostring(err)) end
+end
+local holdLamps = false -- while the cost is being measured
+RunService:BindToRenderStep("LampSight", Enum.RenderPriority.Last.Value + 2, function()
+	if not sight or holdLamps then return end
+	if not sightOf:IsDescendantOf(workspace) then return end
+	if lowShadows then
+		if sight.lit < sight.count then sight.off() end
+	else
+		sight.look(workspace.CurrentCamera.CFrame.Position, os.clock())
+	end
+end)
+task.spawn(function() while true do readQuality(); task.wait(2) end end)
 
 local run = 0
 local function dress()
@@ -75,6 +103,7 @@ local function dress()
 		warn("MapLook: " .. name .. " came without its models and lighting")
 	end
 	current = b
+	if scene then startSight(scene) end
 	while b and not b.done and run == mine do task.wait(0.1) end
 	if run ~= mine then return end
 	plr:SetAttribute("MapLoad", nil)
@@ -97,7 +126,6 @@ end)
 -- Does it run evenly? In Studio press F8 while playing (or set the attribute FrameReport on workspace to a number of seconds) and
 -- keep moving: the Output then says how long the frames took, and how evenly the body, the view and other bodies moved. An average
 -- of 60 FPS can hide a stutter every second, and even frames can still show a view that shakes.
-local RunService = game:GetService("RunService")
 local measuring = false
 local function uneven(track) -- how far each frame's place is from the middle of its neighbours', in hundredths of a stud
 	local sum, top, n, at = 0, 0, 0, nil
@@ -157,6 +185,56 @@ workspace:GetAttributeChangedSignal("FrameReport"):Connect(function()
 	local secs = tonumber(workspace:GetAttribute("FrameReport"))
 	if secs and secs > 0 then measure(secs) end
 end)
+-- What does the picture cost? In Studio press F7 in a round and stand still: it draws a few seconds without each thing in turn, puts
+-- everything back and says in the Output how long a frame took each time. "as it is" comes twice, to show how steady the numbers are.
+local function cost()
+	local scene = sightOf
+	if measuring or not scene or not scene:IsDescendantOf(workspace) then return end
+	measuring = true
+	local function frame() -- the middle frame, in ms
+		task.wait(1)
+		local ms, t = {}, 0
+		while t < 2 do local dt = RunService.RenderStepped:Wait(); t += dt; table.insert(ms, dt * 1000) end
+		table.sort(ms)
+		return ms[#ms // 2 + 1]
+	end
+	local function without(name, list, field, value)
+		local old = {}
+		for _, d in ipairs(list) do old[d] = d[field]; d[field] = value end
+		local ms = frame()
+		for d, v in pairs(old) do d[field] = v end
+		print(string.format("[cost] %-34s %5.2f ms, %4.0f FPS (%d things)", name, ms, 1000 / ms, #list))
+	end
+	local function pick(from, test)
+		local out = {}
+		for _, d in ipairs(from and from:GetDescendants() or {}) do if test(d) then table.insert(out, d) end end
+		return out
+	end
+	local function casts(d) return d:IsA("BasePart") and d.CastShadow end
+	local function shown(d) return d:IsA("BasePart") and d.LocalTransparencyModifier < 1 end
+	local at = workspace.CurrentCamera.CFrame.Position
+	print(string.format("[cost] from %.0f, %.0f, %.0f: %d of %d lamps on", at.X, at.Y, at.Z, sight and sight.lit or 0, sight and sight.count or 0))
+	without("as it is", {}, "", nil)
+	holdLamps = true
+	if sight then
+		local was = pick(scene, function(d) return d:IsA("Light") and not d.Enabled end)
+		without("with every lamp on", was, "Enabled", true)
+	end
+	without("lamps without shadows", pick(scene, function(d) return d:IsA("Light") and d.Shadows end), "Shadows", false)
+	without("no lamps at all", pick(scene, function(d) return d:IsA("Light") and d.Enabled end), "Enabled", false)
+	without("no sun or moon shadows", {Lighting}, "GlobalShadows", false)
+	without("models cast no shadows", pick(scene:FindFirstChild("BlenderProps"), casts), "CastShadow", false)
+	without("nothing casts shadows", pick(workspace, casts), "CastShadow", false)
+	without("no models", pick(scene:FindFirstChild("BlenderProps"), shown), "LocalTransparencyModifier", 1)
+	without("no sky panels", pick(scene:FindFirstChild("Sky"), shown), "LocalTransparencyModifier", 1)
+	without("no outside walls", pick(scene:FindFirstChild("Facade"), shown), "LocalTransparencyModifier", 1)
+	without("no HUD", pick(plr.PlayerGui, function(d) return d:IsA("ScreenGui") and d.Enabled end), "Enabled", false)
+	holdLamps = false
+	without("as it is", {}, "", nil)
+	measuring = false
+end
 if RunService:IsStudio() then
-	game:GetService("UserInputService").InputBegan:Connect(function(i) if i.KeyCode == Enum.KeyCode.F8 then measure(8) end end)
+	game:GetService("UserInputService").InputBegan:Connect(function(i)
+		if i.KeyCode == Enum.KeyCode.F8 then measure(8) elseif i.KeyCode == Enum.KeyCode.F7 then cost() end
+	end)
 end

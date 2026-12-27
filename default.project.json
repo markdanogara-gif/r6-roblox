@@ -72,6 +72,8 @@
         "BombMeshB": { "$path": "src/shared/Guns/BombMeshB.lua" },
         "BombMeshC": { "$path": "src/shared/Guns/BombMeshC.lua" },
         "Melee": { "$path": "src/shared/Guns/Melee.lua" },
+        "UmbraLamps": { "$path": "src/shared/Guns/UmbraLamps.lua" },
+        "LampSight": { "$path": "src/shared/Guns/LampSight.lua" },
         "Near": { "$path": "src/shared/Guns/Near.lua" },
         "Reload": { "$path": "src/shared/Guns/Reload.lua" },
         "ShotFx": { "$path": "src/shared/Guns/ShotFx.lua" },

@@ -12,6 +12,7 @@ A Siege-style first-person breach-and-defend game for Roblox, made by Mark. The 
 | `default.project.json` | Which scripts Rojo syncs. A new script needs an entry here |
 | `maps/Umbra.rbxm` | The finished map, imported into the place by hand |
 | `tools/umbra` | The Python that builds the map, plus concept pictures. Needs `shapely` and `numpy`. `python tools/umbra/build_game.py out.rbxmx` |
+| `src/shared/Guns/UmbraLamps.lua` | Which of Umbra's lamps can be seen from where. Made by `tools/umbra/lamps.py`: run that again after any change to Umbra's walls, floors or lamps |
 | `tools/models`, `tools/meshes`, `tools/blender` | Scripts that make the guns, characters and gadgets |
 | `tools/tests` | Checks that run without Studio: `lune run tools/tests/rules.luau` and `lune run tools/tests/servers.luau` |
 | `docs/references` | Mark's reference pictures. Look here before building anything visual |

@@ -18,4 +18,4 @@ One line per stage. Details are in the pull requests on GitHub and in the archiv
 | 26 Dec | Repo opened to ChatGPT. Playtest fixes, smoother Umbra, downed and revive | 56, 57 |
 | 26 Dec | Codex: ten operators, defender SMGs, optics | none, `codex/umbra-operators` |
 | 26 to 27 Dec | Umbra's rooms, heights, lamps and FPS, Clear House in Umbra | 58 to 66 |
-| 27 Dec | Headglitch furniture, launch art, renamed and republished privately | 67 |
+| 27 Dec | Headglitch furniture, launch art, renamed and republished privately. Last handoff update | 67, 68 |

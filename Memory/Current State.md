@@ -7,7 +7,7 @@ Checked 27 December 2026 against GitHub, the code and the notes. Replace lines h
 | Part | State |
 |---|---|
 | Release | "SiegeBlox: Operation Eclipse", private and invite only, version 6, published 27 Dec at 13:41 with everything on `main`. See [[Publishing]] |
-| `main` | Pull requests 1 to 67 merged |
+| `main` | Pull requests 1 to 68 merged |
 | Modes | Ranked, Clear House, Custom Games and Career. Tried only alone or with bots, never with a second real player. See [[Modes and Ranked]] |
 | Mechanics | Mark's 26 Dec lists are built and merged, including downed and revive |
 | Umbra Observatory | The beta's one map. Clear House is played in it too (`Modes.HOME`) |

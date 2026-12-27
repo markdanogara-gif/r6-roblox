@@ -2,7 +2,7 @@
 --   The gadget's key (Loadouts.Keys: 3, or middle mouse for a second one) takes it out; again puts it away.
 --   It goes where the crosshair is (or on the floor in front of you). No copy is shown there: the line under the crosshair
 --   says "hold to set up" only where it fits, and why not (in red) where it doesn't.
---   Hold Fire (left click) to set it up. You stand still while you do; let go early to stop. What's in your hands ends up
+--   Hold Place (left click or controller X) to set it up. You stand still while you do; let go early to stop. What's in your hands ends up
 --   exactly where it's placed, and stays there until the server's own one has arrived.
 -- Also here: throwing a drone (DroneThrow, 6), being slowed by barbed wire, drone wheels turning, and hiding pick up
 -- prompts on things that aren't yours. Thrown gadgets are in GrenadeClient. The server side is GadgetServer.
@@ -212,10 +212,10 @@ UIS.InputBegan:Connect(function(i, gp)
 			return
 		end
 	end
-	if out and Binds.is(i, "Fire") then begin() end
+	if out and Binds.is(i, "Place") then begin() end
 end)
 UIS.InputEnded:Connect(function(i)
-	if Binds.is(i, "Fire") then stop() end
+	if Binds.is(i, "Place") then stop() end
 end)
 local function hook(char)
 	local function held(c)
@@ -280,7 +280,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 		t = os.clock() - h.t0
 		k = math.min(1, t / info.Time)
 		if h.look:Dot((cam.CFrame * ANG(-dip, 0, 0)).LookVector) < 0.8 or (h.origin - cam.CFrame.Position - V(0, kneel, 0) + way * step).Magnitude > 2
-			or not Binds.down("Fire") then stop(); return end -- (a release can go missing when the window loses focus)
+			or not Binds.down("Place") then stop(); return end -- (a release can go missing when the window loses focus)
 		if not h.sounded and t >= (kind == "HardBreach" and SOUND_AT or 0) then h.sounded = true; h.sound = Sfx.Play(kind .. "Place", h.frame.Position) end
 		local to = h.frame * (kind == "Wire" and CF(0, 0.32, 0) or CFrame.identity)
 		if kind == "Shield" then frame = shieldFrame(view, carried, to, t)
@@ -327,7 +327,7 @@ RunService:BindToRenderStep("GadgetHands", Enum.RenderPriority.Camera.Value + 5,
 	end
 	progress(h and k or nil)
 	if os.clock() > noteUntil then
-		note.Text = h and "PLACING" or spot and ("HOLD " .. Binds.label("Fire") .. " TO SET UP") or why or ""
+		note.Text = h and "PLACING" or spot and ("HOLD " .. Binds.label("Place") .. " TO SET UP") or why or ""
 		note.TextColor3 = (spot or h) and Color3.fromRGB(225, 225, 225) or BAD
 	end
 end)

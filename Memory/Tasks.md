@@ -50,4 +50,4 @@ The project notes say Mark answered "dont fix them" about these two on 27 Dec. T
 - Mark's gadget recordings are parked. See [[Audio]].
 
 ## Controller checks
-- Test both sticks, prompts, menus, rappel and trigger travel on a physical controller. Confirm saved remaps on a published rejoin. Studio simulated button tests covered swaps, reset, aiming, leaning, fire, reload, stance and drone entry/exit. Studio API access was off.
+- Test both sticks, hold X to place gadgets and breach charges, prompts, menus, rappel and trigger travel on a physical controller. Confirm saved remaps on a published rejoin. Studio simulated X placed a claymore and RT did not. Other button tests covered swaps, reset, aiming, leaning, fire, reload, stance and drone entry/exit. Studio API access was off.

@@ -40,18 +40,19 @@ for _, e in ipairs(B.List) do B.Default[e[1]] = e[3] end
 
 local function plr() return Players.LocalPlayer end
 function B.get(action)
+	if action == "Place" then action = "Fire" end -- keyboard and mouse keep the fire binding
 	local p = plr()
 	local v = p and p:GetAttribute("Bind_" .. action)
 	return (type(v) == "string" and v ~= "") and v or B.Default[action]
 end
 -- One physical button per row. Shared actions stay together when a row moves.
 B.PadList = {
-	{"Fire", "Fire / place gadget", "ButtonR2"},
+	{"Fire", "Fire", "ButtonR2"},
 	{"Aim", "Aim down sights", "ButtonL2"},
 	{"Ability", B.Default.Ability and "Operator ability" or "Second gadget", "ButtonR1"},
 	{"Gadget", "Secondary gadget / detonate", "ButtonL1"},
 	{"Swap", "Switch weapon / scan on cameras", "ButtonY"},
-	{"Interact", "Tap reload / hold interact", "ButtonX"},
+	{"Interact", "Tap reload / hold interact or place gadget", "ButtonX"},
 	{"Vault", "Vault / rappel / drone hop", "ButtonA"},
 	{"Crouch", "Tap crouch / hold prone / exit camera", "ButtonB"},
 	{"Sprint", "Sprint / aim + lean left / drone boost", "ButtonL3"},
@@ -66,7 +67,7 @@ for _, row in ipairs(B.PadList) do
 	B.PadDefault[row[1]] = row[3]
 	B.PadButtons[row[3]] = true
 end
-local aliases = {Reload="Interact", LeanLeft="Sprint", LeanRight="Melee", Prone="Crouch",
+local aliases = {Place="Interact", Reload="Interact", LeanLeft="Sprint", LeanRight="Melee", Prone="Crouch",
 	Primary="Swap", Secondary="Swap", Settings="FireMode", Scoreboard="Ping", Detonate="Gadget",
 	Scan="Swap", PreviousView="FireMode", NextView="DroneThrow", ExitView="Crouch"}
 local function slot(action)

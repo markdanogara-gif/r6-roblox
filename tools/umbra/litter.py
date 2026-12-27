@@ -2,6 +2,7 @@
 Loose pieces only stand against walls, away from doors, windows and hatches."""
 # Mark, Dec 24: clean rooms. Nothing lies on the floor, nothing marks the walls, everything stands upright and square.
 import math,random
+from art import COVER
 from shapely.geometry import box,Point,LineString,Polygon
 R=random.Random(23)
 def mul(A,B):return tuple(tuple(sum(A[i][k]*B[k][j] for k in range(3)) for j in range(3)) for i in range(3))
@@ -32,8 +33,8 @@ def dress(b,RM,FY,edges,gaps,doors,wins,softs,keep,placed,tops,tall,Fr,THEME,dec
     def rect(x,y,n,w,d):
         u=(-n[1],n[0]);return Polygon([(x+u[0]*s*w/2+n[0]*t*d/2,y+u[1]*s*w/2+n[1]*t*d/2) for s,t in((-1,-1),(-1,1),(1,1),(1,-1))])
     # ---- things on tables, counters and cabinets
-    lit=set()
-    for f,F,L,D,h,room in tops:
+    lit=set();FLAT=('OpenBook','PaperStack','ChartRoll','Plate','Mug')
+    for f,F,L,D,h,room,wall in tops:
         k=KIND.get(room) or{'lux':OFFICE,'carpet':OFFICE,'hall':HALL,'lab':LAB,'util':UTIL,'stone':STONE}[THEME.get(room,'stone')];want=max(1,min(4,round(L*D/4.5)));got=[];tr=0;pool=k['top'][:];R.shuffle(pool)
         if THEME.get(room) in('lux','carpet','hall') and room not in lit and D>=1.25 and h<4.5:
             # one shaded lamp per room, near the end of its best surface
@@ -43,7 +44,8 @@ def dress(b,RM,FY,edges,gaps,doors,wins,softs,keep,placed,tops,tall,Fr,THEME,dec
             if r*2>D+.3 or r*2>L:continue
             a,d=R.uniform(r,L-r),R.uniform(min(r,D/2),max(D-r,D/2))
             if any(math.dist((a,d),q[:2])<r+q[2] for q in got):continue
-            got.append((a,d,r));x,y=F.p(a,d);t=yaw(F.n);put(nm,x,y,F.z+h,mul(t,ry(rad(R.uniform(-9,9)))))
+            got.append((a,d,r));x,y=F.p(a,d);t=yaw(F.n);M=mul(t,ry(rad(R.uniform(-9,9))))
+            if wall or nm in FLAT:put(nm,x,y,F.z+h,M) # out in the room, nothing on top stands in the way of your eyes
     # ---- per room: walls, floors, loose pieces
     for f in FY:
         z=FY[f]
@@ -85,12 +87,12 @@ def dress(b,RM,FY,edges,gaps,doors,wins,softs,keep,placed,tops,tall,Fr,THEME,dec
                 for _ in range(70):
                     a,e,L,u,nn=R.choice(es) if es else(None,)*5
                     if a is None:break
-                    s=R.uniform(1,max(1.1,L-1));wd,dp,h={'Armchair':(2.9,2.6,3),'FileCabinet':(1.6,2,4.2),'Chair':(1.8,1.9,3.4),'Stool':(1.4,1.4,2.1),'Sofa':(6.4,2.75,2.9),'Plant':(1.7,1.7,2),'FloorLamp':(1.6,1.6,5)}[what];d=dp/2+.25;x,y=a[0]+u[0]*s+nn[0]*d,a[1]+u[1]*s+nn[1]*d;fp=rect(x,y,nn,wd,dp)
+                    s=R.uniform(1,max(1.1,L-1));wd,dp,h={'Armchair':(2.9,2.6,3),'FileCabinet':(1.6,2,4.2),'Chair':(1.8,1.9,3.4),'Stool':(1.4,1.4,2.1),'Sofa':(6.4,2.75,2.9),'Plant':(1.7,1.7,2),'FloorLamp':(1.6,1.6,5)}[what];k_=COVER/h if what in('Armchair','Sofa','FileCabinet') else 1;d=dp/2+.25;x,y=a[0]+u[0]*s+nn[0]*d,a[1]+u[1]*s+nn[1]*d;fp=rect(x,y,nn,wd,dp)
                     if not fits(fp,True) or any(fp.distance(l)<1 for l in wins[f]):continue
                     # always leave a man's width past it
                     if not g.buffer(-.3).contains(rect(x+nn[0]*(dp/2+2.2),y+nn[1]*(dp/2+2.2),nn,wd,4.2)) or any(rect(x+nn[0]*(dp/2+2),y+nn[1]*(dp/2+2),nn,wd,3.8).intersects(o) for o in placed[f]):continue
                     M=yaw(nn)
-                    i_=body(f,what,fp.buffer(-.15 if what!='FloorLamp' else -.45,join_style=2),z,h);put(what,x,y,z,M,part=i_)
+                    i_=body(f,what,fp.buffer(-.15 if what!='FloorLamp' else -.45,join_style=2),z,h*k_);put(what,x,y,z,M,(1,k_,1),part=i_)
                     if what=='FloorLamp':b.bx(f'Hero/{i_}','Lamp',x-.25,y-.25,x+.25,y+.25,z+4.9,z+5.4,WARM,'Neon',light=(WARM,.5,16),**deco)
                     used.append(fp.buffer(.3));keep[f].append(fp);placed[f].append(fp);break
     print('loose pieces',sum(count.values()),'cards',len(b.CARDS));return count

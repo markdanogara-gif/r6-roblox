@@ -26,6 +26,10 @@ WALLKIND={'Archive':['shelf'],'Map Closet':['shelf'],'Hidden Study':['shelf','ca
  'Porter':['shelf'],'Cloakroom':['coats','locker'],'Boot Room':['locker','bench'],'Dining Hall':['cabinet','shelf'],'Kitchen':['counter','locker'],'Pantry':['shelf'],'Optics Lab':['lens','cabinet','counter'],'Dark Room':['counter'],
  'Mirror Workshop':['mirror','workbench'],'Tool Cage':['locker'],'Loading Bay':['locker','barrel'],'Transit Tower':['barrel'],'Dormitory':['bed','locker'],'Washroom':['counter'],'Control Room':['rack','console'],'Signal Room':['rack','console'],
  'Relay Closet':['rack'],'Tower Top':['locker'],'Boiler Room':['boiler','machine'],'Cistern':['machine','barrel'],'Filter Room':['boiler'],'Battery Vault':['rack'],'Tower Cellar':['barrel'],'Sea Cave':['rock']}
+# Mark, Dec 27: anything low enough to be cover ends just under a crouched player's eyes (2.65), so you see over it and only your head shows.
+# Each kind is built at its own height below, then squeezed to this one. (Bots and vaulting: over 2.1, or people walk up onto it.)
+COVER=2.35
+LOW=dict(crate=3.1,desk=3.05,table=3.05,counter=3.1,workbench=3,console=3.15,machine=3.4,pump=2.9,vent=3,barrel=3.1,rock=2.9)
 DEPTH=dict(shelf=1.3,cabinet=1.4,bench=1.5,locker=1.3,counter=1.9,lens=1.6,mirror=1.2,workbench=1.9,barrel=1.9,bed=3.2,rack=1.4,console=1.8,boiler=3.2,machine=1.8,rock=2.2,coats=.7)
 LENGTH=dict(shelf=8,cabinet=6,bench=6,locker=6,counter=8,lens=6,mirror=5,workbench=7,barrel=4,bed=6.5,rack=7,console=6,boiler=8,machine=5,rock=4,coats=7)
 
@@ -92,31 +96,33 @@ def dress(b):
     deco=dict(CanCollide=False,CastShadow=False);R2=random.Random(5);tops=[];ORD={};I3=((1,0,0),(0,1,0),(0,0,1))
     class Fr:
         """local frame on the floor: s along u, d along n, z up"""
-        def __init__(s,fold,o,u,n,z):s.f,s.o,s.u,s.n,s.z,s.room=fold,o,u,n,z,None
+        def __init__(s,fold,o,u,n,z,k=1):s.f,s.o,s.u,s.n,s.z,s.room,s.k=fold,o,u,n,z,None,k # k squeezes heights
         def p(s,a,d):return(s.o[0]+s.u[0]*a+s.n[0]*d,s.o[1]+s.u[1]*a+s.n[1]*d)
         def box(s,nm,s0,s1,d0,d1,z0,z1,cm,solid=False,**k):
             if s1-s0<.05 or z1-z0<.03:return
+            z0,z1=z0*s.k,z1*s.k
             kk=dict(k) if solid else {**deco,**k}
             strip(s.f,nm,s.p(s0,(d0+d1)/2),s.p(s1,(d0+d1)/2),d1-d0,s.z+z0,s.z+z1,*cm,**kk)
         def rod(s,nm,a,d,z,ax,L,r,cm,solid=False,**k):
             """cylinder centred at a,d,z; ax: 's' 'd' or 'z'"""
             v={'s':(s.u[0],0,-s.u[1]),'d':(s.n[0],0,-s.n[1]),'z':(0,1,0)}[ax]
-            b.cyl(s.f,nm,wpos(*s.p(a,d),s.z+z),v,L,r,*cm,**(k if solid else {**deco,**k}))
+            b.cyl(s.f,nm,wpos(*s.p(a,d),s.z+z*s.k),v,L*s.k if ax=='z' else L,r,*cm,**(k if solid else {**deco,**k}))
     # ------------------------------------------------------------ furniture
     def hero(F,name,L,D,z,scale):
         """Blender prop standing at the middle of an L x D footprint, front towards +n. Returns the folder for its part version."""
         i=sum(h['name']==name for h in b.HERO)+1;up=(0,1,0);n3=(F.n[0],0,-F.n[1]);X=(up[1]*n3[2]-up[2]*n3[1],up[2]*n3[0]-up[0]*n3[2],up[0]*n3[1]-up[1]*n3[0])
-        b.HERO.append(dict(name=name,id=f'{name}{i}',pos=wpos(*F.p(L/2,D/2),F.z+z),R=cols(X,up,n3),scale=scale));G=Fr(f'Hero/{name}{i}',F.o,F.u,F.n,F.z);G.room=F.room;return G
+        b.HERO.append(dict(name=name,id=f'{name}{i}',pos=wpos(*F.p(L/2,D/2),F.z+z*F.k),R=cols(X,up,n3),scale=scale));G=Fr(f'Hero/{name}{i}',F.o,F.u,F.n,F.z,F.k);G.room=F.room;return G
     def furn(kind,F,L,D,wall):
+        F.k=k=COVER/(4.2 if wall else 3.4) if kind=='cabinet' else COVER/LOW[kind] if kind in LOW else 1
         F0=F
         def mesh(nm,L0,D0,H0,h,names=None,z=0,back=0):
             """swap a part-built piece for a Blender one, repeated along its length and stretched to fit"""
             nonlocal F,B
             n=max(1,round(L/L0));i=ORD[nm]=ORD.get(nm,0)+1;ids=f'{nm}{i}';up=(0,1,0);n3=(F0.n[0],0,-F0.n[1]);X=(up[1]*n3[2]-up[2]*n3[1],up[2]*n3[0]-up[0]*n3[2],up[0]*n3[1]-up[1]*n3[0])
             for j in range(n):
-                q=R2.choice(names or[nm]);b.HERO.append(dict(name=q,id=ids if j==0 else None,pos=wpos(*F0.p(L*(j+.5)/n,D/2 if not back else 0),F0.z+z),R=cols(X,up,n3),scale=(L/n/L0,h/H0,D/D0 if D0 else 1)))
-            F=Fr(f'Hero/{ids}',F0.o,F0.u,F0.n,F0.z);F.room=F0.room;B=F.box
-        top=lambda h,l=0:tops.append((F0.f[:2],F0,L,D,h,F0.room))
+                q=R2.choice(names or[nm]);b.HERO.append(dict(name=q,id=ids if j==0 else None,pos=wpos(*F0.p(L*(j+.5)/n,D/2 if not back else 0),F0.z+z*k),R=cols(X,up,n3),scale=(L/n/L0,h*k/H0,D/D0 if D0 else 1)))
+            F=Fr(f'Hero/{ids}',F0.o,F0.u,F0.n,F0.z,k);F.room=F0.room;B=F.box
+        top=lambda h,l=0:tops.append((F0.f[:2],F0,L,D,h*k,F0.room,wall))
         if kind=='crate':mesh('Crate',3.2,3.2,3.1,3.1,['CrateA']);top(3.1)
         elif kind=='desk':mesh('Desk',6,3,3.05,3.05,['DeskA','DeskB']);top(3.06)
         elif kind=='table':mesh('Table',6,3,3.05,3.05);top(3.06)
@@ -151,7 +157,7 @@ def dress(b):
                 if F.room=='Chart Room':q=max(.55,min(1,D/3.2));F=hero(F,'Armillary',L,D,3.05,(q,q,q))
                 F.rod('Orrery',L/2,D/2,3.5,'z',.9,.08,BRASS);F.rod('OrreryRing',L/2,D/2,3.75,'z',.06,min(.8,D*.45),BRASS);B('Chart',.4,L*.4,.25,D-.25,3.05,3.08,PAPER)
         elif kind=='cabinet':
-            h=3.2 if not wall else 4;B('Cabinet',0,L,0,D,0,h,WALNUT,True);B('CabinetTop',-.1,L+.1,-.0,D+.1,h,h+.2,((40,26,20),'Wood'))
+            h=3.2 if not wall else 4;B('Cabinet',0,L,0,D,0,h+.2,WALNUT,True);B('CabinetTop',-.1,L+.1,-.0,D+.1,h,h+.2,((40,26,20),'Wood'))
             n=max(1,int(L/2))
             for i in range(n):B('CabinetDoor',L*i/n+.12,L*(i+1)/n-.12,D,D+.07,.35,h-.25,((72,46,32),'Wood'));B('Handle',L*(i+.5)/n-.06,L*(i+.5)/n+.06,D+.07,D+.17,h*.5,h*.5+.4,BRASS)
         elif kind=='shelf':

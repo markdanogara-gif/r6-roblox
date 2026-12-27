@@ -10,6 +10,8 @@ Written 24 December 2026, about 16:10 UK. This is one handoff for every thread i
 
 **Updated 26 December 2026, about 20:50 UK:** section 0 is new and covers this evening's work in pull request 57. Where it disagrees with anything below, section 0 wins.
 
+**Updated 27 December 2026, about 13:30 UK:** pull requests 57 to 66 are merged, and this note wins over section 0. Clear House is played in Umbra (`Modes.HOME`). Umbra's low furniture is 2.35 studs high, just under a crouched player's eyes (2.65), so it works as headglitch cover: Mark asked for that, so keep new cover pieces at `COVER` in `tools/umbra/art.py`. The game's name is "SiegeBlox: Operation Eclipse", private and invite only, with its thumbnail and icon in `tools/launch-art`. Mark wants 120 FPS without losing graphics: outdoors in Umbra is about there, rooms aren't, and F7 in Studio measures what costs frame time.
+
 ## 0. Latest: read this first (26 December, evening)
 
 **This evening's game changes are not on `main` unless [pull request 57](https://github.com/markdanogara-gif/r6-roblox/pull/57) has been merged.** They're on its branch, `claude/project-thread-630510`. Mark stopped that work at 20:44, partly because it was slow and used up their usage. Check pull request 57 first: build on it or merge it with Mark's yes, and don't redo it.

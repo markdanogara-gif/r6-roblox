@@ -57,7 +57,7 @@ function H.Cast(j, origin, dir, max)
 	local chest = j.chest
 	for _, s in ipairs(SIDES) do
 		local l = j[s]
-		try("Body", chest * V(s * 0.29, 0.13, 0), chest * V(s * 0.29, 1.02, 0), R.chest)
+		try("Body", chest * V(s * 0.29, 0.12, 0), chest * V(s * 0.29, 0.96, 0), R.chest)
 		try("Limb", l.shoulder, l.elbow, R.upper); try("Limb", l.elbow, l.wrist, R.fore)
 		try("Limb", l.wrist, l.wrist + (l.wrist - l.elbow).Unit * 0.28, R.hand)
 		try("Limb", l.hip, l.knee, R.thigh); try("Limb", l.knee, l.ankle, R.shin); try("Limb", l.ankle, l.toe, R.foot)

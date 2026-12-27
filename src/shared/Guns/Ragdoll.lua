@@ -97,8 +97,8 @@ local function bulk(S, p)
 	local _, chest = R.Torso(S, p)
 	local face = frame(p.neck, chest.RightVector, p.head - p.neck)
 	local t = {
-		{face * V(0, 0.75, -0.2), 0.37, "head"},
-		{chest * V(0, 0.8, 0.45), 0.36, "sh1", "sh-1", "neck"}, {chest * V(0, 0.66, -0.25), 0.38, "sh1", "sh-1", "neck"},
+		{face * V(0, 0.71, -0.2), 0.37, "head"},
+		{chest * V(0, 0.75, 0.45), 0.36, "sh1", "sh-1", "neck"}, {chest * V(0, 0.62, -0.25), 0.38, "sh1", "sh-1", "neck"},
 		{(p.hip1 + p["hip-1"] + p.sh1 + p["sh-1"]) / 4, 0.45, "hip1", "hip-1", "sh1", "sh-1"},
 	}
 	for _, s in ipairs(SIDES) do

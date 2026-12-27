@@ -122,7 +122,7 @@ updateStatus()
 -- HipHeight drop. So crouched / prone you fit through any hole as tall as your lowered body (doorway
 -- barricade: the bottom gap plus enough bottom slats shot away), and you can't get up under what's left.
 local STANCE_DROP, MIN_HIP = BodyMotion.DROP, BodyMotion.MIN_HIP
-local TOP = {Stand = 5.86, Crouch = 3.3, Prone = 2}          -- top of the head above the floor
+local TOP = {Stand = 5.3, Crouch = 3.3, Prone = 2}          -- top of the head above the floor
 local RANK = {Prone = 0, Crouch = 1, Stand = 2}
 local roomParams = OverlapParams.new()
 roomParams.FilterType = Enum.RaycastFilterType.Exclude; roomParams.RespectCanCollide = true

@@ -70,7 +70,7 @@ def fit(g):
             parts.remove(p);w,h,t=p['size'];k=max(1,round(w/8.25));R=np.array(p['R']);n['soft']+=k
             for i in range(k):
                 c=np.array(p['pos'])+R@np.array([w*((i+.5)/k-.5),0,0])
-                add(RANGE+'/Walls','SoftPanel',tuple(c),(w/k,h,t),(96,97,82) if f!='B1' else (84,86,78),'Plaster',R=p['R'],attrs={'SoftPanel':True,'Reinforceable':True,'PlasterColor':(96,97,82) if f!='B1' else (84,86,78)})
+                add(RANGE+'/Walls','SoftPanel',tuple(c),(w/k,h,t),(96,97,82) if f!='B1' else (84,86,78),'Plaster',R=p['R'],attrs={'SoftPanel':True,'Reinforceable':True,'PlasterColor':(60,57,54)})
         elif nm=='Hatch':p['folder']=RANGE+'/Floors';p['k']['attrs']={'Hatch':True,'Reinforceable':True}
         elif nm=='Glass':p['folder']=RANGE+'/Windows';p['k']['attrs']={'Glass':True,'WallFace':.72};n['win']+=1
         elif nm=='WindowSill':p['folder']=RANGE+'/Windows';p['k']['attrs']={'UnderWindow':p['pos'][1]+p['size'][1]/2}

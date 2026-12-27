@@ -12,9 +12,10 @@ local Ragdoll = require(script.Parent:WaitForChild("Ragdoll"))
 local Config = require(script.Parent:WaitForChild("Config"))
 local O = {}
 local V, CF, ANG = Vector3.new, CFrame.new, CFrame.Angles
--- How big he is: the pieces were modelled 5.3 studs tall and slim, and are drawn TALL times that, and thicker still, for somebody
--- 1.8 m tall (5.86 studs) in a plate carrier, helmet and full kit. (Ubisoft doesn't publish the size in the game; it does say every operator is the same.)
-local TALL = 1.105
+-- How big he is: the pieces were modelled 5.3 studs tall and slim. They are drawn TALL times that and much thicker, for somebody in a
+-- plate carrier, helmet and full kit. Your own eyes stay at 4.7 studs (BodyMotion), so the others' heads come up about 0.2 past them:
+-- they look big next to you, and the crosshair still rests on the lower half of the head.
+local TALL = 1.04
 O.TALL = TALL
 local THICK = { -- how much wider and deeper each piece is drawn; Head and Boot the same all ways
 	Chest = V(1.24, TALL, 1.26), Pelvis = V(1.22, TALL, 1.24), Head = V(1.14, 1.12, 1.14), UpperArm = V(1.28, TALL, 1.28), Forearm = V(1.24, TALL, 1.24),
@@ -263,7 +264,7 @@ function O.Pose(o, ground, s)
 	local between = math.sin(math.pi * low) -- half way down: on his knees, tipping forward
 	local hipY = HIP - 0.07 - 1.5 * crouch - 0.75 * between - math.abs(math.sin(s.phase)) * 0.07 * walk * (1 - low)
 	local body = ground
-	if low > 0 then body = ground * CF(0, 0.49 * low, 3.6 * TALL * low) * ANG(-math.rad(86) * low, 0, 0) end
+	if low > 0 then body = ground * CF(0, 0.45 * low, 3.6 * TALL * low) * ANG(-math.rad(86) * low, 0, 0) end
 	local blade = o.gun and o.gunId ~= "Warden" and math.rad(-30) * (1 - low) or 0 -- left shoulder forward behind a rifle
 	local function upper(pelvisAt)
 		local pelvis = body * CF(pelvisAt) * ANG(-0.05 - 0.48 * crouch - 0.22 * bow - 0.10 * walk * (1 - low) - 0.14 * sneak - 0.35 * between, blade * 0.45 + 0.17 * sin * ahead * sneak - 0.16 * cos * crawl,
@@ -279,7 +280,7 @@ function O.Pose(o, ground, s)
 	-- slide the hips so the head ends up where the stance and the lean say
 	local rope = s.rope
 	local at = ground:PointToObjectSpace(head * V(0, HEADMID, 0))
-	local want = V(at.X, at.Y, at.Z):Lerp(V(0, EYE.crouch[1], -EYE.crouch[2]), crouch):Lerp(V(0, EYE.prone[1], -EYE.prone[2]), low):Lerp(V(0, 2.4, -1.05), bow)
+	local want = V(at.X, at.Y, at.Z):Lerp(V(0, EYE.crouch[1], -EYE.crouch[2]), crouch):Lerp(V(0, EYE.prone[1], -EYE.prone[2]), low):Lerp(V(0, 2.33, -1.02), bow)
 	want = V(want.X * (1 - math.abs(lean)) + LEAN_OUT * lean, want.Y - 0.1 * math.abs(lean), want.Z)
 	-- up over the leg he stands on, down as the feet change over, and across onto that leg. The head goes along with a little of it
 	local bob = V(0.07 * cos * sneak + 0.05 * sin * crawl, (0.5 - cos * cos) * 0.09 * sneak + (0.5 - cos * cos) * 0.05 * crawl, 0)
@@ -332,13 +333,13 @@ function O.Pose(o, ground, s)
 			local run = rope.run
 			local a, off = stepAt(ph)
 			local reach = math.min(O.RopeStride(0, run) * GROUNDED, 1.0) * wall.amount
-			local down = 0.68 - 0.2 * run
+			local down = 0.64 - 0.2 * run
 			local on = hip - rope.n * (hip:Dot(rope.n) - rope.d - ANKLE - 0.02 - off * (0.3 + 0.25 * run) * wall.amount)
 				- wall.up * (down - (side > 0 and 0.16 or 0) * (1 - run)) + wall.side * side * 0.16 * (1 - run) + wall.go * a * reach
 			local along = wall.side * math.clamp(rope.v:Dot(wall.side) / 6, -1, 1) * 1.2 * run + wall.up + wall.side * side * 0.18 * (1 - run)
 			local sole = CFrame.fromMatrix(Vector3.zero, along:Cross(rope.n).Unit, rope.n, -along.Unit) * ANG(-0.55 * math.max(0, -0.2 - a) * wall.amount, 0, 0)
 			-- the kick: both legs out in front, soles first, heels a little above the hips
-			local fly = hip + front * 2.27 + up * 0.22 + right * side * 0.06
+			local fly = hip + front * 2.13 + up * 0.22 + right * side * 0.06
 			on = on:Lerp(fly, rope.kick)
 			sole = sole:Lerp(CFrame.fromMatrix(Vector3.zero, right, -front, -up) * ANG(-0.25, 0, 0), rope.kick)
 			target = target:Lerp(on, rope.k); bootTurn = bootTurn:Lerp(sole, rope.k)

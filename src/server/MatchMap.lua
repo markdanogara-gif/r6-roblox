@@ -73,8 +73,39 @@ local function tagged()
 	return map
 end
 
+-- Where the attackers' first drones start: on the ground outside, DRONE_GAP studs short of the building, straight ahead of the
+-- place their owners start (they stay back there). Five side by side; nil when the map doesn't know its rooms or there's no room.
+local DRONE_GAP, DRONE_APART, DRONE_FAR = 20, 3.5, 160 -- (6 m: an estimate of Siege's distance, in studs)
+local function drones(place)
+	local scene = workspace:FindFirstChild("UmbraObservatory")
+	local rooms = scene and scene:FindFirstChild("Rooms")
+	if not rooms then return nil end
+	local at = require(rooms).at
+	local mid, look = Vector3.zero, Vector3.zero
+	for _, cf in ipairs(place) do mid += cf.Position / #place; look += cf.LookVector * v(1, 0, 1) end
+	if look.Magnitude < 0.01 then return nil end
+	look = look.Unit
+	local way
+	for d = 0, DRONE_FAR do if at(mid + look * d + v(0, 1, 0)) ~= "OUTSIDE" then way = d; break end end
+	if not way or way <= DRONE_GAP then return nil end
+	local rp = RaycastParams.new(); rp.RespectCanCollide = true
+	local over = OverlapParams.new(); over.RespectCanCollide = true
+	local right, out = v(-look.Z, 0, look.X), {}
+	for i, side in ipairs({0, -1, 1, -2, 2}) do
+		for back = 0, 12, 2 do -- a planter or a post there: a little further back
+			local p = mid + look * (way - DRONE_GAP - back) + right * side * DRONE_APART
+			local hit = workspace:Raycast(p + v(0, 5, 0), v(0, -10, 0), rp)
+			if hit and math.abs(hit.Position.Y - mid.Y) < 1.5 and #workspace:GetPartBoundsInBox(CFrame.new(hit.Position + v(0, 0.75, 0)), v(1.6, 1.2, 1.6), over) == 0 then
+				out[i] = CFrame.lookAt(hit.Position, hit.Position + look); break
+			end
+		end
+	end
+	return out
+end
+
 function M.load()
 	local map = tagged() or testMap()
+	for _, s in ipairs(map.spawns) do s.drones = drones(s.at) or {} end
 	for _, s in ipairs(map.sites) do for _, b in ipairs(s.bombs) do b.pos = b.at.Position end end
 	return map
 end

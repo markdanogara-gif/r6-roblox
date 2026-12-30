@@ -10,12 +10,14 @@ Rules and numbers: `src/server/MatchRules.lua` (`M.CFG`, `M.BOT`). Match: `Match
 - Enemy eliminations in matches request the killer's camera, FOV and weapon samples through HUDServer. MatchClient replays three seconds before and two after, then spectates teammates. Actor poses come from local history, bot views are estimated and destruction stays live. Respawn and a new pick clear replay state.
 - The defuser drops if its carrier dies, and teammates can pick it up. Bots trip gadgets, can't see through smoke, and plant and disable.
 - Yellow diamonds stay solid for defenders. Attacker players and drones discover each bomb by line of sight. Discovered diamonds go hollow while the case is dropped. The discovery range of 65 studs and view angle are estimates.
-- Planted case shows PROTECT to attackers and DESTROY after defenders locate it. Hold Interact nearby for repeated downward primary stock strikes. Existing disable timer and score apply.
+- Planted case shows PROTECT to attackers and DESTROY after defenders locate it. Hold Interact nearby to drive the primary's stock down into it, about one blow every 1.15 s (an estimate) across the disable time, the last landing as it ends. The lid folds back and the screen fails a bit more with each. `Kit.Smash` in `DefuserKit`, sounds `DefuserHit/Crack/Spark/Break`.
+- Starting to plant, destroy or revive straightens you out of a lean, and you can't lean until it's over.
+- Prep drones start on the ground 20 studs short of the building (an estimate), ahead of their owner's spawn: `drones()` in `MatchMap`. Owners stay at the spawn.
 - Planting works anywhere in the site's room, up to its doorways.
 
 **Bomb**
 
-BombClient adds a double red pulse, amber cage reflectors and vent lighting with low mist. Cosmetic only.
+The plain December 26 look: one red lamp blinking, no amber lights and no mist. Mark had Codex's version of those removed on 30 December.
 - Modelled in Blender from Mark's two pictures (`tools/blender/bomb.py`), scaled from a real 55 gallon drum because no size is published. Drawn at 3 studs per model metre, so the top bar is at 4.1, under a 4.7 eye.
 
 **Defuser:** a tan hard case with a keyboard, screen and aerial, planted by hand (`Guns/DefuserKit.lua`, `tools/blender/defuser.py`). The attackers' backpack was removed on 26 December.

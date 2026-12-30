@@ -7,42 +7,6 @@ local Arms = require(Guns:WaitForChild("Arms"))
 local SCALE = 3 -- studs to one of the model's metres (K in MatchProps)
 local LAMP = Color3.fromRGB(255, 40, 28)
 
--- Keep the cage readable in Umbra's dark rooms without changing its hitboxes.
-local function warningKit(model)
-	local amber = Color3.fromRGB(255,119,35)
-	local function trim(name,at,size,color)
-		local p=Instance.new("Part")
-		p.Name,p.Position,p.Size,p.Color=name,at*SCALE,size*SCALE,color
-		p.Material=Enum.Material.Neon
-		p.Anchored,p.CanCollide,p.CanQuery,p.CanTouch,p.CastShadow=true,false,false,false,false
-		p.Parent=model
-		return p
-	end
-	local V=Vector3.new
-	for _,sign in {-1,1} do
-		for _,side in {-1,1} do
-			for _,y in {.56,1.27} do
-				trim("Reflector",V(sign*.425,y,side*.462),V(.054,.082,.008),amber)
-			end
-		end
-		local vent=trim("HeatVent",V(0,.115,sign*.35),V(.56,.024,.038),amber)
-		local light=Instance.new("PointLight")
-		light.Color,light.Range,light.Brightness=amber,5.5,1.35
-		light.Parent=vent
-		local mist=Instance.new("ParticleEmitter")
-		mist.Name="VentMist"
-		mist.Texture="rbxasset://textures/particles/smoke_main.dds"
-		mist.Color=ColorSequence.new(amber,Color3.fromRGB(135,79,61))
-		mist.LightEmission,mist.LightInfluence=.5,.25
-		mist.Transparency=NumberSequence.new({
-			NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.24,.82),NumberSequenceKeypoint.new(1,1)})
-		mist.Size=NumberSequence.new(.55,2.1)
-		mist.Rate,mist.Lifetime,mist.Speed=7,NumberRange.new(.65,1.3),NumberRange.new(.7,1.45)
-		mist.SpreadAngle,mist.RotSpeed=Vector2.new(38,38),NumberRange.new(-35,35)
-		mist.Parent=vent
-	end
-end
-
 local template
 local function build()
 	local model = Instance.new("Model"); model.Name = "BombMesh"
@@ -63,9 +27,8 @@ local function build()
 	local lamp = model:FindFirstChild("Lamp")
 	if lamp then
 		lamp.Color = LAMP
-		local l = Instance.new("PointLight"); l.Color = LAMP; l.Range = 8; l.Brightness = 2.2; l.Parent = lamp
+		local l = Instance.new("PointLight"); l.Color = LAMP; l.Range = 9; l.Brightness = 0.7; l.Parent = lamp
 	end
-	warningKit(model)
 	model.WorldPivot = CFrame.identity
 	return model
 end
@@ -89,8 +52,7 @@ for _, m in ipairs(CS:GetTagged("BombChassis")) do dress(m) end
 
 while true do -- the lamps on the bottles blink
 	task.wait(0.1)
-	local phase = os.clock() % 1.6
-	local on = phase < .32 or (phase > .47 and phase < .68)
+	local on = os.clock() % 1.4 < 0.7
 	for _, look in pairs(dressed) do
 		local lamp = look:FindFirstChild("Lamp")
 		local light = lamp and lamp:FindFirstChildOfClass("PointLight")

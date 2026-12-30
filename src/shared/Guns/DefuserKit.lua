@@ -1,10 +1,11 @@
--- The defuser as it's seen and handled: a hard case with a keyboard and a screen, the pack its carrier has on, and the hand
--- unit a defender clips on to disable it. Client only; the meshes are made by tools/blender/defuser.py.
---   local k = Kit.New("Case" / "Pack" / "Unit", parent)   -- nil until the meshes are ready
+-- The defuser as it's seen and handled: a hard case with a keyboard and a screen, the pack its carrier has on, and a
+-- defender's gun stock coming down on it. Client only; the meshes are made by tools/blender/defuser.py.
+--   local k = Kit.New("Case" / "Pack", parent)   -- nil until the meshes are ready
 --   Kit.Place(k, frame, lid, aerial)           -- frame = floor point, whoever works at it is on its +Z side; lid, aerial 0 to 1
---   Kit.Screen(k, "Off" / "Boot" / "Work" / "Armed" / "Hacked", amount)
---   Kit.Plant(frame, carried, t, T) / Kit.Hack(frame, carried, t, T)  -- where the case or unit and both hands are, t seconds in
---   Kit.PLANT_SOUNDS, Kit.HACK_SOUNDS          -- {cue, seconds in}
+--   Kit.Screen(k, "Off" / "Boot" / "Work" / "Armed" / "Broken", amount)
+--   Kit.Plant(frame, carried, t, T)             -- where the case and both hands are, t seconds in
+--   Kit.Smash(frame, carried, t, T, butt, grip) -- the same for the gun
+--   Kit.PLANT_SOUNDS                           -- {cue, seconds in}
 -- The order of the work (carry it round, set it down, catches, lid, aerial up while the other hand types, both hands type)
 -- follows stills of Siege; its own length for each step isn't published, so those are estimates inside the 7 seconds.
 local Arms = require(script.Parent:WaitForChild("Arms"))
@@ -13,13 +14,12 @@ local Kit = {}
 local S = 3.25 -- studs to a metre
 local W, D, H = 0.23 * S, 0.18 * S, 0.115 * S -- half width, half depth and height of the case's bottom
 Kit.HEIGHT = H
-local UNIT = 1.45 -- the hand unit is drawn larger than it was modelled, so the hand holding it doesn't hide it
-local PARTS = {Case = {"Case", "Lid", "Aerial", "Leds"}, Pack = {"Pack"}, Unit = {"Unit"}}
+local PARTS = {Case = {"Case", "Lid", "Aerial", "Leds"}, Pack = {"Pack"}}
 -- if the meshes can't be made: boxes the same size (where the middle is, size, colour)
 local PLAIN = {
 	Case = {V(0, H / 2, 0), V(W * 2, H, D * 2), Color3.fromRGB(176, 158, 122)}, Lid = {V(0, D, -0.09), V(W * 2, D * 2, 0.17), Color3.fromRGB(176, 158, 122)},
 	Aerial = {V(0, 0.38, 0), V(0.06, 0.78, 0.06), Color3.fromRGB(20, 20, 20)}, Leds = {V(0.57, 0.34, -0.07), V(0.12, 0.02, 0.02), Color3.new(1, 1, 1)},
-	Pack = {V(0, 0, -0.3), V(1, 1.4, 0.6), Color3.fromRGB(140, 140, 128)}, Unit = {V(0, 0.05, 0), V(0.45, 0.14, 0.83), Color3.fromRGB(25, 25, 26)},
+	Pack = {V(0, 0, -0.3), V(1, 1.4, 0.6), Color3.fromRGB(140, 140, 128)},
 }
 local AERIAL = CF(0.186 * S, 0.111 * S, -0.110 * S)
 
@@ -35,9 +35,9 @@ task.spawn(function()
 	local ok, err = pcall(function()
 		for _, file in ipairs({"DefuserMeshA", "DefuserMeshB"}) do
 			for name, d in pairs(require(script.Parent:WaitForChild(file))) do
-				if type(d) == "table" then
+				if type(d) == "table" and name ~= "Unit" then -- (Unit: an old hand device, no longer used)
 					local p = Arms.BuildMesh(d)
-					local k = S * (name == "Unit" and UNIT or 1)
+					local k = S
 					p.Size = d.size * k; p.Color = Color3.new(1, 1, 1)
 					made[name] = {part = dress(p, name), at = CF(d.c * k)}
 					task.wait() -- one piece a frame
@@ -95,16 +95,16 @@ function Kit.Screen(k, mode, x)
 	local lit = mode ~= "Off"
 	for i, b in ipairs(k.bars) do
 		local up = mode == "Work" and (i / BARS <= x and 74 or 14 + 40 * math.abs(math.sin(now * 5 + i * 1.9))) or mode == "Armed" and 74 * math.clamp(x * BARS - i + 1, 0.06, 1)
-			or mode == "Hacked" and 8 + 60 * math.abs(math.sin(now * 17 + i * 4.1)) or 0
+			or mode == "Broken" and (math.noise(now * 9, i * 0.9) > x - 0.35 and 74 * math.abs(math.noise(now * 21, i * 3.3)) * 2 or 0) or 0
 		b.Size = UDim2.fromOffset(14, up)
-		b.BackgroundColor3 = mode == "Hacked" and GREEN or (mode == "Work" and i / BARS > x) and DIM or RED
+		b.BackgroundColor3 = mode == "Broken" and math.noise(now * 14, i) > 0.2 and WHITE or (mode == "Work" and i / BARS > x) and DIM or RED
 	end
-	k.top.Text = not lit and "" or mode == "Boot" and "SELF TEST" or mode == "Work" and "LINK  " .. math.floor(x * 100) .. "%" or mode == "Armed" and "DEVICE ACTIVE" or "SIGNAL LOST"
-	k.code.Text = mode == "Work" and digits(now, math.floor(x * 8)) or mode == "Armed" and digits(0, 8) or mode == "Hacked" and digits(now * 3, 0) or ""
-	k.code.TextColor3 = mode == "Hacked" and GREEN or RED
+	k.top.Text = not lit and "" or mode == "Boot" and "SELF TEST" or mode == "Work" and "LINK  " .. math.floor(x * 100) .. "%" or mode == "Armed" and "DEVICE ACTIVE" or math.noise(now * 13, 4.2) > -0.1 and "D V CE  FA LT" or ""
+	k.code.Text = mode == "Work" and digits(now, math.floor(x * 8)) or mode == "Armed" and digits(0, 8) or mode == "Broken" and math.noise(now * 11, 8.1) > x - 0.45 and digits(now * 3, 0) or ""
+	k.code.TextColor3 = RED
 	k.foot.Text = mode == "Boot" and ("RADIO OK   KEYS OK"):sub(1, math.floor(x * 18)) or mode == "Work" and "ENTER SEQUENCE" .. (now % 0.8 < 0.4 and "_" or "") or ""
 	local led = k.parts.Leds and k.parts.Leds.part
-	if led then led.Color = not lit and Color3.fromRGB(40, 12, 10) or mode == "Armed" and (now % 0.5 < 0.25 and RED or DIM) or mode == "Hacked" and GREEN or Color3.fromRGB(255, 180, 60) end
+	if led then led.Color = not lit and Color3.fromRGB(40, 12, 10) or mode == "Armed" and (now % 0.5 < 0.25 and RED or DIM) or mode == "Broken" and (math.noise(now * 25, 2.2) > 0 and RED or DIM) or Color3.fromRGB(255, 180, 60) end
 end
 
 -- ===== the pieces =====
@@ -120,10 +120,6 @@ function Kit.New(what, parent)
 		end
 	end
 	if what == "Case" then screen(k) end
-	if what == "Unit" then
-		local p = Instance.new("Part"); p.Size = V(0.066 * S * UNIT, 0.008, 0.055 * S * UNIT); p.Color = Color3.fromRGB(70, 190, 100); dress(p, "Leds"); p.Name = "Face"; p.Parent = model
-		k.parts.Face = {part = p, at = CF(0, 0.0295 * S * UNIT + 0.004, -0.045 * S * UNIT)}
-	end
 	model.Parent = parent
 	return k
 end
@@ -184,19 +180,39 @@ function Kit.Plant(frame, carried, t, T)
 	return {frame = at, lid = lid, aerial = up, screen = mode, amount = mode == "Boot" and (t - boot) / 0.75 or math.clamp((t - boot - 0.75) / (T - boot - 0.95), 0, 1), hands = hands}
 end
 
--- Disabling it: the unit comes up in the left hand, the right one clips its lead to the case's wires, then works its keys.
-local CLIP = 1.15
-Kit.HACK_SOUNDS = {{"DefuserHack", CLIP}, {"DefuserWork", 1.5}}
-function Kit.Hack(frame, carried, t, T)
-	local at = mix(carried * CF(0, -0.9 * (1 - ease(t / 0.4)), 0.3), frame * CF(-0.08, 0.98, 0.80) * ANG(rad(38), 0, 0), ease((t - 0.35) / 0.45))
-	local clip = frame * CF(-0.30, 0.62, 0.10) * ANG(rad(-20), rad(10), 0)
-	local beat = t * 4.2; local i, x = math.floor(beat), beat % 1
-	local function key(n) return V(math.noise(n * 1.7, 4.4) * 0.16, 0, 0.06 + math.noise(n * 0.9, 9.1) * 0.12) end
-	local press = math.sin(math.clamp((x - 0.5) / 0.4, 0, 1) * math.pi)
-	local keys = at * CF(V(0.16, 0.44 - 0.05 * press, 0.70) + key(i):Lerp(key(i + 1), ease(x / 0.5))) * ANG(rad(-34 - 4 * press), rad(16), rad(-8))
-	local right = mix(at * CF(0.42, -0.35, 0.7), clip, ease((t - 0.55) / 0.4))
-	right = mix(right, keys, ease((t - CLIP - 0.12) / 0.32))
-	local left = at * CF(-0.04, -0.13, 0.62) * ANG(rad(4), 0, math.pi)
-	return {unit = at, hands = {[-1] = {"Open", left}, [1] = {"Open", right}}, screen = t < CLIP + 0.1 and "Armed" or "Hacked", amount = math.clamp((t - CLIP) / (T - CLIP), 0, 1)}
+-- Destroying it: the gun is turned muzzle up and its stock is driven down into the case, over and over. The blows are spread
+-- over the whole hold so the last one lands as it ends.
+--   frame = the case seen from whoever hits it, butt = the middle of the stock's end (the gun's own space),
+--   grip = {[-1], [1] = {pose, CFrame}} where the hands go on that gun
+-- Back: {gun = CFrame, hits = blows landed so far, since = seconds since the last one, of = how many it takes, hands}
+local BEAT = 1.15 -- about this long from one blow to the next (an estimate: a heavy, tired swing)
+local SPOTS = {V(0.06, 0.42, 0.10), V(-0.26, 0.42, -0.02), V(0.22, 0.42, 0.02), V(-0.06, 0.40, 0.16), V(0.10, 0.40, -0.08)}
+function Kit.Blows(T) return math.max(1, math.floor(T / BEAT + 0.5)) end
+function Kit.Smash(frame, carried, t, T, butt, grip)
+	local n = Kit.Blows(T)
+	local beat = (T - 0.12) / n -- (the last one a moment early: the hold's end mustn't cut it off)
+	local hits = math.clamp(math.floor(t / beat + 1e-4), 0, n)
+	local since = t - hits * beat
+	local f = hits >= n and 0 or math.clamp(since / beat, 0, 1)
+	local function spot(i) return SPOTS[(i - 1) % #SPOTS + 1] end
+	-- down: the stock on the case, the barrel leaning up over the left shoulder. up: hauled back to the chest, stock well clear
+	local function down(i) return frame * CF(spot(i)) * ANG(0, 0, rad(20 + 4 * math.sin(i * 2.3))) * ANG(rad(86), 0, 0) end
+	local function up(i) return frame * CF(spot(i) * V(0.6, 1, 1) + V(0.16, 1.05, 0.10)) * ANG(0, 0, rad(30 + 4 * math.sin(i * 1.7))) * ANG(rad(76), 0, 0) end
+	local at
+	local rise = ease((f - 0.08) / 0.50)
+	if hits == 0 then at = mix(carried, up(1), ease(f / 0.60)) else
+		at = mix(down(hits), up(hits + 1), rise)
+		at *= CF(0, 0, -0.10 * math.exp(-since * 11) * math.abs(math.sin(since * 30))) -- it bounces off
+	end
+	if f > 0.80 then local k = (f - 0.80) / 0.20; at = mix(up(hits + 1), down(hits + 1), k * k) end
+	local gun = at * CF(-butt)
+	return {gun = gun, hits = hits, of = n, since = since, lift = f > 0.80 and 1 - ((f - 0.80) / 0.20) ^ 2 or hits == 0 and ease(f / 0.6) or rise,
+		hands = {[-1] = {grip[-1][1], gun * grip[-1][2]}, [1] = {grip[1][1], gun * grip[1][2]}}}
 end
+-- how it looks after so many blows (0 to 1 of the way): the lid folds back, the aerial goes over. since = seconds since the last
+function Kit.Damage(done, since)
+	local jolt = math.exp(-since * 12) * math.sin(since * 45)
+	return 1 + 0.62 * done ^ 1.4 + 0.10 * jolt, math.clamp(1 - done * 1.25, 0.04, 1)
+end
+
 return Kit

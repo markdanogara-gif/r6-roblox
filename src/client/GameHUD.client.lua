@@ -771,17 +771,22 @@ local function addWorldMarker(part)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "HUDObjectiveMarker"; bb.AlwaysOnTop = true; bb.LightInfluence = 0
 	bb.Size = UDim2.fromOffset(34, 48); bb.Adornee = part; bb.MaxDistance = 1000
-	local d = box(bb, UDim2.fromOffset(17, 16), UDim2.fromOffset(20, 20), WHITE, 1)
+	local armed = part:GetAttribute("Armed") -- the planted defuser: PROTECT / DESTROY over its diamond, all of it clear above the case
+	if armed then
+		bb.Size = UDim2.fromOffset(150, 76); bb.StudsOffsetWorldSpace = Vector3.new(0, 1.9, 0)
+	end
+	local x, y = armed and 58 or 0, armed and 28 or 0
+	local d = box(bb, UDim2.fromOffset(x + 17, y + 16), UDim2.fromOffset(20, 20), WHITE, 1)
 	d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45
 	d.Name="Plate"; d.BackgroundColor3=OBJ
 	stroke(d,OBJ,2,0)
-	if part:GetAttribute("Armed") then
-		local action=text(bb,"",17,OBJ,FB,UDim2.fromOffset(-53,-25),UDim2.fromOffset(140,24))
+	if armed then
+		local action=text(bb,"",18,OBJ,FB,UDim2.fromOffset(0,2),UDim2.fromOffset(150,24))
 		action.Name="Action"; action.TextStrokeTransparency=.2
 	end
-	local letter=text(bb, part:GetAttribute("Label") or "?", 15, OBJ, FM, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 24))
+	local letter=text(bb, part:GetAttribute("Label") or "?", 15, OBJ, FM, UDim2.fromOffset(x, y + 4), UDim2.fromOffset(34, 24))
 	letter.Name="Letter"
-	local chev = canvas(bb, UDim2.fromOffset(17, 40), 16, 8)
+	local chev = canvas(bb, UDim2.fromOffset(x + 17, y + 40), 16, 8)
 	rect(chev, 1, 0, 9, 2, Color3.fromRGB(150, 150, 150), 30); rect(chev, 6, 0, 9, 2, Color3.fromRGB(150, 150, 150), -30)
 	bb.ResetOnSpawn = false; bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
 	worldMarkers[part] = bb

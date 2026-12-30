@@ -2,7 +2,7 @@
 
 Remove a line when it's done. Put lasting outcomes in the matching note.
 
-- Released publicly 30 Dec (16+, see [[Publishing]]). Not yet in the live game or seen in Studio: the view follows the plate again while reinforcing, and bullets go on through pots, pictures and other small props (bookshelves are still cover). Both are on `claude/project-thread-e1t90q`, which also holds the backup of the version 16 scripts. Verify Xbox joining and team voice.
+- Released publicly 30 Dec (16+, see [[Publishing]]). Live since version 17 (30 Dec, 9:29 PM) and checked in Studio: the view follows the plate again while reinforcing, and bullets go on through pictures and other small props (only a picture was tried; bookshelves are still cover). `claude/project-thread-e1t90q` matches the live scripts. Verify Xbox joining and team voice.
 
 ## Reported by Mark, open
 

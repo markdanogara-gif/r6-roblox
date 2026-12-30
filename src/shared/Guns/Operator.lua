@@ -9,6 +9,8 @@
 local Skin = require(script.Parent:WaitForChild("Skin"))
 local Models = require(script.Parent:WaitForChild("Models"))
 local Ragdoll = require(script.Parent:WaitForChild("Ragdoll"))
+local Config = require(script.Parent:WaitForChild("Config"))
+local fieldGear = require(script.Parent:WaitForChild("FieldGear"))
 local O = {}
 local V, CF, ANG = Vector3.new, CFrame.new, CFrame.Angles
 -- How big he is: the pieces were modelled 5.3 studs tall and slim. They are drawn TALL times that and much thicker, for somebody in a
@@ -37,6 +39,10 @@ local HOLD = { -- where the grip is from the chest, and how far along the gun th
 	F2 = {at = V(0.32, 0.84, -1.30), left = CF(-0.02, 0.13, -0.72), pose = "Support"},
 	M590A1 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.08, -1.18), pose = "Support", right = CF(0, 0.02, 0.18) * ANG(math.rad(-8), 0, 0)},
 	TCSG12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.12, -1.18), pose = "Support"},
+	P90 = {at=V(.32,.84,-1.05),left=CF(0,-.1,-.66),pose="Hold"},
+	MP7 = {at=V(.32,.84,-1.05),left=CF(0,-.06,-.82),pose="Hold"},
+	MP5 = {at=V(.32,.84,-1.12),left=CF(0,.095,-1.14),pose="Support"},
+	VSN = {at=V(.32,.84,-1.12),left=CF(0,.095,-1.14),pose="Support"},
 	Hornet = {at = V(0.32, 0.88, -1.0), left = CF(-0.02, 0.05, -0.62), pose = "Support"},
 	Warden = {at = V(0.12, 0.98, -1.42), pose = "Hold"},
 }
@@ -52,7 +58,7 @@ function O.New(who, parent, gunId, kit)
 		table.insert(o.parts, p); o.at[key] = {i = #o.parts, off = CF(e.c * scale)}
 	end
 	for key, e in pairs(set) do add(key, e, THICK[key:gsub("^L(%u)", "%1"):gsub("%d+$", "")] or V(TALL, TALL, TALL)) end
-	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do add("Hand" .. key, hands[key], V(HAND, HAND, HAND)) end
+	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold", "LOpen"}) do add("Hand" .. key, hands[key], V(HAND, HAND, HAND)) end
 	o.hands = hands
 	O.SetGun(o, gunId, kit)
 	o.model.Parent = parent
@@ -74,7 +80,7 @@ end
 function O.Remove(o) o.model:Destroy() end
 
 -- ===== a body nobody sees: only its joints (Guns/Hitbox, on the server) =====
-local WRISTS = {Grip = V(0.115, -0.16, 0.4), Support = V(0.14, -0.15, 0.28), LSupport = V(-0.14, -0.15, 0.28), LHold = V(-0.115, -0.16, 0.4)} -- as in Guns/Arms
+local WRISTS = {Grip = V(0.115, -0.16, 0.4), Support = V(0.14, -0.15, 0.28), LSupport = V(-0.14, -0.15, 0.28), LHold = V(-0.115, -0.16, 0.4), LOpen = V(0,0,.04)} -- as in Guns/Arms
 function O.Bare()
 	local hands = {}
 	for key, w in pairs(WRISTS) do hands[key] = {w = w} end
@@ -104,6 +110,11 @@ local function put(o, key, cf) -- (o.legsOnly: your own body seen from your own 
 end
 -- the Chest of one operator is in two pieces: everything whose name starts with the key moves with it
 local function putAll(o, key, cf)
+	if o.gear and (key=="Head" or key=="Chest") then
+		for _,piece in o.gear do
+			if piece[2]==key then o.cfs[piece[4]]=cf*piece[3] end
+		end
+	end
 	put(o, key, cf)
 	for i = 2, 4 do put(o, key .. i, cf) end
 end
@@ -227,7 +238,15 @@ function O.EdgeHand(edge, n) -- where the left hand goes on it
 	local at = edge - (-n):Cross(Vector3.yAxis) * 0.95 - n * 0.2 + V(0, 0.14, 0)
 	return CFrame.lookAt(at, at - n) * ANG(math.rad(-12), 0, 0)
 end
-function O.Stand(o, a, char, held) -- poses him like that; returns where his feet are
+function O.Stand(o, a, char, held)
+	local id=char:GetAttribute("OperatorReady")
+	if id and not o.gear and not o.legsOnly then
+		o.gear=fieldGear(o.model,id)
+		for _,piece in o.gear do
+			table.insert(o.parts,piece[1])
+			piece[4]=#o.parts
+		end
+	end
 	VaultMotion = VaultMotion or require(script.Parent:WaitForChild("VaultMotion"))
 	local at, low = VaultMotion.Body(char, a.ground, a.crouch)
 	local rope
@@ -236,7 +255,7 @@ function O.Stand(o, a, char, held) -- poses him like that; returns where his fee
 	if a.land and a.land > 0 then low = math.max(low, 0.6 * math.sin(math.pi * math.min(1, a.land * 1.15))) end
 	local bow = ss(a.work or 0); low = math.max(low, bow)
 	local flip = char:GetAttribute("GunFlip")
-	O.Pose(o, at, {flip = flip and math.clamp((workspace:GetServerTimeNow() - flip) / 0.47, 0, 1) or 0, hurt = a.hurt, press = char:GetAttribute("Reviving") and bow or 0, bow = bow, move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
+	O.Pose(o, at, {flip = flip and Config.FlipPhase(Config.Guns.F2, workspace:GetServerTimeNow()-flip) or 0, rise = char:GetAttribute("GunRise") or 0, hurt = a.hurt, press = char:GetAttribute("Reviving") and bow or 0, bow = bow, move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
 	return at
 end
 
@@ -382,11 +401,17 @@ function O.Pose(o, ground, s)
 		-- it's held by moving shoulders: it sinks and rolls a little with every step, and crawling it's pulled along from elbow to elbow
 		if sneak > 0 then g = g * CF(-0.03 * cos * sneak, (-0.05 - 0.035 * (0.5 - cos * cos)) * sneak, 0.03 * sin * sneak) * ANG((-0.05 + 0.02 * math.sin(2 * s.phase)) * sneak, 0.035 * sin * sneak, 0.05 * cos * sneak) end
 		if crawl > 0 then g = g * CF(-0.05 * sin * crawl, 0.03 * cos * cos * crawl, 0.16 * sin * ahead * crawl) * ANG(-0.03 * crawl, -0.2 * sin * crawl, (0.3 + 0.16 * cos) * crawl) end
-		local turned = ss(s.flip or 0)
+		local neutral = g
+		local turned = s.flip or 0
+		local rise = s.rise or 0
+		if rise > 0 then
+			local pivot = CF((hold.right or spec.RightHand).Position * GUN)
+			g = g * pivot * ANG(math.rad(38)*rise^2,0,0) * pivot:Inverse()
+		end
 		if turned > 0 then -- over the top about the hand on the grip, until the barrel is in his face
 			local grip = CF((hold.right or spec.RightHand).Position * GUN)
-			local over = body.Rotation * ANG(math.rad(140), 0, 0)
-			local face = j.head + front * 0.78 - up * 0.1
+			local over = body.Rotation * ANG(math.rad(180), 0, 0)
+			local face = j.head + front * 0.78
 			g = (g * grip):Lerp(CF(face - over * (spec.Muzzle * GUN)) * over * grip, turned) * grip:Inverse()
 		end
 		o.gunCF = g
@@ -394,7 +419,12 @@ function O.Pose(o, ground, s)
 		local function on(cf) return g * CF(cf.Position * GUN) * cf.Rotation end
 		hands[1] = {"Grip", on(hold.right or spec.RightHand)}
 		hands[-1] = {hold.pose, on(hold.left or spec.LeftHand)}
-		if turned > 0 then hands[-1] = {"Hold", hands[-1][2]:Lerp(chest * CF(-0.75, 0.75, -1.15) * ANG(math.rad(35), math.rad(-25), 0), math.min(1, turned * 2))} end
+		if turned > 0 or rise > .24 then
+			local support = hold.left or spec.LeftHand
+			local rest = neutral * CF(support.Position*GUN) * support.Rotation
+			local hand,opened = Config.SupportSlip(hands[-1][2],rest,rise,turned,GUN)
+			hands[-1] = {opened and "Open" or hold.pose,hand}
+		end
 	elseif s.held then -- both hands on a gadget (GadgetBodies)
 		for _, side in ipairs(SIDES) do hands[side] = {"Hold", s.held[side]} end
 	else
@@ -411,7 +441,7 @@ function O.Pose(o, ground, s)
 		local w = ss((rope.heel - 0.12) / 0.2) * (1 - ss((rope.heel - 0.72) / 0.16))
 		if w > 0 then hands[-1] = {"Hold", hands[-1][2]:Lerp(O.EdgeHand(rope.edge, rope.n), w)} end
 	end
-	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do put(o, "Hand" .. key, nil) end
+	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold", "LOpen"}) do put(o, "Hand" .. key, nil) end
 	for _, side in ipairs(SIDES) do
 		local pose, cf = hands[side][1], hands[side][2]
 		if side > 0 and pose == "Hold" then pose = "Grip" end
@@ -459,7 +489,7 @@ function O.FallStep(o, dt, params)
 	local front, out = pelvis.LookVector, chest.LookVector
 	putAll(o, "Pelvis", pelvis); putAll(o, "Chest", chest)
 	putAll(o, "Head", Ragdoll.Frame(p.neck, chest.RightVector, p.head - p.neck))
-	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold"}) do put(o, "Hand" .. key, nil) end
+	for _, key in ipairs({"Grip", "Support", "LSupport", "LHold", "LOpen"}) do put(o, "Hand" .. key, nil) end
 	for _, s in ipairs(SIDES) do
 		local k = FLIP[s]
 		local hip, knee, ankle = pelvis * (LEG * V(s, 1, 1)), p["kn" .. s], p["an" .. s]

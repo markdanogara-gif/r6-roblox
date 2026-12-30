@@ -101,6 +101,15 @@ def dress(b):
     for i,(x,y) in enumerate(spots):
         if keep.contains(Point(x,y)):print('tree in the way',x,y);continue
         k=R.uniform(1.15,1.6);t=R.uniform(0,6.28);b.cyl(f'Hero/DeadTree{i}','Trunk',wpos(x,y,4),(0,1,0),9,.7*k,(30,25,25),'Wood');hero('DeadTreeA' if i%2 else 'DeadTreeB',x,y,0,((math.cos(t),0,math.sin(t)),(0,1,0),(-math.sin(t),0,math.cos(t))),(k,k,k),f'DeadTree{i}')
+        # Wind-swept crowns and low copper bracken along the existing tree line.
+        for j in range(23):
+            a=t+j*2.4
+            crown=j<14
+            r=(1.4+j%4*.51)*k if crown else 2+j%4
+            h=(8+j%5*.84)*k if crown else .45
+            w=(3+j%3*.67)*k if crown else 1.7+j%3*.54
+            c=[(33,57,52),(45,74,62),(61,83,64),(79,92,65)][j%4] if crown else [(116,75,46),(74,85,52),(63,71,49)][j%3]
+            b.add('Outside/Grove','Leaves',wpos(x+r*math.cos(a),y+r*math.sin(a),h),(w,w*.72,w*.93),c,'Ground',shape='Ball',**deco)
     # the eclipse catches the dome and the roofs behind it
     d=b.EDIR
     for s in(-20,20):glow('Outside/Glow',CX+d[0]*30-d[2]*s,CY-d[2]*30-d[0]*s,30,RED,1.6,30)

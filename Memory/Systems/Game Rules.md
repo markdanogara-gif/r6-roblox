@@ -3,7 +3,7 @@
 Rules Mark has set. They hold until Mark changes them. Details and numbers are in the linked notes.
 
 **Foundations**
-- Rainbow Six Siege is the default reference for behaviour, timing, animation and visuals. Look up the real thing first and mark estimates. (Claude also has this as the skill `siege-reference`.)
+- Rainbow Six Siege is the default reference for behaviour, timing, animation and visuals. Work from existing project knowledge and established mechanics, and mark estimates. Research Siege only when Mark explicitly asks. (Claude's skill `siege-reference` is only for when Mark explicitly asks for Siege research.)
 - Everything is original. Never copy Ubisoft's or another Roblox game's files. Siege maps and pictures are for reference only.
 - No jumping, ever. Space vaults.
 - 1 metre is 3.25 studs. Doors are 4 wide by 6.5 tall, ceilings 9, floors 10 apart.

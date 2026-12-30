@@ -1,5 +1,5 @@
 -- The map's looks on this player's screen. A map like Umbra carries a script of its own (MeshProps) that builds its models, wall
--- skins and lighting on each client once all of the map has arrived. When the map goes away the lighting it changed goes back.
+-- skins and lighting on each client once all of the map has arrived.
 -- Tells the server when it's done (MechRemotes.Lobby "MapReady"), so a match waits for slower computers, and shows how far it is.
 local RS = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
@@ -22,17 +22,66 @@ local function show(s)
 	for _, c in ipairs(Lighting:GetChildren()) do if own(c) then c:Destroy() end end
 	for _, c in ipairs(s.children) do c:Clone().Parent = Lighting end
 end
-local before -- the lighting as the place has it
 local sight, sightOf -- which lamps this player can see (LampSight), and the scene it's for
-local function keep() before = before or snapshot() end
-local function putBack() if before then show(before); before = nil end end
 -- the map built last: {scene, look = its lighting, done}. A map that goes and comes back quickly can still be the same scene, its
 -- models in place: then only the lighting has to go on again
 local built
 local current -- the one standing now
 
 local lowShadows = false -- at the lowest graphics settings Roblox draws no lamp shadows: light goes through walls, so no lamp may go off
+-- Keep gameplay effects (flash, smoke, camera filters) independent of quality.
+local authored = setmetatable({}, {__mode="k"})
+local detailShadows = setmetatable({}, {__mode="k"})
+local lastScene, lastQuality
+local lamps={}
+local shadowSources=setmetatable({}, {__mode="k"})
+local nextLampCheck=0
+local function updateLampShadows()
+	if not lastQuality then return end
+	local eye=workspace.CurrentCamera.CFrame.Position
+	local range=lastQuality==1 and 0 or 42
+	for _,lamp in lamps do
+		local p=lamp.Parent
+		if p then
+			local at=p:IsA("Attachment") and p.WorldPosition or p.Position
+			local shadows=lastQuality==3 or (at-eye).Magnitude<range
+			if lamp.Shadows~=shadows then lamp.Shadows=shadows end
+		end
+	end
+end
 local function readQuality()
+	local quality = plr:GetAttribute("Graphics") or 3
+	if lastScene ~= sightOf or lastQuality ~= quality then
+		if lastScene~=sightOf then
+			table.clear(lamps)
+			if sightOf then
+				for _,d in sightOf:GetDescendants() do
+					if d:IsA("Light") and (d.Shadows or shadowSources[d]) and d.Parent and (d.Parent:IsA("BasePart") or d.Parent:IsA("Attachment")) then
+						shadowSources[d]=true
+						table.insert(lamps,d)
+					end
+				end
+			end
+		end
+		lastScene, lastQuality = sightOf, quality
+		updateLampShadows()
+		if sightOf then
+			for _, part in ipairs(sightOf:GetDescendants()) do
+				if part:IsA("BasePart") and not part.CanCollide then
+					local tier=part:GetAttribute("DetailTier")
+					if tier then part.LocalTransparencyModifier=quality<tier and 1 or 0 end
+					if detailShadows[part] == nil then detailShadows[part] = part.CastShadow end
+					part.CastShadow = quality == 3 and detailShadows[part]
+				end
+			end
+		end
+	end
+	for _, effect in ipairs(Lighting:GetChildren()) do
+		if effect:IsA("BloomEffect") or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") then
+			if authored[effect] == nil then authored[effect] = effect.Enabled end
+			effect.Enabled = authored[effect] and (quality == 3 or quality == 2 and effect:IsA("BloomEffect"))
+		end
+	end
 	local ok, level = pcall(function() return UserSettings():GetService("UserGameSettings").SavedQualityLevel.Value end)
 	lowShadows = ok and level >= 1 and level <= 4 -- 0 is automatic
 end
@@ -47,14 +96,19 @@ local function startSight(scene)
 end
 local holdLamps = false -- while the cost is being measured
 RunService:BindToRenderStep("LampSight", Enum.RenderPriority.Last.Value + 2, function()
+	if lastQuality==2 and os.clock()>=nextLampCheck then
+		nextLampCheck=os.clock()+.5
+		updateLampShadows()
+	end
 	if not sight or holdLamps then return end
 	if not sightOf:IsDescendantOf(workspace) then return end
-	if lowShadows then
+	if lowShadows and lastQuality==3 then
 		if sight.lit < sight.count then sight.off() end
 	else
 		sight.look(workspace.CurrentCamera.CFrame.Position, os.clock())
 	end
 end)
+plr:GetAttributeChangedSignal("Graphics"):Connect(readQuality)
 task.spawn(function() while true do readQuality(); task.wait(2) end end)
 
 local run = 0
@@ -64,7 +118,6 @@ local function dress()
 	local name = workspace:GetAttribute("Map")
 	if not name then return end
 	current = nil
-	if name == "House" then putBack(); plr:SetAttribute("MapLoad", nil); remote:FireServer("MapReady", name); return end
 	local scene = workspace:FindFirstChild("UmbraObservatory")
 	local t0 = os.clock()
 	while run == mine do -- all of it here?
@@ -82,16 +135,16 @@ local function dress()
 	local look = scene and scene:FindFirstChild("MeshProps")
 	local b = scene and built and built.scene == scene and built or nil
 	if b then
-		keep(); show(b.look)
+		show(b.look)
 	elseif look then
 		local ok, make = pcall(require, look)
 		if run ~= mine then return end
-		keep()
 		local grade = Lighting:FindFirstChild("Grade") or Instance.new("ColorCorrectionEffect") -- MeshProps sets the numbers
 		grade.Name = "Grade"; grade.Parent = Lighting
 		for _, c in ipairs(Lighting:GetChildren()) do if c:IsA("SunRaysEffect") or c:IsA("DepthOfFieldEffect") then c.Enabled = false end end
 		plr:SetAttribute("MapLoad", 0.8)
 		b = {scene = scene}; built = b
+		task.spawn(require(script.Parent:WaitForChild("UmbraLandscape")), scene)
 		task.spawn(function() -- sets the lighting first, then builds for 15 to 25 seconds
 			local err = make
 			if ok then ok, err = pcall(make) end
@@ -106,6 +159,8 @@ local function dress()
 	if scene then startSight(scene) end
 	while b and not b.done and run == mine do task.wait(0.1) end
 	if run ~= mine then return end
+	lastScene = nil
+	readQuality()
 	plr:SetAttribute("MapLoad", nil)
 	remote:FireServer("MapReady", name)
 end

@@ -7,7 +7,8 @@ can change during a round into its own model, MechanicsRange, with the attribute
 UmbraObservatory keeps the rest: it's put in the world once and never touched again."""
 import sys,os,re,struct,base64,math,types,random
 here=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,here)
-src=open(here+'/build_place.py').read()
+import tempfile
+src=open(here+'/build_place.py').read().replace('/tmp/u',tempfile.mkdtemp(prefix='umbra-').replace(os.sep,'/'))
 def sw(s,a,b,n=1):
     assert s.count(a)==n,(s.count(a),a);return s.replace(a,b)
 OPEN,TOP,HATCH_=3.4,6.6,2.3 # window opening and top, half a hatch: MechanicsServer's fitWindows / fitFloors
@@ -64,6 +65,11 @@ def fit(g):
     parts,FY,RM,CX,CY,wpos,add,cols=(g[k] for k in('parts','FY','RM','CX','CY','wpos','add','cols'))
     I=g['I'];rng=random.Random(5);n=dict(soft=0,door=0,win=0)
     room={(f,nm):q for f in RM for nm,k,q in RM[f]}
+    indoors={f:unary_union([q for _,kind,q in RM[f] if kind!='out']) for f in RM}
+    def exterior(f,pos,R):
+        # Sample both sides along local Z. Roof terraces count as outdoors.
+        inside=[s for s in (-1,1) if indoors[f].contains(Point(pos[0]+CX+s*R[0][2],CY-pos[2]-s*R[2][2]))]
+        return {'InteriorSide':inside[0]} if len(inside)==1 else {}
     for p in list(parts):
         nm=p['name'];f=p['folder'][:2]
         if nm=='SoftWall': # one reinforcement covers a section this wide at most
@@ -72,15 +78,16 @@ def fit(g):
                 c=np.array(p['pos'])+R@np.array([w*((i+.5)/k-.5),0,0])
                 add(RANGE+'/Walls','SoftPanel',tuple(c),(w/k,h,t),(96,97,82) if f!='B1' else (84,86,78),'Plaster',R=p['R'],attrs={'SoftPanel':True,'Reinforceable':True,'PlasterColor':(60,57,54)})
         elif nm=='Hatch':p['folder']=RANGE+'/Floors';p['k']['attrs']={'Hatch':True,'Reinforceable':True}
-        elif nm=='Glass':p['folder']=RANGE+'/Windows';p['k']['attrs']={'Glass':True,'WallFace':.72};n['win']+=1
+        elif nm=='Glass':p['folder']=RANGE+'/Windows';p['k']['attrs']={'Glass':True,'WallFace':.72,**exterior(f,p['pos'],p['R'])};n['win']+=1
         elif nm=='WindowSill':p['folder']=RANGE+'/Windows';p['k']['attrs']={'UnderWindow':p['pos'][1]+p['size'][1]/2}
-    # doorways: every ordinary-width one takes a barricade
+    # Include wide exterior entries, leaving wide interior passages open.
     for f in('B1','1F','2F'):
         for x,y,ax,w in g['D'][f]:
-            if abs(w-4)>.1:continue
-            if any(LineString([s[:2],s[2:]]).distance(Point(x,y))<.3 for s in g['SOFT'][f]):continue
             X=(1,0,0) if ax=='h' else(0,0,-1);Z=(-X[2],0,X[0])
-            add(RANGE+'/Doors','DoorSlot',wpos(x,y,FY[f]+3.25),(4,6.5,.3),(255,255,255),'SmoothPlastic',R=cols(X,(0,1,0),Z),attrs={'DoorSlot':True},Transparency=1,CanCollide=False,CanQuery=False,CanTouch=False,CastShadow=False);n['door']+=1
+            side=exterior(f,wpos(x,y,FY[f]+3.25),cols(X,(0,1,0),Z))
+            if abs(w-4)>.1 and not side:continue
+            if any(LineString([s[:2],s[2:]]).distance(Point(x,y))<.3 for s in g['SOFT'][f]):continue
+            add(RANGE+'/Doors','DoorSlot',wpos(x,y,FY[f]+3.25),(w,6.5,.3),(255,255,255),'SmoothPlastic',R=cols(X,(0,1,0),Z),attrs={'DoorSlot':True,**side},Transparency=1,CanCollide=False,CanQuery=False,CanTouch=False,CastShadow=False);n['door']+=1
     # ---- what's in the way on each floor, walls included
     def foot(p):
         s=np.array(p['size'])/2;R=np.array(p['R']);c=np.array(p['pos'])
@@ -169,15 +176,64 @@ def fit(g):
         _,x,y,nn,tx,ty=best
         out('Cameras','Camera',x,y,z+8,(.5,.5,.5),facing(*nn),{'Label':nm.upper(),'Target':wpos(tx,ty,z+2.5),'Order':len(CAMS)},[])
     # over the three ways in from outside, on the house itself
+    steel=(64,74,75); ivory=(202,201,187); gold=(224,155,55)
     for nm,(x,y) in g['SPAWN'].items():
-        z=0 if nm!='Old Jetty' else 0;c=Point(CX,CY);ray=LineString([(x,y),(CX,CY)]);hits=[]
-        for s,p in walls:
-            if p['folder'].startswith('1F') and s.intersects(ray):
-                q=s.intersection(ray);hits.append((min(math.dist(v,(x,y)) for v in q.coords),p))
-        if not hits:continue
-        d,p=min(hits,key=lambda t:t[0]);zz=np.array(p['R'])[:,2];nx,ny=zz[0],-zz[2];px,py=p['pos'][0]+CX,CY-p['pos'][2]
-        if (x-px)*nx+(y-py)*ny<0:nx,ny=-nx,-ny
-        L=math.hypot(x-px,y-py);out('Cameras','Camera',px+nx*.7,py+ny*.7,8,(.5,.5,.5),facing(nx,ny),{'Label':'OUTSIDE '+nm.upper(),'Target':wpos(px+(x-px)/L*22,py+(y-py)/L*22,1)},[])
+        z=-10 if nm=='Old Jetty' else 0
+        X=facing(CX-x,CY-y); Z=(-X[2],0,X[0]); Y=(0,1,0)
+        def localpos(u,h,d):return wpos(x+X[0]*u-Z[0]*d,y-X[2]*u+Z[2]*d,z+h)
+        def detail(name,u,h,d,size,col,mat='Metal',pole=False,solid=True):
+            add('Approaches',name,localpos(u,h,d),size,col,mat,R=cols(Y,Z,X) if pole else cols(X,Y,Z),
+                shape='Cylinder' if pole else 'Block',CanCollide=solid,CanQuery=solid,CanTouch=False)
+        # Retaining wall with staggered returns and two open flanks.
+        detail('Breakwater',0,5,12,(32,18,2),(109,110,102),'Concrete')
+        detail('Cap',0,14.15,12,(32.4,.3,2.4),steel)
+        for u in (-15,-8,0,8,15):
+            detail('Pier',u,5,12,(.8,18,2.6),steel)
+            detail('Reflector',u,4,10.65,(.7,.25,.1),gold)
+        for sign in (-1,1):
+            detail('Return',sign*15,4,6,(2,18,12),(102,103,98),'Concrete')
+            detail('Sconce',sign*12,6,10.81,(1.3,.52,.32),steel)
+            detail('Beacon',sign*12,5.8,10.64,(1,.16,.18),(255,194,114),'Neon')
+            parts[-1]['k']['light']=((255,184,101),.74,12)
+            detail('PineTub',sign*14,1,14.7,(3.2,2,3.2),steel)
+            # Offset a second wall beyond the exit so the player can peek in stages.
+            detail('Wing',sign*21,3,7,(9,12,2), (81,88,86),'Concrete')
+            detail('WingCap',sign*21,9.15,7,(9.3,.3,2.3),steel)
+            detail('WingStripe',sign*21,5,5.95,(9,.32,.12),gold)
+            rng=random.Random(905+sign+int(x))
+            def leaf(u,h,d,r,c):
+                add('Approaches','Canopy',localpos(u,h,d),(r,r*.79,r*.94),c,'Ground',
+                    shape='Ball',CanCollide=False,CanQuery=False,CanTouch=False)
+            for u,d,height in [(14,15,15),(21,10,11),(24,10,15)]:
+                detail('Trunk',sign*u,height*.44,d,(height*.9,.56,.56),(73,55,45),'Wood',pole=True)
+                for j in range(18):
+                    a=j*2.4
+                    r=(1-j/22)*2.4
+                    leaf(sign*u+r*math.sin(a),height*(.45+j*.032),d+r*math.cos(a),
+                         r*1.32+1.35,rng.choice([(29,55,50),(40,74,61),(53,86,65),(65,96,71)]))
+            detail('Planter',sign*7,.55,14,(12,1.4,2),steel)
+            for j in range(24):
+                leaf(sign*(1.8+j*.48),rng.uniform(1.3,2.1),rng.uniform(13.6,14.7),
+                     rng.uniform(1.4,2.8),rng.choice([(53,81,63),(87,107,63),(109,78,57),(67,92,70)]))
+        detail('Post',-10,9.6,17,(21.4,.42,.42),ivory,pole=True)
+        detail('Foot',-10,.5,17,(4,.85,.85),steel,pole=True)
+        detail('Collar',-10,19.2,17,(.85,.57,.57),ivory,pole=True)
+        px,h,pz=localpos(-10,19.2,17.29)
+        out('Cameras','Camera',px+CX,CY-pz,h,(.5,.5,.5),X,{'Label':'OUTSIDE '+nm.upper(),'Target':localpos(0,3,42)},[])
+    def lane(name,x,y,z,size,c=steel,mat='Metal'):
+        add('Ballistics',name,(600+x,y,z),size,c,mat)
+    for y in (-.5,14.5):lane('Slab',0,y,-48,(42,1,118),(100,101,97),'Concrete')
+    for x in (-20,20):lane('Baffle',x,7,-48,(1,14,118))
+    for z in (10,-106):lane('Stop',0,7,z,(41,14,2))
+    for i in range(5):
+        x=-14+7*i
+        lane('Stripe',x,.015,-48,(.12,.03,110),gold)
+        for z in range(0,-101,-10):
+            lane('Tick',x,.02,z,(1,.04,.12),ivory)
+    for z in range(5,-105,-10):
+        lane('Light',0,13.9,z,(31,.15,.45),ivory,'Neon')
+        parts[-1]['k']['light']=((219,232,255),1.7,24)
+        for x in (-19,19):lane('Rib',x,7,z,(1,14,.55),(42,47,51))
     print('game parts',n,'soft floors',sum(p['name']=='SoftFloor' and p['folder'].startswith(RANGE) for p in parts),'left solid',sum(p['name']=='SoftFloor' and not p['folder'].startswith(RANGE) for p in parts))
 def extra(p):
     o='';k=p['k'];a=k.get('attrs')

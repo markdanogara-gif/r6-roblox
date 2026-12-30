@@ -7,6 +7,23 @@
 -- What they send (MechRemotes.Lobby): Create, Join code, Leave, Team side, Move userId side, Kick userId, Host userId, Shuffle,
 -- Set key value, Start, Stop; and MapReady name once a map has arrived (MapLook).
 local Players = game:GetService("Players")
+local Career = require(script.Parent:WaitForChild("Career"))
+local writing = 0
+local function recordCustom(winner, participants)
+	local id = game:GetService("HttpService"):GenerateGUID(false)
+	for p, team in pairs(participants) do
+		if p.Parent == Players and (team == "Blue" or team == "Orange") then
+			local k, d = p:GetAttribute("MatchKills") or 0, p:GetAttribute("MatchDeaths") or 0
+			writing += 1
+			task.spawn(function()
+				local ok, err = pcall(Career.recordCustom, p.UserId, id, team == winner, k, d)
+				writing -= 1
+				if not ok then warn("Custom result save failed", err) end
+			end)
+		end
+	end
+end
+game:BindToClose(function() while writing > 0 do task.wait() end end)
 local RS = game:GetService("ReplicatedStorage")
 local MemoryStoreService = game:GetService("MemoryStoreService")
 local Modes = require(RS:WaitForChild("Modes"))
@@ -131,7 +148,7 @@ local function start()
 	for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("HUDTeam", sideOf(p)) end
 	state:SetAttribute("Phase", "Match")
 	local settings = table.clone(here.settings); settings.Map = nil
-	local r = _G.StartMatch(settings, {stay = true, assign = function(p) enter(p); return sideOf(p) end}) or {}
+	local r = _G.StartMatch(settings, {stay = true, onComplete = recordCustom, assign = function(p) enter(p); return sideOf(p) end}) or {}
 	if lobby ~= here then return end
 	local score = (r.blue or 0) .. " - " .. (r.orange or 0)
 	state:SetAttribute("Last", r.broken and "The match stopped because of an error" or r.winner == "Draw" and "Draw " .. score

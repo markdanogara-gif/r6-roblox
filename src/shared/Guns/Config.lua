@@ -122,15 +122,11 @@ C.Guns = {
 		Mag = 25, Reserve = 150, Chamber = true,
 		ReloadTac = 2.4, ReloadEmpty = 3.1, Equip = 0.5,
 		HipSpread = 2.4, AdsSpread = 0.08, AdsTime = 0.24, AdsFov = 52,
-		-- A TRIAL (Mark, Dec 26), on this gun only: it kicks about twice as hard as it did and wanders at random. Hold the trigger without
-		-- pulling down and the gun tips back in your hand; once the view is Flip.Climb degrees over where the burst began it goes right
-		-- round, and Flip.Turn seconds later it shoots you in the head (GunServer, GunClient; Operator for what others see).
-		-- To end the trial: delete Flip, and put the old numbers back: recoil {{.6,-.02},{.66,-.08},{.7,-.12},{.7,-.04},{.66,.1},{.62,.2},
-		-- {.6,.18},{.58,.02},{.58,-.16},{.58,-.22},{.58,-.06},{.58,.14}}, RecoilJitter .1, Recover .3, KickBack .1, KickRot 2
-		recoil = {{.9,-.05},{1.15,-.16},{1.35,-.26},{1.45,-.1},{1.45,.25},{1.4,.45},{1.35,.4},{1.3,.05},{1.3,-.4},{1.35,-.5},{1.35,-.15},{1.3,.35}},
-		recoilLoop = 5, RecoilJitter = 0.5, Recover = 0.12,
+		-- Deterministic vertical kick. No die roll or shot counter decides a reversal.
+		recoil = {{1.45,0},{1.6,-.08},{1.75,-.16},{1.85,.12},{1.95,.18},{2,-.1}},
+		recoilLoop = 4, RecoilJitter = 0, Recover = 0.12,
 		KickBack = 0.17, KickRot = 4.2,
-		Flip = {Climb = 16, Turn = 0.6},
+		Flip = {Climb = 3.25, Beats = 3},
 		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 1.22, FireVol = 0.88, FireStart = 0.32},
 		HipOffset = {0.6, -0.74, -1.05}, EyeDist = 1.1,
 	},
@@ -180,7 +176,25 @@ C.Guns = {
 	},
 }
 
-C.Order = {"Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
+-- Defender SMGs. Gameplay tuning values.
+for id, d in pairs({
+	P90={"P90",22,970,.85,1,50},
+	MP7={"MP7",32,900,1.05,1.13},
+	MP5={"MP5",27,800,.74,.93},
+	VSN={"9x19VSN",34,750,.84,.84},
+}) do
+	local g = table.clone(C.Guns.Hornet)
+	g.Name,g.Class,g.Damage,g.Rate=d[1],"Submachine gun",d[2],60/d[3]
+	g.Mag,g.Reserve,g.AdsTime=d[6] or 30,150,.22
+	g.Sounds=table.clone(g.Sounds)
+	g.Sounds.FirePitch=d[5]
+	g.recoil={}
+	for i,p in ipairs(C.Guns.Hornet.recoil) do
+		g.recoil[i]={p[1]*d[4],p[2]*(id=="VSN" and -.48 or .56)}
+	end
+	C.Guns[id]=g
+end
+C.Order = {"MP7","MP5","P90","VSN","Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
 
 -- Borrowed sounds. How each gun is built out of its Sounds.Fire (and our own samples, once imported) is in Guns/GunSound.
 C.Sounds = {
@@ -234,4 +248,30 @@ function C.Recoil(g, i)
 	return g.recoil[math.clamp(i, 1, n)]
 end
 
+-- Use the sight line before pellet spread. Limit the contribution of a mouse flick
+-- to the kick of one round. Correcting aim brings the muzzle back down.
+function C.FlipPhase(g, elapsed)
+	-- Accelerate through the final frame. The last shot lands on the last beat.
+	local t = math.clamp(elapsed / (g.Flip.Beats * g.Rate), 0, 1)
+	return t * (0.55 + 0.45 * t)
+end
+
+-- The support hand loses contact before the gun rolls over. Work from the
+-- unturned grip so the palm can't be dragged around the firing wrist.
+function C.SupportSlip(contact, rest, rise, phase, scale)
+	local slide = math.clamp((rise-0.24)/0.58,0,1)
+	local loose = slide*slide*(3-2*slide)
+	local drop = math.sqrt(phase)
+	local offset = Vector3.new(-.13*slide-.42*drop, -.10*slide-.46*phase, .29*slide+.16*drop)
+	local wrist = rest * CFrame.new(offset*scale) * CFrame.Angles(-.22*slide,-.34*drop,-.8*slide-.52*drop)
+	return contact:Lerp(wrist,loose), slide > .62
+end
+
+function C.Loss(b, g, aim, now)
+	local pitch = math.deg(math.asin(math.clamp(aim.Y,-1,1)))
+	if not b.t or now-b.t > 0.22 then b.rise, b.pitch = 0, pitch end
+	b.rise = math.clamp(b.rise + math.min(2.1, pitch-b.pitch), 0, g.Flip.Climb)
+	b.t, b.pitch = now, pitch
+	return b.rise/g.Flip.Climb
+end
 return C

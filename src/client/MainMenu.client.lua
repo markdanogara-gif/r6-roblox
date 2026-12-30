@@ -78,6 +78,37 @@ local function box(parent, class, pos, size, color, tr)
 	f.Parent = parent
 	return f
 end
+-- Native thumbstick navigation draws a cursor even with a blank selection image.
+-- Keep focus local to this screen, so other menus still get Roblox navigation.
+local controls = {}
+local focused
+local function focus(button)
+	if focused == button then return end
+	if focused then controls[focused].leave() end
+	focused = button
+	if button then controls[button].enter() end
+end
+
+local function hover(button, enter, leave)
+	button.Selectable = false
+	controls[button] = {enter = enter, leave = leave}
+	button.Destroying:Connect(function()
+		if focused == button then focused = nil end
+		controls[button] = nil
+	end)
+	button.MouseEnter:Connect(function()
+		if not focused then enter() end
+	end)
+	button.MouseLeave:Connect(function()
+		if focused ~= button then leave() end
+	end)
+end
+
+local function activate(button, callback)
+	controls[button].press = callback
+	button.Activated:Connect(callback)
+end
+
 local function outline(f, color, th)
 	local s = Instance.new("UIStroke"); s.Color = color; s.Thickness = th; s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = f
 	return s
@@ -135,7 +166,10 @@ local function say(str, seconds, actions) -- actions: {{name, what it does}, ...
 	for i, a in ipairs(actions or {}) do
 		local b = box(toast, "TextButton", UDim2.new(), UDim2.fromOffset(#a[1] * 13 + 34, 42), i == 1 and LAMP or EDGE); b.LayoutOrder = i
 		b.Text = a[1]; b.TextSize = 23; b.FontFace = FS; b.TextColor3 = i == 1 and INK or WHITE
-		b.MouseButton1Click:Connect(function() asking = false; toast.Visible = false; if a[2] then a[2]() end end)
+		local base = b.BackgroundColor3
+		hover(b, function() b.BackgroundColor3 = i == 1 and Color3.fromRGB(255, 205, 128) or LAMP end,
+			function() b.BackgroundColor3 = base end)
+		activate(b, function() asking = false; toast.Visible = false; if a[2] then a[2]() end end)
 	end
 	task.delay(seconds or 6, function()
 		if toastN ~= mine then return end
@@ -165,8 +199,9 @@ local function drawPeople() -- who a + can ask: the others in this server, and e
 	for i, e in ipairs(list) do
 		local b = box(people, "TextButton", UDim2.fromOffset(6, 6 + (i - 1) * 52), UDim2.new(1, -12, 0, 46), EDGE, 0.5)
 		local t = text(b, e[1], 23, FS, WHITE, UDim2.fromOffset(16, 9)); t.AutomaticSize = Enum.AutomaticSize.None; t.Size = UDim2.new(1, -30, 0, 28); t.TextTruncate = Enum.TextTruncate.AtEnd
-		b.MouseEnter:Connect(function() t.TextColor3 = LAMP end); b.MouseLeave:Connect(function() t.TextColor3 = WHITE end)
-		b.MouseButton1Click:Connect(function() people.Visible = false; e[2]() end)
+		hover(b, function() t.TextColor3 = LAMP end,
+			function() t.TextColor3 = WHITE end)
+		activate(b, function() people.Visible = false; e[2]() end)
 	end
 	people.Size = UDim2.fromOffset(SQUAD * 86 - 10, 12 + #list * 52 - 6)
 end
@@ -185,9 +220,10 @@ local function drawSquad()
 			face.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
 		else
 			box(b, "Frame", UDim2.fromOffset(30, 37), UDim2.fromOffset(16, 2), LAMP); box(b, "Frame", UDim2.fromOffset(37, 30), UDim2.fromOffset(2, 16), LAMP)
-			b.MouseEnter:Connect(function() line.Color = LAMP end); b.MouseLeave:Connect(function() line.Color = EDGE end)
 		end
-		b.MouseButton1Click:Connect(function() if not people.Visible then drawPeople() end; people.Visible = not people.Visible end)
+		hover(b, function() line.Color = i == 1 and Color3.fromRGB(255, 205, 128) or LAMP end,
+			function() line.Color = i == 1 and LAMP or EDGE end)
+		activate(b, function() if not people.Visible then drawPeople() end; people.Visible = not people.Visible end)
 	end
 	if people.Visible then drawPeople() end
 end
@@ -201,7 +237,8 @@ end
 
 -- ===== the cards: the gamemode with Play, the next gamemode, the locker =====
 local MODES = {{name = "Ranked", line = "5 v 5 on Umbra Observatory", art = "Bomb"}, {name = "Custom Games", line = "Your own lobby with friends", art = "Custom"},
-	{name = "Clear House", line = "On your own in Umbra Observatory", art = "Testing"}}
+	{name = "Clear House", line = "On your own in Umbra Observatory", art = "Testing"},
+	{name = "Shooting Range", line = "Test weapons and attachments", art = "Testing"}}
 local mode = 1
 local cards = box(home, "Frame", UDim2.new(0, SIDE, 1, -42), UDim2.new(1, -SIDE * 2, 0, 290), nil, 1); cards.AnchorPoint = Vector2.new(0, 1)
 local GAP = 20
@@ -222,17 +259,19 @@ local locker, _, lockerName, lockerLine = card("TextButton", UDim2.new(0.7125, G
 lockerName.Text, lockerLine.Text = "Locker", "Guns and gadgets"
 for _, b in ipairs({other, locker}) do
 	local s = outline(b, EDGE, 2)
-	b.MouseEnter:Connect(function() s.Color = LAMP end); b.MouseLeave:Connect(function() s.Color = EDGE end)
+	hover(b, function() s.Color = LAMP end,
+		function() s.Color = EDGE end)
 end
 
 local go = box(big, "TextButton", UDim2.new(1, -28, 1, -28), UDim2.fromOffset(290, 124), LAMP); go.AnchorPoint = Vector2.new(1, 1); go.ZIndex = 3
 go.Text = "Play"; go.TextSize = 70; go.FontFace = FB; go.TextColor3 = INK
-go.MouseEnter:Connect(function() go.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end)
-go.MouseLeave:Connect(function() go.BackgroundColor3 = LAMP end)
+hover(go, function() go.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end,
+	function() go.BackgroundColor3 = LAMP end)
 
 local picker = box(big, "TextButton", UDim2.fromOffset(28, 26), UDim2.fromOffset(330, 54), NIGHT, 0.12); picker.ZIndex = 3
 local pickerLine = outline(picker, EDGE, 2)
-picker.MouseEnter:Connect(function() pickerLine.Color = LAMP end); picker.MouseLeave:Connect(function() pickerLine.Color = EDGE end)
+hover(picker, function() pickerLine.Color = LAMP end,
+	function() pickerLine.Color = EDGE end)
 text(picker, "Change gamemode", 26, FS, WHITE, UDim2.fromOffset(18, 12))
 local arrow = box(picker, "Frame", UDim2.new(1, -28, 0.5, 0), UDim2.fromOffset(24, 24), nil, 1); arrow.AnchorPoint = Vector2.new(0.5, 0.5)
 for _, s in ipairs({-1, 1}) do
@@ -241,7 +280,15 @@ end
 local list = box(big, "Frame", UDim2.fromOffset(0, -12), UDim2.fromOffset(400, #MODES * 86 - 2), nil, 1); list.AnchorPoint = Vector2.new(0, 1)
 list.Visible = false; list.ZIndex = 4
 local choices = {}
-local function unfold(on) list.Visible = on; arrow.Rotation = on and 180 or 0 end
+local function unfold(on)
+	local selected = focused
+	if not on and selected and selected:IsDescendantOf(list) then
+		focus(picker)
+	end
+	list.Visible = on
+	if on and selected == picker then focus(choices[mode].Parent) end
+	arrow.Rotation = on and 180 or 0
+end
 local function hang() -- the pictures, once they're unpacked
 	local m, nxt = MODES[mode], MODES[mode % #MODES + 1]
 	if m.picture then bigArt.ImageContent = m.picture end
@@ -258,12 +305,13 @@ end
 for i, m in ipairs(MODES) do
 	local b = box(list, "TextButton", UDim2.fromOffset(0, (i - 1) * 86), UDim2.new(1, 0, 0, 84), NIGHT, 0.04)
 	choices[i] = text(b, m.name, 32, FS, WHITE, UDim2.fromOffset(22, 10)); text(b, m.line, 23, FR, SOFT, UDim2.fromOffset(22, 47))
-	b.MouseEnter:Connect(function() b.BackgroundColor3 = Color3.fromRGB(35, 40, 56) end); b.MouseLeave:Connect(function() b.BackgroundColor3 = NIGHT end)
-	b.MouseButton1Click:Connect(function() if not plr:GetAttribute("Queue") then pickMode(i) end end)
+	hover(b, function() b.BackgroundColor3 = Color3.fromRGB(35, 40, 56) end,
+		function() b.BackgroundColor3 = NIGHT end)
+	activate(b, function() if not plr:GetAttribute("Queue") then pickMode(i) end end)
 end
 pickMode(1)
-picker.MouseButton1Click:Connect(function() unfold(not list.Visible) end)
-other.MouseButton1Click:Connect(function() if not plr:GetAttribute("Queue") then pickMode(mode % #MODES + 1) end end)
+activate(picker, function() unfold(not list.Visible) end)
+activate(other, function() if not plr:GetAttribute("Queue") then pickMode(mode % #MODES + 1) end end)
 
 -- the SMG 11 on the locker card, side on
 local function gunPicture()
@@ -288,15 +336,19 @@ do
 	local f = box(custom, "Frame", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(980, 420), NIGHT, 0.08); f.AnchorPoint = Vector2.new(0.5, 0.5); outline(f, EDGE, 2)
 	text(f, "Custom Games", 54, FB, WHITE, UDim2.fromOffset(44, 34)); text(f, "Up to ten players. You choose the teams and the rules.", 25, FR, SOFT, UDim2.fromOffset(46, 104))
 	local make = box(f, "TextButton", UDim2.fromOffset(44, 180), UDim2.fromOffset(430, 130), LAMP); make.Text = "Create a lobby"; make.TextSize = 40; make.FontFace = FB; make.TextColor3 = INK
-	make.MouseEnter:Connect(function() make.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end); make.MouseLeave:Connect(function() make.BackgroundColor3 = LAMP end)
-	make.MouseButton1Click:Connect(function() lobbyRemote:FireServer("Create") end)
+	hover(make, function() make.BackgroundColor3 = Color3.fromRGB(255, 205, 128) end,
+		function() make.BackgroundColor3 = LAMP end)
+	activate(make, function() lobbyRemote:FireServer("Create") end)
 	text(f, "Join with a code", 27, FS, WHITE, UDim2.fromOffset(510, 180))
-	local code = box(f, "TextBox", UDim2.fromOffset(510, 226), UDim2.fromOffset(270, 84), Color3.fromRGB(33, 37, 50)); outline(code, EDGE, 2)
+	local code = box(f, "TextBox", UDim2.fromOffset(510, 226), UDim2.fromOffset(270, 84), Color3.fromRGB(33, 37, 50))
+	local codeLine = outline(code, EDGE, 2)
+	hover(code, function() codeLine.Color = LAMP end, function() codeLine.Color = EDGE end)
 	code.PlaceholderText = "ABC234"; code.Text = ""; code.TextSize = 44; code.FontFace = FB; code.TextColor3 = WHITE; code.PlaceholderColor3 = EDGE; code.ClearTextOnFocus = false
 	code:GetPropertyChangedSignal("Text"):Connect(function() local t = code.Text:upper():gsub("[^%w]", ""):sub(1, 6); if t ~= code.Text then code.Text = t end end)
 	local join = box(f, "TextButton", UDim2.fromOffset(796, 226), UDim2.fromOffset(140, 84), EDGE); join.Text = "Join"; join.TextSize = 32; join.FontFace = FB; join.TextColor3 = WHITE
+	hover(join, function() join.TextColor3 = LAMP end, function() join.TextColor3 = WHITE end)
 	local function go() if #code.Text > 0 then lobbyRemote:FireServer("Join", code.Text) end end
-	join.MouseButton1Click:Connect(go); code.FocusLost:Connect(function(enter) if enter then go() end end)
+	activate(join, go); code.FocusLost:Connect(function(enter) if enter then go() end end)
 	text(f, "Press Backspace to go back", 20, FR, SOFT, UDim2.fromOffset(46, 356))
 end
 -- ranked's own server: before the match starts, and after it
@@ -332,15 +384,59 @@ end
 local page = Instance.new("Frame"); page.BackgroundTransparency = 1; page.Size = UDim2.fromScale(1, 1); page.Visible = false; page.Parent = root
 local head = text(page, "", 110, FB, WHITE, UDim2.new(0, 96, 0.5, -90))
 local line = text(page, "", 32, FR, SOFT, UDim2.new(0, 98, 0.5, 40))
+local roster = box(page,"Frame",UDim2.fromOffset(68,165),UDim2.new(1,-136,0,765),NIGHT,1)
+local loadouts = require(RS:WaitForChild("Loadouts"))
+for column,side in ipairs(loadouts.Sides) do
+	local pane = box(roster,"Frame",UDim2.fromScale((column-1)*0.5,0),UDim2.new(0.5,-18,1,0),NIGHT,0.15)
+	local color = loadouts.SideColor[side]
+	box(pane,"Frame",UDim2.new(),UDim2.new(1,0,0,6),color,0)
+	text(pane,loadouts.SideName[side],36,FB,WHITE,UDim2.fromOffset(30,30))
+	for i,o in ipairs(loadouts.Operators[side]) do
+		local y=100+(i-1)*130
+		text(pane,o.Name,30,FB,WHITE,UDim2.fromOffset(30,y))
+		text(pane,o.Ability,22,FS,LAMP,UDim2.fromOffset(245,y+6))
+		text(pane,o.Description,22,FR,SOFT,UDim2.fromOffset(30,y+41))
+		text(pane,string.format("Speed %d   /   Armour %d   /   %d HP     •     %d uses",o.Speed,o.Health,o.HP,o.Charges),19,FS,SOFT,UDim2.fromOffset(30,y+78))
+	end
+end
 local figure
-local PAGES = {Operators = {"Recruit", "Plays both attack and defence."}, Locker = {"Locker", "Nothing in here yet."}, Shop = {"Shop", "Nothing for sale yet."}}
+local PAGES = {Operators = {"", ""}, Locker = {"Locker", "Nothing in here yet."}, Shop = {"Shop", "Nothing for sale yet."}}
 
-local ui = {text = text, box = box, outline = outline, scale = scale, invite = invite, WHITE = WHITE, SOFT = SOFT, NIGHT = NIGHT, LAMP = LAMP, INK = INK, EDGE = EDGE,
+local ui = {text = text, box = box, outline = outline, hover = hover, activate = activate, scale = scale, invite = invite, WHITE = WHITE, SOFT = SOFT, NIGHT = NIGHT, LAMP = LAMP, INK = INK, EDGE = EDGE,
 	FB = FB, FS = FS, FR = FR, SIDE = SIDE, BAR = BAR}
 local careerPage, lobbyPage = require(RS:WaitForChild("CareerPage")).New(ui, root), require(RS:WaitForChild("LobbyPage")).New(ui, root)
 
 local buttons = {}
+local tabOrder = {"Play", "Operators", "Career", "Locker", "Shop", "Settings"}
 local now
+local function canNavigate()
+	local settings = plr.PlayerGui:FindFirstChild("SettingsMenu")
+	return open and not GuiService.MenuIsOpen and not (settings and settings.Enabled) and not UIS:GetFocusedTextBox()
+end
+
+-- Studio can start with a connected pad while PreferredInput still says mouse.
+local padActive = UIS.GamepadEnabled or UIS.PreferredInput == Enum.PreferredInput.Gamepad
+local function focusPage()
+	if canNavigate() and padActive then
+		focus(home.Visible and go or buttons[now == "Custom" and "Play" or now])
+	end
+end
+
+local function usePad()
+	padActive = true
+	if not focused then focusPage() end
+end
+local function useMouse()
+	padActive = false
+	focus(nil)
+end
+UIS.GamepadConnected:Connect(usePad)
+UIS.GamepadDisconnected:Connect(function()
+	if not UIS.GamepadEnabled then useMouse() end
+end)
+UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+	if UIS.PreferredInput == Enum.PreferredInput.Gamepad then usePad() else useMouse() end
+end)
 local function dim(tr) TweenService:Create(cover, TweenInfo.new(0.35), {BackgroundTransparency = tr}):Play() end
 local pictured = false
 local function show(name)
@@ -360,26 +456,31 @@ local function show(name)
 	lobbyPage.show(play and inLobby and not ranked); careerPage.show(name == "Career")
 	if p then
 		head.Text, line.Text = p[1], p[2]
-		if not figure then
+		roster.Visible = name == "Operators"
+		if not figure and not roster.Visible then
 			figure = require(RS:WaitForChild("RecruitFigure")).New()
 			figure.AnchorPoint = Vector2.new(1, 1); figure.Position = UDim2.new(1, -140, 1, 0); figure.Size = UDim2.fromOffset(560, 912); figure.Parent = page
 		end
+		if figure then figure.Visible = not roster.Visible end
 	end
 	if pictured then dim(home.Visible and 1 or 0.35) end
+	focusPage()
 end
 local tabs = box(bar, "Frame", UDim2.fromScale(0.5, 0), UDim2.new(0, 0, 1, 0), nil, 1); tabs.AnchorPoint = Vector2.new(0.5, 0); tabs.AutomaticSize = Enum.AutomaticSize.X
 do local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder; l.Parent = tabs end
-for i, name in ipairs({"Play", "Operators", "Career", "Locker", "Shop", "Settings"}) do
+for i, name in ipairs(tabOrder) do
 	local b = box(tabs, "TextButton", UDim2.new(), UDim2.fromScale(0, 1), nil, 1); b.AutomaticSize = Enum.AutomaticSize.X; b.LayoutOrder = i
 	b.Text = name; b.TextSize = 30; b.FontFace = FS; b.TextColor3 = WHITE
-	b.MouseEnter:Connect(function() b.TextColor3 = LAMP end)
-	b.MouseLeave:Connect(function() b.TextColor3 = b:GetAttribute("On") and LAMP or WHITE end)
+	hover(b, function() b.TextColor3 = LAMP end,
+		function() b.TextColor3 = b:GetAttribute("On") and LAMP or WHITE end)
 	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 30); pad.PaddingRight = UDim.new(0, 30); pad.Parent = b
 	local l = box(b, "Frame", UDim2.new(0, -30, 1, 0), UDim2.new(1, 60, 0, 6), LAMP); l.Name = "Line"; l.AnchorPoint = Vector2.new(0, 1); l.Visible = false
-	if name == "Settings" then b.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
-	else buttons[name] = b; b.MouseButton1Click:Connect(function() show(name) end) end
+	buttons[name] = b
+	-- Finish the opening input before Settings handles A or a bumper.
+	if name == "Settings" then activate(b, function() if _G.OpenSettings then task.defer(_G.OpenSettings) end end)
+	else activate(b, function() show(name) end) end
 end
-locker.MouseButton1Click:Connect(function() show("Locker") end)
+activate(locker, function() show("Locker") end)
 show("Play")
 
 -- ===== Roblox's own chat and player list keep out of the way =====
@@ -387,7 +488,10 @@ local function coreGui(on)
 	task.spawn(function()
 		for _ = 1, 20 do
 			if open == on then return end -- opened or closed again meanwhile
-			if pcall(function() for _, c in ipairs({"Chat", "PlayerList"}) do StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType[c], on) end end) then return end
+			if pcall(function()
+				StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+				StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, on)
+			end) then return end
 			task.wait(0.5)
 		end
 	end)
@@ -396,6 +500,7 @@ end
 -- ===== open / close =====
 local function setOpen(on)
 	if open == on then return end
+	if not on then focus(nil) end
 	open = on; gui.Enabled = on
 	setFlags(on)
 	coreGui(not on)
@@ -412,10 +517,30 @@ local function play()
 	local m = MODES[mode].name
 	if m == "Ranked" then rankedRemote:FireServer("Queue")
 	elseif m == "Custom Games" then show("Custom")
-	elseif #Players:GetPlayers() > 1 and not RunService:IsStudio() then RS.MechRemotes:WaitForChild("TestMenu"):FireServer("Practice") -- a house of your own (TestGround)
-	else visited = true; setOpen(false) end
+	elseif #Players:GetPlayers() > 1 and not RunService:IsStudio() then
+		RS.MechRemotes:WaitForChild("TestMenu"):FireServer("Practice",m=="Shooting Range")
+	else
+		_G.PracticeChoice = m
+		visited = true
+		setOpen(false)
+	end
 end
-go.MouseButton1Click:Connect(play)
+activate(go, play)
+do
+	local range = box(cards, "TextButton", UDim2.new(.7125,GAP,0,0), UDim2.new(HALF.X.Scale,HALF.X.Offset,0,70), NIGHT,.08)
+	range.Name="ShootingRange"
+	range.Text="Shooting Range"
+	range.TextSize=32
+	range.FontFace=FB
+	range.TextColor3=LAMP
+	outline(range,LAMP,2)
+	hover(range,function() range.BackgroundColor3=INK end,function() range.BackgroundColor3=NIGHT end)
+	activate(range,function()
+		if plr:GetAttribute("Queue") or plr:GetAttribute("Travelling") then return end
+		pickMode(4)
+		play()
+	end)
+end
 -- looking for a match: how long already, and Play cancels it
 local function searching()
 	local since = plr:GetAttribute("Queue")
@@ -436,12 +561,128 @@ local function rejoin()
 end
 plr:GetAttributeChangedSignal("Rejoin"):Connect(rejoin); rejoin()
 
-UIS.InputBegan:Connect(function(i, gp)
-	local set = plr.PlayerGui:FindFirstChild("SettingsMenu")
-	if gp or not open or set and set.Enabled or UIS:GetFocusedTextBox() then return end
+local function visible(button)
+	while button and button ~= gui do
+		if button:IsA("GuiObject") and not button.Visible then return false end
+		button = button.Parent
+	end
+	return button == gui
+end
+
+local function moveFocus(direction)
+	usePad()
+	if not visible(focused) then focusPage() end
+	if not visible(focused) then return end
+	local origin = focused.AbsolutePosition + focused.AbsoluteSize / 2
+	local best, cost = nil, math.huge
+	for button in pairs(controls) do
+		if button ~= focused and visible(button) then
+			local delta = button.AbsolutePosition + button.AbsoluteSize / 2 - origin
+			local forward = delta:Dot(direction)
+			if forward > 1 then
+				-- Prefer the same row or column, but allow a move across a gap.
+				local distance = forward + 2 * math.abs(delta:Cross(direction))
+				if distance < cost then best, cost = button, distance end
+			end
+		end
+	end
+	if best then focus(best) end
+end
+
+local directions = {
+	[Enum.KeyCode.DPadLeft] = -Vector2.xAxis, [Enum.KeyCode.DPadRight] = Vector2.xAxis,
+	[Enum.KeyCode.DPadUp] = -Vector2.yAxis, [Enum.KeyCode.DPadDown] = Vector2.yAxis,
+}
+local stickDirection, nextStep
+local function updateStick(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement and input.Delta.Magnitude > 0 and padActive and open then
+		useMouse()
+		return
+	end
+	if input.KeyCode ~= Enum.KeyCode.Thumbstick1 then return end
+	local p = input.Position
+	if p.Magnitude < 0.4 or not canNavigate() then
+		stickDirection = nil
+	elseif p.Magnitude >= 0.65 then
+		local axis = math.abs(p.X) > math.abs(p.Y) and Vector2.new(math.sign(p.X), 0) or Vector2.new(0, -math.sign(p.Y))
+		if axis ~= stickDirection then
+			stickDirection, nextStep = axis, os.clock() + 0.4
+			moveFocus(axis)
+		end
+	end
+end
+UIS.InputChanged:Connect(updateStick)
+UIS.InputEnded:Connect(function(i)
+	if i.KeyCode == Enum.KeyCode.Thumbstick1 then stickDirection = nil end
+end)
+RunService.Heartbeat:Connect(function()
+	if not stickDirection then return end
+	if not canNavigate() or not padActive then stickDirection = nil; return end
+	if os.clock() >= nextStep then
+		nextStep = os.clock() + 0.15
+		moveFocus(stickDirection)
+	end
+end)
+
+local function menuInput(i, gp)
+	if not canNavigate() then return end
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Keyboard then
+		useMouse()
+	end
+	if i.KeyCode == Enum.KeyCode.Thumbstick1 then updateStick(i); return end
+	if i.KeyCode == Enum.KeyCode.ButtonL1 or i.KeyCode == Enum.KeyCode.ButtonR1 then
+		usePad()
+		local current = table.find(tabOrder, now) or 1 -- Custom belongs to Play
+		local step = i.KeyCode == Enum.KeyCode.ButtonL1 and -1 or 1
+		local name = tabOrder[(current - 1 + step) % #tabOrder + 1]
+		controls[buttons[name]].press()
+		return
+	end
+	if directions[i.KeyCode] then moveFocus(directions[i.KeyCode]); return end
+	if i.KeyCode == Enum.KeyCode.ButtonA then
+		usePad()
+		if not visible(focused) then focusPage(); return end
+		if focused:IsA("TextBox") then focused:CaptureFocus() else controls[focused].press() end
+		if not visible(focused) then focusPage() end
+		return
+	end
+	if gp then return end
 	if i.KeyCode == Enum.KeyCode.Return and now == "Play" and home.Visible then play()
 	elseif i.KeyCode == Enum.KeyCode.Backspace then show("Play") end
+end
+
+-- Studio may expose pad state before the viewport receives button events.
+-- Hand off permanently on the first real press, ignoring a sampled duplicate.
+local startupPoll
+local sampled = {}
+UIS.InputBegan:Connect(function(i, gp)
+	if startupPoll and i.UserInputType == Enum.UserInputType.Gamepad1 then
+		startupPoll:Disconnect()
+		startupPoll = nil
+		if sampled[i.KeyCode] then return end
+	end
+	menuInput(i, gp)
 end)
+if RunService:IsStudio() then
+	startupPoll = RunService.Heartbeat:Connect(function()
+		if not open or not UIS.GamepadEnabled then
+			table.clear(sampled)
+			return
+		end
+		for _, input in UIS:GetGamepadState(Enum.UserInputType.Gamepad1) do
+			local key = input.KeyCode
+			if key == Enum.KeyCode.Thumbstick1 then
+				updateStick(input)
+			elseif directions[key] or key == Enum.KeyCode.ButtonA
+				or key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonR1 then
+				local down = input.UserInputState == Enum.UserInputState.Begin or input.Position.Z >= 0.5
+				local pressed = down and sampled[key] == false
+				sampled[key] = down
+				if pressed then menuInput(input, false) end
+			end
+		end
+	end)
+end
 -- which menu is up: none in a match, this one in a lobby and before you've been into the testing ground
 local function settle()
 	if matchOn() then visited = false; result = nil; setOpen(false)

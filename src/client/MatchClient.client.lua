@@ -65,6 +65,235 @@ local carryText = label(carry, 0, 28, 17, FB)
 carry.Visible = false
 -- who you're watching once you're out
 local watch = label(root, 0, 26, 20, FB); watch.Position = UDim2.new(0, 0, 1, -262); watch.TextStrokeTransparency = 0.6
+local Figures = require(RS:WaitForChild("RecruitFigure"))
+local spectator = frame(root,UDim2.new(0,52,.5,-218),UDim2.fromOffset(228,460),DARK,1)
+spectator.AnchorPoint = Vector2.zero
+spectator.Visible = false
+local portraitFor
+local function portrait(char,p)
+	spectator.Visible = char~=nil
+	if portraitFor==char then return end
+	portraitFor = char
+	spectator:ClearAllChildren()
+	if not char then return end
+	local side = p and p:GetAttribute("MatchRole") or char:GetAttribute("Side")
+	local color = Color3.fromRGB(12,145,222)
+	local card = Figures.Banner(spectator,side,p and p:GetAttribute("Operator") or "Bot",
+		p and p.DisplayName or char.Name,color,"WATCHING")
+	Instance.new("UIScale",card).Scale = .75
+	local health = frame(spectator,UDim2.fromOffset(114,417),UDim2.fromOffset(228,6),DARK,0)
+	local hp = frame(health,UDim2.new(),UDim2.fromScale(1,1),color,0)
+	hp.AnchorPoint = Vector2.zero
+	local h = char:FindFirstChildOfClass("Humanoid")
+	if h then
+		local function refresh() hp.Size = UDim2.fromScale(math.clamp(h.Health/math.max(h.MaxHealth,1),0,1),1) end
+		local con = h.HealthChanged:Connect(refresh)
+		health.Destroying:Connect(function() con:Disconnect() end)
+		refresh()
+	end
+	local hint = label(spectator,429,28,15,FB)
+	hint.Text = Binds.usingPad() and (Binds.label("PreviousView").."   PREV     NEXT   "..Binds.label("NextView")) or "RMB   PREV     NEXT   LMB"
+	hint.TextStrokeTransparency = .4
+end
+local replayTitle = label(root,0,48,22,FX)
+replayTitle.Position = UDim2.new(.5,-230,1,-148)
+replayTitle.Size = UDim2.fromOffset(460,48)
+replayTitle.BackgroundTransparency = .15
+replayTitle.BackgroundColor3 = DARK
+replayTitle.Visible = false
+local track = frame(replayTitle,UDim2.fromScale(.5,1),UDim2.fromOffset(460,5),DARK,0)
+local progress = frame(track,UDim2.new(),UDim2.fromScale(0,1),Color3.fromRGB(241,81,50),0)
+progress.AnchorPoint = Vector2.zero
+frame(track,UDim2.new(.6,0,0,-3),UDim2.fromOffset(3,11),WHITE,0)
+local mark = label(replayTitle,-52,42,24,FX)
+mark.Text = "ELIMINATION"
+mark.TextStrokeTransparency = .25
+local replaying
+do
+	-- A short local pose history. Camera data leaves the client only for a confirmed elimination.
+	local Run, me = RunService, plr
+	local Operator = require(RS.Guns.Operator)
+	local Models = require(RS.Guns.Models)
+	local history, views = {}, {}
+	local clip
+	local function clock() return workspace:GetServerTimeNow() end
+	local function stop()
+		local c = clip
+		if not c then return end
+		clip = nil
+		if c.added then c.added:Disconnect() end
+		for part,old in pairs(c.hidden) do
+			if part.Parent then part.LocalTransparencyModifier = old end
+		end
+		c.scene:Destroy()
+		c.title.Visible = false
+		cam.FieldOfView = me:GetAttribute("FOV") or 70
+		cam.CameraType = Enum.CameraType.Custom
+	end
+
+	local function record(now)
+		if history[#history] and now-history[#history][1] < .04 then return end
+		local poses = _G.ReplayActors and _G.ReplayActors() or {}
+		table.insert(history,{now,poses})
+		while history[1] and history[1][1]<now-6 do table.remove(history,1) end
+		local char = me.Character
+		local h = char and char:FindFirstChildOfClass("Humanoid")
+		if not h or h.Health<=0 or _G.CamsOpen or _G.TestMenuOpen then return end
+		local sample = {now,cam.CFrame,cam.FieldOfView}
+		if _G.ReplayWeapon then
+			local id,cf = _G.ReplayWeapon()
+			if id and cf then sample[4],sample[5] = id,cam.CFrame:ToObjectSpace(cf) end
+		end
+		table.insert(views,sample)
+		while views[1] and views[1][1]<now-6 do table.remove(views,1) end
+	end
+
+	local function pair(list,t)
+		for i=#list,1,-1 do
+			local a,b = list[i],list[i+1]
+			if a[1]<=t then
+				if not b then return a,a,0 end
+				return a,b,(t-a[1])/(b[1]-a[1])
+			end
+		end
+		return list[1],list[1],0
+	end
+
+	local function begin(c)
+		c.scene.Parent = cam
+		c.title.Visible = true
+		local live = workspace:FindFirstChild("Operators")
+		if live then
+			local function hide(p)
+				if p:IsA("BasePart") and c.hidden[p]==nil then
+					c.hidden[p] = p.LocalTransparencyModifier
+					p.LocalTransparencyModifier = 1
+				end
+			end
+			c.added = live.DescendantAdded:Connect(hide)
+			for _,p in ipairs(live:GetDescendants()) do hide(p) end
+		end
+		c.params = RaycastParams.new()
+		c.params.FilterType = Enum.RaycastFilterType.Exclude
+		c.params.FilterDescendantsInstances = {cam,live}
+		c.params.RespectCanCollide = true
+	end
+
+	local function render(c,dt)
+		local elapsed = clock()-c.start
+		if elapsed<0 then return end
+		local t = c.at-3+elapsed
+		if t>=c.at+2 then stop(); return end
+		if not c.scene.Parent then begin(c) end
+		local first,second,k = pair(history,t)
+		if not first then return end
+		local poses = first[2]
+		local a,b,f = pair(c.frames,t)
+		local killer = poses[c.actor]
+		local victim = poses[c.victim]
+		cam.CameraType = Enum.CameraType.Scriptable
+		if a then
+			cam.CFrame = a[2]:Lerp(b[2],f)
+			cam.FieldOfView = a[3]+(b[3]-a[3])*f
+			local gun = a[4]
+			if gun~=c.gun then
+				if c.model then c.model:Destroy() end
+				c.gun,c.model,c.parts = gun,nil,nil
+				if gun and Models.Specs[gun] then
+					c.model,c.parts = Models.Build(gun,true,true,Models.Attach.Kit(c.killer,gun))
+					c.model.Parent = c.scene
+				end
+			end
+			if c.parts then
+				local at = cam.CFrame * (gun==b[4] and a[5]:Lerp(b[5],f) or a[5])
+				for _,e in ipairs(c.parts) do e[1].CFrame = at*e[2] end
+			end
+		elseif killer then
+			local nextPose = second[2][c.actor] or killer
+			local eye = killer.ground:Lerp(nextPose.ground,k)*CFrame.new(0,4.7-(killer.crouch or 0)*1.5-(killer.prone or 0)*3.5,0)
+			if victim then c.target = victim.ground.Position+Vector3.new(0,3.4,0) end
+			cam.CFrame = c.target and CFrame.lookAt(eye.Position,c.target) or eye
+		else
+			stop()
+			return
+		end
+		for char,s in pairs(poses) do
+			if char==c.actor then continue end
+			local o = c.actors[char]
+			if not o then
+				o = Operator.New(s.who,c.scene,s.gun)
+				c.actors[char] = o
+			end
+			if o and not o.fall then
+				local nextPose = second[2][char] or s
+				Operator.Pose(o,s.ground:Lerp(nextPose.ground,k),s)
+			end
+		end
+		for char,o in pairs(c.actors) do
+			if (char==c.victim and t>=c.at or not poses[char]) and not o.fall then
+				Operator.Fall(o,Vector3.zero,cam.CFrame.LookVector*4,false,false)
+			end
+			if o.fall then Operator.FallStep(o,dt,c.params) end
+		end
+		local progress = math.clamp(elapsed/5,0,1)
+		c.bar.Size = UDim2.fromScale(progress,1)
+		c.mark.Visible = math.abs(t-c.at)<.15
+	end
+
+	local function install(title,bar,mark)
+		local remote = RS.HUD:WaitForChild("Killcam",10)
+		if not remote then return function() return false end end
+		remote.OnClientEvent:Connect(function(action,id,at,killer,bot)
+			if action=="Record" then
+				local function send(part,from,to)
+					local frames = {}
+					for _,sample in ipairs(views) do
+						if sample[1]>from and sample[1]<=to then table.insert(frames,sample) end
+					end
+					remote:FireServer(id,part,frames)
+				end
+				send(1,at-3.05,at)
+				task.delay(2.05,function() send(2,at,at+2) end)
+			elseif action=="Frames" then
+				if clip and clip.id==id then
+					for _,sample in ipairs(at) do table.insert(clip.frames,sample) end
+				end
+			elseif action=="Start" and me.Character and MS:GetAttribute("Mode")=="Match" then
+				stop()
+				local actor = killer and killer.Character
+				if bot then
+					for _,m in ipairs(game:GetService("CollectionService"):GetTagged("MatchBot")) do
+						if m.Name==bot then actor=m; break end
+					end
+				end
+				title.Text = "KILLCAM    /    "..(killer and killer.DisplayName or bot or "ENEMY")
+				clip = {id=id,at=at,start=clock()+.65,killer=killer,actor=actor,victim=me.Character,frames={},actors={},hidden={},
+					scene=Instance.new("Folder"),title=title,bar=bar,mark=mark}
+			end
+		end)
+		local function reset()
+			stop()
+			table.clear(history)
+			table.clear(views)
+		end
+		me.CharacterAdded:Connect(reset)
+		MS:GetAttributeChangedSignal("Mode"):Connect(reset)
+		MS:GetAttributeChangedSignal("Phase"):Connect(function()
+			if MS:GetAttribute("Phase")=="Pick" then reset() end
+		end)
+		Run:BindToRenderStep("Killcam",Enum.RenderPriority.Last.Value+3,function(dt)
+			if MS:GetAttribute("Mode")~="Match" or MS:GetAttribute("Phase")=="Pick" then return end
+			if clip and (_G.MainMenuOpen or _G.CamsOpen or clip.victim~=me.Character) then stop() end
+			if not clip or clock()<clip.at+2.15 then record(clock()) end
+			if clip then
+				local ok,err = pcall(render,clip,dt)
+				if not ok then stop(); warn("Killcam",err) end
+			end
+		end)
+		return function() return clip~=nil end
+	end
+	replaying = install(replayTitle,progress,mark)
+end
 
 -- ===== prompts: shown only to players who can use them (the server checks again) =====
 local function myRoot() return plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") end
@@ -110,7 +339,7 @@ task.spawn(function()
 end)
 
 -- ===== progress bar =====
-local WORK = {DefuserPlant = "PLANTING DEFUSER", DefuserDisable = "DISABLING DEFUSER", RevivePrompt = "REVIVING"}
+local WORK = {DefuserPlant = "PLANTING DEFUSER", DefuserDisable = "DESTROYING DEFUSER", RevivePrompt = "REVIVING"}
 local workT0, workDur
 PPS.PromptButtonHoldBegan:Connect(function(pr)
 	if not WORK[pr.Name] then return end
@@ -160,17 +389,22 @@ local function spectate() -- a few times a second: who
 			if h then cam.CameraSubject = h end
 		end
 	end
-	if not out or plr.Character and os.clock() - diedAt < 2.5 then return end -- (a moment to see how you went)
+	if not out or replaying() or _G.CamsOpen or plr.Character and os.clock()-diedAt<2.5 then
+		portrait(nil)
+		watch.Text = ""
+		return
+	end
 	local h = watching and watching:FindFirstChildOfClass("Humanoid")
 	if not h or h.Health <= 0 or not watching:IsDescendantOf(workspace) then nextOne(1) end
 	local role = plr:GetAttribute("MatchRole")
 	local p = watching and Players:GetPlayerFromCharacter(watching)
-	watch.Text = watching and "WATCHING " .. string.upper(p and p.DisplayName or "a bot") .. "  \u{00B7}  CLICK FOR THE NEXT" or role and "YOU'RE OUT UNTIL THE NEXT ROUND" or "SPECTATING"
+	portrait(watching,p)
+	watch.Text = watching and "" or role and "YOU'RE OUT UNTIL THE NEXT ROUND" or "SPECTATING"
 	cam.CameraType = Enum.CameraType.Scriptable
 end
 local lookAt = {} -- character -> smoothed direction
 RunService:BindToRenderStep("MatchSpectate", Enum.RenderPriority.Camera.Value + 20, function(dt)
-	if not out or cam.CameraType ~= Enum.CameraType.Scriptable or _G.CamsOpen then return end
+	if not out or replaying() or cam.CameraType ~= Enum.CameraType.Scriptable or _G.CamsOpen then return end
 	local head, root = watching and watching:FindFirstChild("Head"), watching and watching:FindFirstChild("HumanoidRootPart")
 	if head and root then
 		local p = Players:GetPlayerFromCharacter(watching)
@@ -190,14 +424,15 @@ RunService:BindToRenderStep("MatchSpectate", Enum.RenderPriority.Camera.Value + 
 	end
 end)
 UIS.InputBegan:Connect(function(i, gp)
-	if gp or not out or _G.MechMenuOpen then return end
-	if i.UserInputType == Enum.UserInputType.MouseButton1 then nextOne(1) elseif i.UserInputType == Enum.UserInputType.MouseButton2 then nextOne(-1) end
+	if gp or not out or replaying() or _G.MechMenuOpen then return end
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or Binds.is(i, "NextView") then nextOne(1) elseif i.UserInputType == Enum.UserInputType.MouseButton2 or Binds.is(i, "PreviousView") then nextOne(-1) end
 end)
 plr.CharacterAdded:Connect(function(char)
 	workDone()
 	local h = char:WaitForChild("Humanoid", 5)
 	if not h or plr.Character ~= char then return end
 	out = false; watching = nil; watch.Text = ""
+	portrait(nil)
 	cam.CameraType = Enum.CameraType.Custom; cam.CameraSubject = h
 	local root = char:WaitForChild("HumanoidRootPart", 5)
 	if root and plr.Character == char then cam.CFrame = CFrame.lookAlong(cam.CFrame.Position, os.clock() - facedAt < 3 and faced or root.CFrame.LookVector * Vector3.new(1, 0, 1)) end -- not still looking down at the map
@@ -213,49 +448,139 @@ do
 	end)
 end
 
--- ===== the scoreboard: hold Tab =====
+-- Hold Tab or the controller scoreboard binding during a bomb match.
 do
-	local board = frame(root, UDim2.new(0.5, 0, 0, 236), UDim2.fromOffset(900, 0), DARK, 0.12); board.Visible = false
-	local function cell(str, x, y, w, size, color, align)
-		local t = label(board, y, 34, size, FB); t.Position = UDim2.fromOffset(x, y); t.Size = UDim2.fromOffset(w, 34)
-		t.Text = str; t.TextColor3 = color or WHITE; t.TextXAlignment = align or Enum.TextXAlignment.Left; t.TextTruncate = Enum.TextTruncate.AtEnd
-	end
-	local GREY, C = Color3.fromRGB(165, 170, 178), Enum.TextXAlignment.Center
-	local function draw()
-		board:ClearAllChildren()
-		local y, mine = 14, plr:GetAttribute("HUDTeam")
-		for _, team in ipairs(mine == "Orange" and {"Orange", "Blue"} or {"Blue", "Orange"}) do
-			local col = team == "Blue" and Color3.fromRGB(90, 160, 235) or Color3.fromRGB(240, 140, 60)
-			local bar = frame(board, UDim2.new(), UDim2.fromOffset(6, 34), col, 0); bar.AnchorPoint = Vector2.zero; bar.Position = UDim2.fromOffset(18, y)
-			cell((mine and (team == mine and "YOUR TEAM" or "ENEMY TEAM") or string.upper(team)) .. "   " .. (MS:GetAttribute(team .. "Score") or 0), 36, y, 400, 24, col)
-			cell("KILLS", 560, y, 100, 17, GREY, C); cell("DEATHS", 670, y, 100, 17, GREY, C); cell("PING", 780, y, 100, 17, GREY, C)
-			y += 40
-			local list = {}
-			for _, p in ipairs(Players:GetPlayers()) do if p:GetAttribute("HUDTeam") == team then table.insert(list, p) end end
-			table.sort(list, function(a, b) return (a:GetAttribute("MatchKills") or 0) > (b:GetAttribute("MatchKills") or 0) end)
-			for _, p in ipairs(list) do
-				local up = alive(p)
-				local c = p == plr and Color3.fromRGB(255, 214, 120) or up and WHITE or GREY
-				cell(p.DisplayName, 36, y, 400, 21, c); cell(up and "" or "OUT", 440, y, 100, 16, GREY, C)
-				cell(tostring(p:GetAttribute("MatchKills") or 0), 560, y, 100, 21, c, C); cell(tostring(p:GetAttribute("MatchDeaths") or 0), 670, y, 100, 21, c, C)
-				cell(tostring(p:GetAttribute("Ping") or "-"), 780, y, 100, 18, GREY, C)
-				y += 36
-			end
-			local bots = 0
-			for _, b in ipairs(CS:GetTagged("MatchBot")) do if b:GetAttribute("HUDTeam") == team and b:IsDescendantOf(workspace) then bots += 1 end end
-			if bots > 0 then cell(bots .. (bots == 1 and " bot" or " bots"), 36, y, 400, 19, GREY); y += 36
-			elseif #list == 0 then cell("Nobody", 36, y, 400, 19, GREY); y += 36 end
-			y += 14
+	local rgb = Color3.fromRGB
+	local ink, slate, pale = rgb(13,20,29), rgb(32,42,54), rgb(222,233,239)
+	local blue, red, cyan, gold = rgb(0,126,235), rgb(227,48,42), rgb(24,218,244), rgb(255,215,49)
+	local board = frame(root, UDim2.fromScale(.5,.5), UDim2.fromOffset(1120,780), ink, 1)
+	board.Name = "Scoreboard"
+	board.AnchorPoint = Vector2.new(.5,.5)
+	board.Visible = false
+	local fit = Instance.new("UIScale", board)
+	local pool, count = {}, 0
+	local function cell(x,y,w,h,bg,str,size,color,left)
+		count += 1
+		local t = pool[count]
+		if not t then
+			t = label(board,0,0,20,FB)
+			t.BorderSizePixel = 0
+			t.TextTruncate = Enum.TextTruncate.AtEnd
+			pool[count] = t
 		end
-		local watchers = {}
-		for _, p in ipairs(Players:GetPlayers()) do if not p:GetAttribute("HUDTeam") then table.insert(watchers, p.DisplayName) end end
-		if #watchers > 0 then cell("Watching: " .. table.concat(watchers, ", "), 36, y, 830, 17, GREY); y += 36 end
-		board.Size = UDim2.fromOffset(900, y + 6)
+		t.Visible = true
+		t.Position = UDim2.fromOffset(x,y)
+		t.Size = UDim2.fromOffset(w,h)
+		t.BackgroundColor3 = bg or ink
+		t.BackgroundTransparency = bg and 0 or 1
+		t.Text = tostring(str or "")
+		t.TextSize = size or 20
+		t.TextColor3 = color or WHITE
+		t.TextXAlignment = left and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
 	end
-	local function matchOn() return MS:GetAttribute("Mode") == "Match" end
-	UIS.InputBegan:Connect(function(i) if i.KeyCode == Enum.KeyCode.Tab and matchOn() and not _G.MainMenuOpen then draw(); board.Visible = true end end)
-	UIS.InputEnded:Connect(function(i) if i.KeyCode == Enum.KeyCode.Tab then board.Visible = false end end)
-	task.spawn(function() while true do task.wait(0.5); if board.Visible then if matchOn() then draw() else board.Visible = false end end end end)
+	local function draw()
+		count = 0
+		fit.Scale = math.min(1,root.AbsoluteSize.X / scale.Scale / 1180)
+		local mine = plr:GetAttribute("HUDTeam")
+		local top = mine == "Orange" and "Orange" or "Blue"
+		local bottom = top == "Blue" and "Orange" or "Blue"
+		local sides = MS:GetAttribute("RoundSides") or ""
+		local wins = MS:GetAttribute("RoundWinners") or ""
+		local round = MS:GetAttribute("Round") or 1
+		local watchers = {}
+		local teams = {Blue={}, Orange={}}
+		for _,p in ipairs(Players:GetPlayers()) do
+			local list = teams[p:GetAttribute("HUDTeam")]
+			if list then table.insert(list,p) else table.insert(watchers,p.DisplayName) end
+		end
+		for _,list in pairs(teams) do
+			table.sort(list,function(a,b)
+				local x,y = a:GetAttribute("MatchPoints") or 0,b:GetAttribute("MatchPoints") or 0
+				if x ~= y then return x > y end
+				return a.UserId < b.UserId
+			end)
+		end
+		for _,bot in ipairs(CS:GetTagged("MatchBot")) do
+			local list = teams[bot:GetAttribute("HUDTeam")]
+			if list and bot:IsDescendantOf(workspace) then table.insert(list,bot) end
+		end
+		cell(0,0,1120,68,ink)
+		cell(18,3,510,24,nil,"BOMB   /   "..MS:GetAttribute("BoardMode"),16,pale,true)
+		cell(18,25,530,40,nil,string.upper(workspace:GetAttribute("Map") or "BOMB SITE"),32,WHITE,true)
+		for i,title in ipairs({"SCORE","KILLS","DEATHS","ASSISTS","PING"}) do
+			cell(600+(i-1)*104,22,104,44,nil,title,16,pale)
+		end
+		for n,team in ipairs({top,bottom}) do
+			local y = n == 1 and 68 or 482
+			local accent = n == 1 and blue or red
+			local attack = (MS:GetAttribute("BlueRole") == "Attack") == (team == "Blue")
+			cell(0,y,100,268,accent,MS:GetAttribute(team.."Score") or 0,76)
+			cell(0,y+18,100,32,nil,attack and "ATK" or "DEF",19)
+			for i=1,5 do
+				local row = y+(i-1)*54
+				local p = teams[team][i]
+				local bot = p and not p:IsA("Player")
+				local up = p and (bot and p:FindFirstChildOfClass("Humanoid") and p:FindFirstChildOfClass("Humanoid").Health>0 or not bot and alive(p))
+				local me = p == plr
+				local bg = me and cyan or not p and slate or up and pale or rgb(147,161,173)
+				cell(102,row,496,52,bg)
+				cell(600,row,520,52,me and blue or i%2==0 and slate or ink)
+				if p then
+					local op = (team == mine or not mine) and p:GetAttribute("Operator")
+					cell(110,row+5,42,42,accent,op and string.upper(op:sub(1,2)) or "?",18)
+					cell(166,row,326,52,nil,bot and p.Name or p.DisplayName,23,ink,true)
+					local tag = not up and "OUT" or bot and "BOT" or team == mine and p:GetAttribute("HasDefuser") and "CASE" or me and "YOU" or ""
+					cell(498,row+10,88,32,tag=="CASE" and gold or nil,tag,16,ink)
+					for j,key in ipairs({"MatchPoints","MatchKills","MatchDeaths","MatchAssists","Ping"}) do
+						cell(600+(j-1)*104,row,104,52,nil,p:GetAttribute(key) or ((bot or j==5) and "-" or 0),22,up and WHITE or pale)
+					end
+				else
+					cell(115,row,40,52,nil,string.format("%02d",i),16,rgb(102,119,135))
+				end
+			end
+		end
+		cell(0,338,1120,142,slate)
+		cell(0,338,100,142,ink,"RND",18,pale)
+		local width = 1020/math.max(#sides,1)
+		for i=1,#sides do
+			local x = 100+(i-1)*width
+			local current = i==round
+			local atk = (sides:sub(i,i)=="A") == (top=="Blue")
+			local winner = wins:sub(i,i)
+			cell(x+1,340,width-2,138,current and rgb(0,104,113) or ink)
+			cell(x,389,width,40,nil,string.format("%02d",i),17,current and gold or pale)
+			for n,team in ipairs({top,bottom}) do
+				local y = n==1 and 345 or 431
+				local won = winner == team:sub(1,1)
+				local color = n==1 and blue or red
+				cell(x+3,y,width-6,40,won and color or nil,(n==1)==atk and "ATK" or "DEF",15,won and WHITE or rgb(150,171,188))
+			end
+		end
+		cell(0,752,1120,28,ink)
+		cell(14,752,1090,28,nil,#watchers>0 and "WATCHING   "..table.concat(watchers,", ") or "ROUND  "..round,15,pale,true)
+		for i=count+1,#pool do pool[i].Visible=false end
+	end
+	local function matchOn()
+		local mode = MS:GetAttribute("BoardMode")
+		return MS:GetAttribute("Mode") == "Match" and (mode=="CUSTOM" or mode=="RANKED") and not _G.MainMenuOpen
+	end
+	local function show(held)
+		board.Visible = held and matchOn()
+		if board.Visible then draw() end
+	end
+	Binds.Board.Event:Connect(show)
+	UIS.InputBegan:Connect(function(i)
+		if i.KeyCode == Enum.KeyCode.Tab and not UIS:GetFocusedTextBox() then show(true) end
+	end)
+	UIS.InputEnded:Connect(function(i) if i.KeyCode == Enum.KeyCode.Tab then show(false) end end)
+	UIS.WindowFocusReleased:Connect(function() show(false) end)
+	MS:GetAttributeChangedSignal("Mode"):Connect(function() show(false) end)
+	task.spawn(function()
+		while true do
+			task.wait(.5)
+			if board.Visible then show(true) end
+		end
+	end)
 end
 
 local lastCheck = 0
@@ -314,7 +639,7 @@ function on.RoundStart(n)
 	if not plr:GetAttribute("MatchRole") then say("ROUND " .. n, "You're watching. Click for the next player.", 5); return end
 	local attack = plr:GetAttribute("MatchRole") == "Attack"
 	say("ROUND " .. n .. "  \u{00B7}  " .. (attack and "ATTACK" or "DEFEND"),
-		attack and "Press " .. Binds.label("DroneThrow") .. " to throw a drone, then " .. Binds.label("Drone") .. " to drive it and find the bombs." or "Reinforce, barricade and set up your gadgets.", 6)
+		attack and "Scout for the bombs. Press " .. Binds.label("Drone") .. " to switch between your drone and your operator." or "Reinforce, barricade and set up your gadgets.", 6)
 end
 function on.Face(dir) faced, facedAt = dir, os.clock(); cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + dir) end
 function on.ActionStart()
@@ -327,7 +652,7 @@ function on.DefuserDropped() say("DEFUSER DROPPED", "Pick it up at the D marker.
 function on.BotPlanting(bomb) say("DEFUSER GOING DOWN AT " .. bomb, "Stop them.", 4) end
 function on.Planted(bomb)
 	if plr:GetAttribute("MatchRole") == "Attack" then say("DEFUSER PLANTED AT " .. bomb, "Protect it until the timer runs out.")
-	else say("DEFUSER PLANTED AT " .. bomb, "Disable it before the timer runs out.") end
+	else say("DEFUSER PLANTED AT " .. bomb, "Destroy it before the timer runs out.") end
 end
 function on.Disabling() if plr:GetAttribute("MatchRole") == "Attack" then say("DEFUSER BEING DISABLED", "Stop them.", 3) end end
 function on.BombExploded(at) explode(at) end

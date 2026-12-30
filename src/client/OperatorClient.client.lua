@@ -43,7 +43,7 @@ local function kitOf(char) -- a player's attachments; nobody else has any
 end
 local function gunOf(char)
 	if char:GetAttribute("DefuserWork") or char:GetAttribute("Downed") or char:GetAttribute("Reviving") then return nil end -- both hands on something else
-	if not Players:GetPlayerFromCharacter(char) then return "Ridgeback" end
+	if not Players:GetPlayerFromCharacter(char) then return char:GetAttribute("BotGun") or "Ridgeback" end
 	local tool = char:FindFirstChildOfClass("Tool")
 	return tool and tool:GetAttribute("GunId") or nil
 end
@@ -317,6 +317,19 @@ RunService:BindToRenderStep("Operators", Enum.RenderPriority.Last.Value + 1, fun
 	fallStep(dt)
 	deathView(dt)
 end)
+
+-- Compact pose snapshots for local, match-only replays.
+_G.ReplayActors = function()
+	local poses = {}
+	for char,a in pairs(actors) do
+		if a.ground and not a.dead and char.Parent then
+			poses[char] = {ground=a.ground, move=a.move or Vector3.zero, phase=a.phase or 0,
+				crouch=a.crouch, prone=a.prone, lean=char:GetAttribute("Lean"),
+				who=lookOf(char), gun=gunOf(char) or a.gun}
+		end
+	end
+	return poses
+end
 
 -- where the barrel you see is (GunClient's flash and tracer for other people's shots)
 _G.OperatorMuzzle = function(char)

@@ -50,6 +50,12 @@ local function addPrompt(part, action, object, hold)
 	local pr = Instance.new("ProximityPrompt")
 	pr.ActionText = action; pr.ObjectText = object; pr.HoldDuration = hold
 	pr.KeyboardKeyCode = Enum.KeyCode.F; pr.MaxActivationDistance = 6; pr.RequiresLineOfSight = false
+	-- GameHUD drives these manually after the tap window. Native key-down would stow the gun immediately.
+	if action == "Reinforce" or action == "Barricade" then
+		-- None is also the key code on mouse input. Park native input on an unused key.
+		pr.KeyboardKeyCode, pr.GamepadKeyCode = Enum.KeyCode.F15, Enum.KeyCode.F15
+		pr.ClickablePrompt = false
+	end
 	pr.Style = Enum.ProximityPromptStyle.Custom -- GameHUD draws a small clean indicator instead of the black box
 	pr.Parent = att
 	return pr
@@ -134,9 +140,20 @@ end
 local function addBarricadePrompt(slot, label)
 	local pr = addPrompt(slot, "Barricade", label, BARRICADE_HOLD)
 	pr.Name = "BarricadePrompt"
+	local function occupied(m)
+		pr.Enabled = false
+		addRemovePrompt(m)
+		m.Destroying:Connect(function() if slot.Parent then pr.Enabled = true end end)
+	end
+	-- The generator marks the room-facing side of each exterior opening.
+	-- Finish synchronously during map reset, before any defenders spawn.
+	local side = slot:GetAttribute("InteriorSide")
+	if side then
+		occupied(D.BuildBarricade(slot, slot.Position + slot.CFrame.ZVector * side))
+	end
 	local pend
 	pr.PromptButtonHoldBegan:Connect(function(plr)
-		if pend or not Loadouts.CanFortify(plr) then return end
+		if pend or not pr.Enabled or not Loadouts.CanFortify(plr) then return end
 		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 		if not root then return end
 		local m = D.BarricadeStart(slot, root.Position)
@@ -174,103 +191,8 @@ local function addBarricadePrompt(slot, label)
 		pend.done = true; pend.conn:Disconnect()
 		local m = pend.m; pend = nil
 		D.BarricadeFinish(m)
-		addRemovePrompt(m)
-		pr.Enabled = false
-		m.Destroying:Connect(function() if slot.Parent then pr.Enabled = true end end)
+		occupied(m)
 	end)
-end
-
--- Windows take the same barricade as a doorway (Mark's picture, references/window-barricade-dec24-ref.png): it hangs
--- on the wall over the opening, and its bottom buckle lines up with the sill, so the last quarter of it covers wall.
--- The sill is just under a crouched player's eyes (about 2.6 studs, measured in Studio): crouched, you see out through the bottom slit.
--- Works on any window made of a Glass part with a Frame part and wall under and over it.
-local W_SILL, W_OPEN, W_JAMB = 2.4, 3.4, 0.35 -- sill height above the floor, opening width, side frame width
-local function fitWindows(map)
-	for _, g in ipairs(map:GetDescendants()) do
-		if g:IsA("BasePart") and g:GetAttribute("Glass") then
-			local parent, rot = g.Parent, g.CFrame.Rotation
-			local along = rot.XVector -- the wall's direction
-			local function near(frame, test) -- a part in the glass's own column, or beside it
-				for _, p in ipairs(parent:GetChildren()) do
-					if p:IsA("BasePart") and p ~= g and (p:GetAttribute("Frame") == true) == frame then
-						local d = p.Position - g.Position
-						local u = d:Dot(along)
-						if (d - along * u - Vector3.new(0, d.Y, 0)).Magnitude < 0.3 and test(p, u) then return p end
-					end
-				end
-			end
-			local function edge(p, k) return p.Position.Y + k * p.Size.Y / 2 end
-			local function column(frame, k, y) return near(frame, function(p, u) return math.abs(u) < 0.3 and math.abs(edge(p, -k) - y) < 0.1 end) end
-			local wide = g.Size.X
-			local sill, head = column(true, -1, edge(g, -1)), column(true, 1, edge(g, 1))
-			local under, over = sill and column(false, -1, edge(sill, -1)), head and column(false, 1, edge(head, 1))
-			local function post(k) return near(true, function(p, u) return p.Size.Y > 6 and math.abs(u - k * (wide / 2 + p.Size.X / 2)) < 0.1 end) end
-			local posts = {[-1] = post(-1), [1] = post(1)}
-			if under and over and posts[-1] and posts[1] and wide > W_OPEN + 0.1 then
-				local floorY, ceilY, top, headTop = edge(under, -1), edge(over, 1), edge(g, 1), edge(head, 1) - 0.2 -- the barricade's top covers the frame
-				local function put(p, u, w, y0, y1)
-					p.Size = Vector3.new(w, y1 - y0, p.Size.Z)
-					p.CFrame = rot + Vector3.new(g.Position.X, (y0 + y1) / 2, g.Position.Z) + along * u
-				end
-				local outer = W_OPEN + 2 * W_JAMB
-				local s0, s1 = floorY + W_SILL - 0.4, floorY + W_SILL
-				local bay = wide > 6 -- a test bay keeps its posts and gets soft wall beside the window; a house wall gets brick
-				local brick = near(false, function(p) return p.Name == "Brick" end)
-				for _, k in ipairs({-1, 1}) do
-					local p = posts[k]
-					local out = bay and wide / 2 or wide / 2 + p.Size.X
-					local fill = (bay and under or brick or under):Clone()
-					put(fill, k * (out + outer / 2) / 2, out - outer / 2, floorY, ceilY)
-					fill.Parent = parent
-					local jamb = bay and p:Clone() or p
-					put(jamb, k * (outer / 2 - W_JAMB / 2), W_JAMB, s0, headTop)
-					jamb.Parent = parent
-				end
-				put(under, 0, outer, floorY, s0); put(over, 0, outer, headTop, ceilY)
-				under:SetAttribute("UnderWindow", s1) -- the sill's top (setupMap)
-				put(sill, 0, W_OPEN, s0, s1); put(head, 0, W_OPEN, top, headTop)
-				put(g, 0, W_OPEN, s1, top)
-			end
-		end
-	end
-end
-
--- The upstairs floor is all soft (boards on steel beams, ceiling below) apart from its hatches, and hatches are a bit bigger than
--- the 4 studs the map was built with. The floor around a hatch is cut back to make room.
-local HATCH = 4.6 -- studs, about 1.4 m (estimate)
-local function fitFloors(map)
-	local house = map:FindFirstChild("TestHouse")
-	local upstairs = house and house:FindFirstChild("FloorSlab2F")
-	for _, p in ipairs(upstairs and upstairs:GetChildren() or {}) do
-		if p:IsA("BasePart") and p.Name == "Floor" then p.Name = "SoftFloor"; p:SetAttribute("SoftFloor", true) end
-	end
-	for _, p in ipairs(map:GetDescendants()) do
-		if p:IsA("BasePart") and p:GetAttribute("SoftFloor") then p:SetAttribute("Boards", "X") end
-	end
-	for _, h in ipairs(map:GetDescendants()) do
-		if h:IsA("BasePart") and h:GetAttribute("Hatch") and h.Size.X < HATCH and h.Size.Z < HATCH then
-			h.Size = Vector3.new(HATCH, h.Size.Y, HATCH)
-			local a = HATCH / 2
-			for _, q in ipairs(h.Parent:GetChildren()) do
-				if q ~= h and q:IsA("BasePart") and (q.Name == "Floor" or q.Name == "SoftFloor") then
-					local l, s = h.CFrame:ToObjectSpace(q.CFrame), q.Size
-					local x0, x1, z0, z1 = l.X - s.X / 2, l.X + s.X / 2, l.Z - s.Z / 2, l.Z + s.Z / 2
-					if math.abs(l.Y) < 0.5 and l.Rotation == CFrame.identity and x0 < a - 0.01 and x1 > -a + 0.01 and z0 < a - 0.01 and z1 > -a + 0.01 then
-						local function keep(u0, u1, v0, v1) -- what's left of it on one side of the hatch
-							if u1 - u0 < 0.01 or v1 - v0 < 0.01 then return end
-							local k = q:Clone()
-							k.Size = Vector3.new(u1 - u0, s.Y, v1 - v0); k.CFrame = h.CFrame * CFrame.new((u0 + u1) / 2, l.Y, (v0 + v1) / 2)
-							k.Parent = q.Parent
-						end
-						keep(x0, math.min(x1, -a), z0, z1); keep(math.max(x0, a), x1, z0, z1)
-						local m0, m1 = math.max(x0, -a), math.min(x1, a)
-						keep(m0, m1, z0, math.min(z1, -a)); keep(m0, m1, math.max(z0, a), z1)
-						q:Destroy()
-					end
-				end
-			end
-		end
-	end
 end
 
 -- A broken window isn't a doorway. The sill is lower than a standing player's hips, so the Humanoid would step over it like a stair;
@@ -292,7 +214,23 @@ local function guardSill(under)
 	under:GetAttributeChangedSignal("Integrity"):Connect(function() g.CanCollide = (under:GetAttribute("Integrity") or 1) >= SILL_HOLDS end)
 end
 
+local building = {}
+-- Split the runtime copy before destruction cells and prompts are built. Each half owns its plate and damage.
+local function splitDoubleWall(p)
+	if not p:IsA("BasePart") or not p:GetAttribute("SoftPanel") or not p:GetAttribute("Reinforceable")
+		or p:GetAttribute("Hatch") or p.Size.X <= Plate.DOUBLE_WIDTH then return end
+	local cf, size = p.CFrame, p.Size
+	local other = p:Clone()
+	p.Size = Vector3.new(size.X / 2, size.Y, size.Z)
+	other.Size = p.Size
+	p.CFrame = cf * CFrame.new(-size.X / 4, 0, 0)
+	other.CFrame = cf * CFrame.new(size.X / 4, 0, 0)
+	other.Parent = p.Parent
+end
+
+local setupProps = require(script.Parent:WaitForChild("BreakableProps"))
 local function setupMap(map)
+	for _, p in ipairs(map:GetDescendants()) do splitDoubleWall(p) end
 	for _, p in ipairs(map:GetDescendants()) do
 		if p:IsA("BasePart") and p:GetAttribute("UnderWindow") then guardSill(p) end
 	end
@@ -303,6 +241,7 @@ local function setupMap(map)
 			slot.Name = "WindowSlot"; slot.Anchored = true; slot.Transparency = 1
 			slot.CanCollide = false; slot.CanQuery = false; slot.CanTouch = false
 			slot.Size = g.Size; slot.CFrame = g.CFrame
+			slot:SetAttribute("InteriorSide", g:GetAttribute("InteriorSide"))
 			slot:SetAttribute("BarricadeSlot", true); slot:SetAttribute("Window", true); slot:SetAttribute("WallFace", g:GetAttribute("WallFace"))
 			slot.Parent = g.Parent
 		end
@@ -320,10 +259,11 @@ local function setupMap(map)
 			end)
 			local pend
 			pr.PromptButtonHoldBegan:Connect(function(plr)
-				if pend or p:GetAttribute("Reinforced") or (p:GetAttribute("Integrity") or 1) < MIN_INTEGRITY then return end
+				if building[plr] or pend or p:GetAttribute("Reinforced") or (p:GetAttribute("Integrity") or 1) < MIN_INTEGRITY then return end
 				if not Loadouts.CanFortify(plr) or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0 then return end -- below 0 = unlimited (training)
 				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 				if not root or p:GetAttribute("Hatch") and root.Position.Y < p.Position.Y then return end -- hatches from above only
+				if not p:GetAttribute("Hatch") and not Plate.WallTarget(p, root.Position, root.CFrame.LookVector) then return end
 				local cf, w, h, isHatch = D.PlateFrame(p, root.Position)
 				local m = D.BuildPlate(w, h, isHatch and p.Size.Y or p.Size.Z, D.PlateSeed(p), isHatch)
 				-- starts carried in front of the player, then goes to the wall (on a hatch: down onto the floor)
@@ -345,22 +285,35 @@ local function setupMap(map)
 					end
 				end)
 				pend = {plr = plr, m = m, conn = conn, cf = cf, w = w, h = h, anchor = anchor}
+				building[plr] = pr
 			end)
+			local function cancel()
+				if not pend then return end
+				building[pend.plr] = nil
+				pend.conn:Disconnect(); pend.m:Destroy(); pend = nil
+			end
+			pr.Destroying:Connect(cancel)
 			pr.PromptButtonHoldEnded:Connect(function(plr)
-				task.delay(0.15, function()
-					if pend and pend.plr == plr and not pend.done then
-						pend.conn:Disconnect(); pend.m:Destroy(); pend = nil
-					end
-				end)
+				local entry = pend
+				if not entry or entry.plr ~= plr then return end
+				task.delay(0.15, function() if pend == entry then cancel() end end)
 			end)
 			pr.Triggered:Connect(function(plr)
 				if not pend or pend.plr ~= plr then return end
-				pend.done = true; pend.conn:Disconnect()
+				local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+				if not root or not Loadouts.CanFortify(plr) or not pr.Enabled or (plr:GetAttribute("ReinforcementsLeft") or 0) == 0
+					or (not p:GetAttribute("Hatch") and not Plate.WallTarget(p, root.Position, root.CFrame.LookVector)) then
+					cancel()
+					return
+				end
+				building[plr] = nil
+				pend.conn:Disconnect()
 				D.Repair(p) -- patch any holes before the plate locks
 				D.LockPlate(pend.m, pend.cf, p, pend.w, pend.h)
 				playCue(pend.anchor, REINFORCE_LOCK_CUE)
 				local a = pend.anchor; task.delay(3, function() a:Destroy() end)
 				D.Attach(p, pend.m)
+				D.PanelLocked:Fire(plr)
 				if not INFINITE_REINFORCEMENTS then plr:SetAttribute("ReinforcementsLeft", (plr:GetAttribute("ReinforcementsLeft") or 1) - 1) end
 				pr.Enabled = false
 				pend = nil
@@ -409,24 +362,24 @@ local function spawnDummies(map)
 	if spots then for _, s in ipairs(spots:GetChildren()) do if not inHouse(s.Position) then spawnDummy(s) end end end
 end
 
-local map = workspace:WaitForChild("MechanicsRange")
-fitWindows(map)
-fitFloors(map)
-backup = map:Clone()
-setupMap(map)
-spawnDummies(map)
-workspace:SetAttribute("Map", "House")
-
--- The other maps wait in ServerStorage.Maps (maps/*.rbxm in the repository; Umbra comes from umbra-observatory/build_game.py). Each is a
--- model holding MechanicsRange (everything that can break, already the right size) and the scenery, which goes in once and stays.
--- The testing ground's own things are put away meanwhile: the basement of another map would be under its baseplate.
-local backups, scenery = {House = backup}, {}
-local HOUSE_ONLY = {"RangeControls", "Baseplate", "SpawnLocation", "HUDMarkers"}
-local away = Instance.new("Folder"); away.Name = "HousePutAway"; away.Parent = SS
+-- Keep the imported model visible in Studio. At runtime only its breakable parts reset each round.
+local home = require(RS:WaitForChild("Modes")).HOME
+local maps = SS:FindFirstChild("Maps")
+local preview = workspace:FindFirstChild(home)
+if preview and preview:FindFirstChild("MechanicsRange") then
+	if not maps then maps = Instance.new("Folder"); maps.Name = "Maps"; maps.Parent = SS end
+	preview.Parent = maps
+elseif maps and maps:FindFirstChild(home) and workspace:FindFirstChild("MechanicsRange") and workspace.MechanicsRange:FindFirstChild("TestHouse") then
+	-- Older local place files still have the test rig over Umbra's basement.
+	for _, name in ipairs({"RangeControls", "Baseplate", "SpawnLocation", "HUDMarkers"}) do
+		local part = workspace:FindFirstChild(name)
+		if part then part.Parent = SS end
+	end
+end
+local backups, scenery = {}, {}
 local function useMap(name) -- then call resetRange to have it built
 	local now = workspace:GetAttribute("Map")
-	if name == now then return true end
-	local maps = SS:FindFirstChild("Maps")
+	if name == now and backup then return true end
 	if not backups[name] then
 		local model = maps and maps:FindFirstChild(name)
 		if not model or not model:FindFirstChild("MechanicsRange") then warn("MechanicsServer: there's no map called " .. tostring(name)); return false end
@@ -445,12 +398,7 @@ local function useMap(name) -- then call resetRange to have it built
 			end
 		end
 	end
-	for _, m in ipairs(scenery[now] or {}) do m.Parent = away end
-	if name == "House" then
-		for _, n in ipairs(HOUSE_ONLY) do local m = away:FindFirstChild(n); if m then m.Parent = workspace end end
-	else
-		for _, n in ipairs(HOUSE_ONLY) do local m = workspace:FindFirstChild(n); if m then m.Parent = away end end
-	end
+	for _, m in ipairs(scenery[now] or {}) do m.Parent = maps end
 	for _, m in ipairs(scenery[name] or {}) do m.Parent = workspace end
 	backup = backups[name]
 	-- somebody without a body (in a lobby, picking a loadout, watching) still gets the map: it's sent around this part
@@ -482,25 +430,18 @@ local function resetRange(withDummies)
 	table.clear(flying)
 	if _G.Gadgets then _G.Gadgets.reset() end
 	local cur = workspace:FindFirstChild("MechanicsRange"); if cur then cur:Destroy() end
-	map = backup:Clone(); map.Parent = workspace
+	local map = backup:Clone(); map.Parent = workspace
 	setupMap(map)
+	setupProps(map)
 	if _G.Gadgets then _G.Gadgets.cameras() end
 	if withDummies then spawnDummies(map)
 	else for _, d in ipairs(workspace:GetChildren()) do if d.Name == "TestDummy" then d:Destroy() end end end
 end
--- for MatchServer: a fresh map every round, and target dummies as stand-in players
+assert(useMap(home), "Missing home map " .. home)
+resetRange(true)
+-- MatchServer rebuilds the range each round.
 _G.MechRange = {reset = resetRange, use = useMap, dummy = function() return template:Clone() end}
 
-local ctl = workspace:FindFirstChild("RangeControls")
-if ctl and ctl:FindFirstChild("ResetButton") then
-	local pr = addPrompt(ctl.ResetButton, "Reset range", "Walls, hatches, dummies", 0.6)
-	pr.Triggered:Connect(function()
-		if inMatch() then return end
-		resetRange(true)
-		if _G.TestGround then _G.TestGround.restart() end
-		for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("ReinforcementsLeft", INFINITE_REINFORCEMENTS and -1 or REINFORCEMENTS) end
-	end)
-end
 
 -- ===== shooting =====
 local lastFire, lastMelee = {}, {}
@@ -586,8 +527,8 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 		local p = Players:GetPlayerFromCharacter(m)
 		return team ~= nil and (p or m):GetAttribute("HUDTeam") == team
 	end)
-	if not h and _G.Gadgets and _G.Gadgets.melee(origin, dir.Unit, res) then return end -- barbed wire (a person standing in it comes first)
-	if h then
+	if not h and _G.Gadgets and _G.Gadgets.melee(origin, dir.Unit, res, plr) then return end -- barbed wire (a person standing in it comes first)
+	if h and not h.Parent:GetAttribute("Downed") then
 		-- melee is a one-hit kill (Mark); tagged for the kill feed / +10 Melee Bonus in HUDServer
 		h:SetAttribute("LastHitBy", plr.UserId); h:SetAttribute("LastHitGun", "Melee"); h:SetAttribute("LastHitHead", false)
 		h:TakeDamage(h.Health + 1)
@@ -598,7 +539,7 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 	if not res then return end
 	local m = res.Instance:FindFirstAncestorOfClass("Model")
 	if m and m:FindFirstChildOfClass("Humanoid") then return end -- already dead
-	D.Damage(res.Instance, res.Position, "melee", dir.Unit)
+	D.Damage(res.Instance, res.Position, "melee", dir.Unit,nil,plr)
 end)
 
 -- ===== breach charge =====
@@ -631,7 +572,9 @@ remotes.Plant.OnServerEvent:Connect(function(plr, origin, dir)
 end)
 
 remotes.Detonate.OnServerEvent:Connect(function(plr)
-	local c = charges[plr]; charges[plr] = nil
+	local c = charges[plr]
+	if c and c.Parent and _G.Gadgets and _G.Gadgets.jammed(c:GetAttribute("Center")) then return end
+	charges[plr] = nil
 	plr:SetAttribute("ChargePlanted", false)
 	if not c or not c.Parent then return end
 	local n = c:GetAttribute("Normal") or Vector3.zero
@@ -795,7 +738,7 @@ for _, p in ipairs(Players:GetPlayers()) do task.spawn(onStancePlayer, p) end
 -- Frag (Grenade bind, X): hold to pull the pin and cook, release to throw; goes off 3.5 s after the pin
 -- was pulled (Grenade.FRAG_COOK), in your hand if you hold too long. Damage: Grenade.FRAG_* (142 within
 -- 3 m, quadratic falloff to 0 at 6 m, armour classes), blocked by solid cover; also blasts soft walls/glass.
--- Flashbang (Flash bind, middle mouse): goes off 2 s after first touching a surface, or 3 s after the throw
+-- Flashbang (Flash bind, G): goes off 2 s after first touching a surface, or 3 s after the throw
 -- (Grenade.IMPACT_FUSE / AIR_FUSE). Blind/deafen effects are worked out by each client (GrenadeClient).
 -- Each one makes its Impact/Bounce/Roll sounds (Sfx cues) and is tagged "LiveProjectile" while in flight so
 -- clients can draw the nearby-grenade warning arrows. Both unlimited in the testing ground.
@@ -838,7 +781,7 @@ local function explode(pos, thrower)
 				local full = Grenade.FRAG_DAMAGE[math.clamp(math.floor(armor), 1, #Grenade.FRAG_DAMAGE)]
 				local x = math.clamp((d - Grenade.FRAG_FULL * Grenade.METRE) / ((Grenade.FRAG_MAX - Grenade.FRAG_FULL) * Grenade.METRE), 0, 1)
 				local dmg = full * (1 - x) ^ 2 * Fair.share(thrower, ch)
-				if dmg >= 1 then
+				if dmg >= 1 and not ch:GetAttribute("Downed") then
 					if thrower then h:SetAttribute("LastHitBy", thrower.UserId); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
 					h:TakeDamage(dmg)
 				end
@@ -1003,33 +946,50 @@ local DSS = game:GetService("DataStoreService")
 local okStore, settingsStore = pcall(function() return DSS:GetDataStore("PlayerSettings_v1") end)
 local settingsRemote = remotes:FindFirstChild("SaveSettings")
 if not settingsRemote then settingsRemote = Instance.new("RemoteEvent"); settingsRemote.Name = "SaveSettings"; settingsRemote.Parent = remotes end
--- every tunable the Settings menu can send, with its allowed range (dev mode on the test map)
+-- Ignore retired testing overrides on load and on incoming settings changes.
 local SETTING_RANGES = {
-	FOV = {60, 100}, WalkSpeed = {4, 24}, SprintSpeed = {6, 32},
-	LeanDist = {0.4, 2.0}, LeanSpeed = {4, 30}, GunBob = {0, 2},
+	FOV = {60, 90}, Graphics = {1, 3},
 	SensX = {0.1, 3}, SensY = {0.1, 3}, AdsSens = {0.1, 2},
 }
 local Binds = require(RS:WaitForChild("Binds"))
+for name, bounds in pairs(Binds.LookOptions) do SETTING_RANGES[name] = bounds end
 local function applySetting(p, k, v)
+	if (k == "Graphics" or Binds.LookOptions[k]) and type(v)=="number" then v=math.round(v) end
 	local r = SETTING_RANGES[k]
-	if r and type(v) == "number" and v == v then p:SetAttribute(k, math.clamp(v, r[1], r[2])); return end
+	if r and type(v) == "number" and v == v then p:SetAttribute(k, math.clamp(v, r[1], r[2])); return true end
+	local pad = type(k) == "string" and k:match("^Pad_(%w+)$")
+	if pad and Binds.PadDefault[pad] then
+		if v == false then p:SetAttribute(k, nil)
+		elseif pad ~= "Fire" and v ~= "ButtonR2" and Binds.PadButtons[v] then p:SetAttribute(k, v)
+		else return false end
+		return true
+	end
 	-- key binds: "Bind_<Action>" = KeyCode / UserInputType name (or false to reset to default)
 	local action = type(k) == "string" and k:match("^Bind_(%w+)$")
 	if action and Binds.Default[action] then
 		if v == false then p:SetAttribute(k, nil)
-		elseif type(v) == "string" and Binds.valid(v) then p:SetAttribute(k, v) end
+		elseif type(v) == "string" and Binds.valid(v) then p:SetAttribute(k, v)
+		else return false end
+		return true
 	end
 end
-local function settingsData(p)
-	local data = {}
-	for k in pairs(SETTING_RANGES) do data[k] = p:GetAttribute(k) end
-	for action in pairs(Binds.Default) do data["Bind_" .. action] = p:GetAttribute("Bind_" .. action) end
-	return data
-end
+local pendingSave, saving, loading = {}, {}, {}
 local function loadSettings(p)
 	if not okStore then return end
+	local changed = {}
+	loading[p] = changed
 	local ok, data = pcall(function() return settingsStore:GetAsync("u" .. p.UserId) end)
-	if ok and type(data) == "table" then for k, v in pairs(data) do applySetting(p, k, v) end end
+	loading[p] = nil
+	if not ok then warn("Settings load failed", data); return end
+	if type(data) == "table" then
+		for k, v in pairs(data) do
+			if not changed[k] then
+				-- Preserve the rest of an old controller swap when reclaiming RT.
+				if v == "ButtonR2" and k ~= "Pad_Fire" then v = data.Pad_Fire end
+				applySetting(p, k, v)
+			end
+		end
+	end
 	-- binds saved before cameras (5) and drones (6) were in the game keep their key: the new action moves to a free one
 	for _, a in ipairs({"Drone", "DroneThrow"}) do
 		local function taken(key)
@@ -1043,18 +1003,43 @@ local function loadSettings(p)
 		end
 	end
 end
-local pendingSave = {}
+local function flushSettings(p)
+	while saving[p] do task.wait() end
+	local edits = pendingSave[p]
+	if not edits then return end
+	pendingSave[p], saving[p] = nil, true
+	for attempt = 1, 3 do
+		local ok, err = pcall(function()
+			settingsStore:UpdateAsync("u" .. p.UserId, function(data)
+				if type(data) ~= "table" then data = {} end
+				for k, v in pairs(edits) do data[k] = v or nil end
+				return data
+			end)
+		end)
+		if ok then break end
+		if attempt == 3 then warn("Settings save failed", err) else task.wait(attempt) end
+	end
+	saving[p] = nil
+end
 settingsRemote.OnServerEvent:Connect(function(p, t)
 	if type(t) ~= "table" then return end
-	for k, v in pairs(t) do applySetting(p, k, v) end
-	if okStore and not pendingSave[p] then -- save at most every 6 s
-		pendingSave[p] = true
-		task.delay(6, function()
-			pendingSave[p] = nil
-			if not p.Parent then return end
-			pcall(function() settingsStore:SetAsync("u" .. p.UserId, settingsData(p)) end)
-		end)
+	local edits = pendingSave[p] or {}
+	for k, v in pairs(t) do
+		if type(k) ~= "string" then continue end
+		if applySetting(p, k, v) then
+			edits[k] = p:GetAttribute(k) or false
+			if loading[p] then loading[p][k] = true end
+		end
 	end
+	if okStore and next(edits) and not pendingSave[p] then
+		pendingSave[p] = edits
+		task.delay(6, function() if pendingSave[p] == edits then flushSettings(p) end end)
+	end
+end)
+Players.PlayerRemoving:Connect(flushSettings)
+game:BindToClose(function()
+	for p in pairs(pendingSave) do task.spawn(flushSettings, p) end
+	while next(saving) or next(pendingSave) do task.wait() end
 end)
 Players.PlayerAdded:Connect(loadSettings)
 for _, p in ipairs(Players:GetPlayers()) do task.spawn(loadSettings, p) end

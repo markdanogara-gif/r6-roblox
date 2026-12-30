@@ -3,10 +3,11 @@
 Scripts: `Destruction.lua` (`D.BARRICADE`, `D.GLASS`), `GlassClient`, `Guns/GlassArt.lua`.
 
 **Barricade**
-- 2.2 s to build with 4 staples, 1.5 s to tear down with a crowbar, from the builder's side.
+- Umbra marks exterior glass and doors with InteriorSide (+1 or -1 along local Z toward the room). MechanicsServer builds normal removable barricades synchronously during reset before Pick. All 26 windows and 18 exterior doors including 3 wide entries start covered. All 63 interior door slots start clear.
+- Hold F or X for 0.32 s to start, then 2.2 s to build with 4 staples. Removal takes 1.5 s with a crowbar from the builder's side.
 - 12 slats. 3 melee hits or about 20 bullets clear it.
-- The X is painted on both sides. Yellow strips and bolts are only on the builder's side (`docs/references/hatch-cover-ref.jpg`).
-- Only the wood that's left blocks you. There's no invisible blocker. Door barricades have a gap grenades roll through.
+- Both faces have one painted X on narrow openings and two side by side at 7 studs or wider. Yellow strips and bolts are only on the builder's side (`docs/references/hatch-cover-ref.jpg`).
+- Only the wood that's left blocks you. There's no invisible blocker. Door barricades leave at least 0.68 studs before slat overlap for drone and grenade clearance. Crag clears the full barricade with one hammer strike.
 
 **Windows**
 - Window barricades are the same size as door ones and hang down past the sill.

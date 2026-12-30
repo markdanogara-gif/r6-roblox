@@ -2,9 +2,15 @@
   "name": "r6-roblox",
   "tree": {
     "$className": "DataModel",
+    "ReplicatedFirst": {
+      "$ignoreUnknownInstances": true,
+      "UmbraView": { "$path": "src/client/UmbraView.client.lua" }
+    },
     "ServerScriptService": {
       "$ignoreUnknownInstances": true,
       "Destruction": { "$path": "src/server/Destruction.lua" },
+      "BreakableProps": { "$path": "src/server/BreakableProps.lua" },
+      "TeamChat": { "$path": "src/server/TeamChat.server.lua" },
       "MechanicsServer": { "$path": "src/server/MechanicsServer.server.lua" },
       "NoJump": { "$path": "src/server/NoJump.server.lua" },
       "GunServer": { "$path": "src/server/GunServer.server.lua" },
@@ -65,6 +71,7 @@
         "VaultMotion": { "$path": "src/shared/Guns/VaultMotion.lua" },
         "Skin": { "$path": "src/shared/Guns/Skin.lua" },
         "Skins": { "$path": "src/shared/Guns/Skins" },
+        "FieldGear": { "$path": "src/shared/Guns/FieldGear.lua" },
         "Operator": { "$path": "src/shared/Guns/Operator.lua" },
         "Ragdoll": { "$path": "src/shared/Guns/Ragdoll.lua" },
         "Hitbox": { "$path": "src/shared/Guns/Hitbox.lua" },
@@ -111,6 +118,9 @@
         "BombClient": { "$path": "src/client/BombClient.client.lua" },
         "DefuserClient": { "$path": "src/client/DefuserClient.client.lua" },
         "DownedClient": { "$path": "src/client/DownedClient.client.lua" },
+        "PropEffects": { "$path": "src/client/PropEffects.client.lua" },
+        "TeamChat": { "$path": "src/client/TeamChat.client.lua" },
+        "UmbraLandscape": { "$path": "src/client/UmbraLandscape.lua" },
         "MapLook": { "$path": "src/client/MapLook.client.lua" },
         "MainMenu": { "$path": "src/client/MainMenu.client.lua" },
         "AttachClient": { "$path": "src/client/AttachClient.client.lua" },

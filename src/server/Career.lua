@@ -1,4 +1,4 @@
--- Everyone's ranked record, kept for good (DataStore). Only ranked matches write to it (RankedServer).
+-- Ranked records and separate Custom Games totals. Only RankedServer writes Career1.
 -- A record: {rp, placed = placement matches played, season = {n, k, d, w, l}, seasons = {past ones}, all = {k, d},
 --   ops = {Attack = {operator = rounds}, Defense = {...}}, last = {newest match first, ten at most}}
 -- apply and blank have no Roblox objects in them, so they can be tested outside Studio.
@@ -85,6 +85,95 @@ function M.record(userId, m) -- -> the new record, or nil if it couldn't be save
 	cache[userId] = {at = os.clock(), record = new}
 	return new
 end
-function M.forget(userId) cache[userId] = nil end
+-- Group the beta's compact totals so a large friend list needs at most 16 reads.
+-- Names and friendships are resolved on the server and never stored.
+local buckets, boards = {}, {}
+local function bucket(id) return "b" .. (id % 16) end
+local function customs() return game:GetService("DataStoreService"):GetDataStore("CustomCareer1") end
+function M.recordCustom(id, matchId, won, kills, deaths)
+	local b = bucket(id)
+	local ok, err = try(function()
+		customs():UpdateAsync(b, function(data)
+			data = data or {}
+			local row = data[key(id)] or {games=0, wins=0, k=0, d=0}
+			if row.last == matchId then return nil end
+			row.last = matchId
+			row.games += 1
+			row.wins += won and 1 or 0
+			row.k += kills
+			row.d += deaths
+			data[key(id)] = row
+			return data
+		end)
+	end)
+	if not ok then error(err) end
+	buckets[b] = nil
+	table.clear(boards)
+end
+
+local function readBucket(b)
+	local entry = buckets[b]
+	if entry and entry.untilTime > os.clock() then
+		while entry.loading do task.wait() end
+		return entry.data
+	end
+	entry = {loading=true, untilTime=os.clock()+30}
+	buckets[b] = entry
+	local ok, data = pcall(function() return customs():GetAsync(b) end)
+	if ok then entry.data = data or {} else entry.untilTime = 0 end
+	entry.loading = false
+	return entry.data
+end
+
+local function friendsBoard(plr)
+	local names = {[plr.UserId]=plr.Name}
+	local pages = game:GetService("Players"):GetFriendsAsync(plr.UserId)
+	while true do
+		for _, friend in ipairs(pages:GetCurrentPage()) do names[friend.Id] = friend.Username end
+		if pages.IsFinished then break end
+		pages:AdvanceToNextPageAsync()
+	end
+	local needed, rows, pending = {}, {}, 0
+	for id in pairs(names) do needed[bucket(id)] = true end
+	for b in pairs(needed) do
+		pending += 1
+		task.spawn(function()
+			needed[b] = readBucket(b) or false
+			pending -= 1
+		end)
+	end
+	while pending > 0 do task.wait() end
+	for id, name in pairs(names) do
+		local data = needed[bucket(id)]
+		if not data then return nil end
+		local r = data[key(id)]
+		if r then
+			table.insert(rows, {id=id, name=name, games=r.games, wins=r.wins, k=r.k, d=r.d})
+		end
+	end
+	table.sort(rows, function(a,b)
+		if a.wins ~= b.wins then return a.wins > b.wins end
+		if a.wins*b.games ~= b.wins*a.games then return a.wins*b.games > b.wins*a.games end
+		local x,y = a.k/math.max(1,a.d), b.k/math.max(1,b.d)
+		if x ~= y then return x > y end
+		return a.name < b.name
+	end)
+	return rows
+end
+function M.customBoard(plr)
+	local id = plr.UserId
+	local entry = boards[id]
+	if entry and entry.untilTime > os.clock() then
+		while entry.loading do task.wait() end
+		return entry.rows
+	end
+	entry = {loading=true, untilTime=os.clock()+30}
+	boards[id] = entry
+	local ok, rows = pcall(friendsBoard, plr)
+	if ok then entry.rows = rows else warn("Custom leaderboard unavailable", rows) end
+	entry.loading = false
+	return entry.rows
+end
+function M.forget(userId) cache[userId], boards[userId] = nil, nil end
 
 return M

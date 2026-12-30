@@ -12,6 +12,7 @@ local Debris = game:GetService("Debris")
 local CS = game:GetService("CollectionService")
 local Fair = require(script.Parent:WaitForChild("Fair")) -- friendly fire
 local D = {}
+D.PanelLocked = Instance.new("BindableEvent")
 local PLANK = 0.2        -- plank width in studs (smaller = denser, more detailed holes)
 local MELEE_HOLE = 0.16  -- melee punch hole radius (~0.32 studs across; Mark: small, a touch bigger than 0.1)
 local WOOD = Color3.fromRGB(176,142,98)
@@ -1005,8 +1006,8 @@ local function cutStrips(data, L, pts, push, poke, nDebris, tip)
 			local r0, r1 = lo + (math.random() ^ 2 * 1.3 - 0.2) * poke, hi - (math.random() ^ 2 * 1.3 - 0.2) * poke
 			if r1 - r0 > 0.02 then
 				cut(data, L, col, r0, r1, push, nDebris)
-				if r0 > -limit then snapTip(data, L, col, r0, 1, math.min((r1 - r0) * 0.45, tip or math.huge, col.w * (0.4 + math.random() ^ 2 * 2))) end
-				if r1 < limit then snapTip(data, L, col, r1, -1, math.min((r1 - r0) * 0.45, tip or math.huge, col.w * (0.4 + math.random() ^ 2 * 2))) end
+				if tip ~= 0 and r0 > -limit then snapTip(data, L, col, r0, 1, math.min((r1 - r0) * 0.45, tip or math.huge, col.w * (0.4 + math.random() ^ 2 * 2))) end
+				if tip ~= 0 and r1 < limit then snapTip(data, L, col, r1, -1, math.min((r1 - r0) * 0.45, tip or math.huge, col.w * (0.4 + math.random() ^ 2 * 2))) end
 			end
 		end
 	end
@@ -1248,8 +1249,18 @@ end
 -- in the thickness direction (blasts); otherwise the hole goes straight through (melee / bullets).
 local CUT_SOFT = {skin = true, lath = true, plank = true}
 
+-- One slightly uneven silhouette for both faces and the lath behind them.
+local function fist(x,y,r)
+	local pts={}
+	for i,k in ipairs({1,.94,1.08,.99,1.04,.91,1.02,1.07,.94,1,.93,1.06}) do
+		local a=i*math.pi/6
+		pts[i]=pt(x+r*k*math.cos(a),y+r*k*math.sin(a))
+	end
+	return pts
+end
+
 -- floors: every board is cut on its own, with ragged ends; the ceiling is one torn outline; the beams stay
-local function hole(data, pos, r, push, kinds, sphere)
+local function hole(data, pos, r, push, kinds, sphere, melee)
 	build(data)
 	kinds = kinds or CUT_SOFT
 	local lp = data.cf:PointToObjectSpace(pos)
@@ -1267,6 +1278,12 @@ local function hole(data, pos, r, push, kinds, sphere)
 				for _, col in ipairs(L.cols) do
 					local dc = math.max(0, math.abs(col.c - c0) - col.w / 2)
 					if dc < rr then
+						if melee then
+							local at=math.clamp(c0,col.c-col.w/2,col.c+col.w/2)
+							local lo,hi=GEOM.span(fist(cu,cv,rr),L.run=="v" and "x" or "y",at)
+							if lo then cut(data,L,col,lo,hi,push) end
+							continue
+						end
 						local half = math.sqrt(rr * rr - dc * dc) * (0.7 + math.random() * 0.6)
 						local r0, r1 = x0 - half, x0 + half
 						cut(data, L, col, r0, r1, push, sphere and 1 or nil)
@@ -1289,7 +1306,7 @@ local function hole(data, pos, r, push, kinds, sphere)
 			end
 			if rr > 0.1 then
 				local c = pt(cu, cv)
-				local pts = GEOM.torn(cu, cv, rr, math.clamp(math.floor(2 * math.pi * rr / 0.26), 11, 60), rr > 1 and 0.4 or 0.9)
+				local pts = melee and fist(cu,cv,rr) or GEOM.torn(cu, cv, rr, math.clamp(math.floor(2 * math.pi * rr / 0.26), 11, 60), rr > 1 and 0.4 or 0.9)
 				cutSkin(data, L, pts, c)
 				dropMarks(data, pts, L.side)
 				tornEdge(data, L, pts)
@@ -1302,7 +1319,7 @@ local function hole(data, pos, r, push, kinds, sphere)
 	setIntegrity(data)
 end
 
--- small through-hole in a plaster wall (melee, worn-out bullet spots), broken differently every time
+-- small through-hole in a plaster wall (melee, worn-out bullet spots), fixed outline for melee only
 -- clean: from a fist or a gun butt: so small that wood standing into it would block it
 local dropWeak
 local function punch(data, pos, r, push, clean)
@@ -1313,13 +1330,13 @@ local function punch(data, pos, r, push, clean)
 	local n = math.clamp(math.floor(2 * math.pi * r / 0.17), 11, 18)
 	for _, L in ipairs(data.layers) do
 		if L.kind == "skin" then
-			local pts = GEOM.torn(c.X, c.Y, L.side == dirT and r * 1.12 or r, n, 1) -- exit side a bit wider
+			local pts = clean and fist(c.X,c.Y,L.side == dirT and r*1.12 or r) or GEOM.torn(c.X, c.Y, L.side == dirT and r * 1.12 or r, n, 1) -- exit side a bit wider
 			cutSkin(data, L, pts, c)
 			dropMarks(data, pts, L.side)
 			tornEdge(data, L, pts)
 			if L.side == dirT then table.insert(data.holes, pts); clearSoot(data, pts) end
 		elseif L.kind == "lath" then
-			if clean then cutStrips(data, L, GEOM.torn(c.X, c.Y, r * 1.2, 11, 0.4), push, 0.02, nil, r * 0.22)
+			if clean then cutStrips(data, L, fist(c.X, c.Y, r * 1.2), push, 0, nil, 0)
 			else cutStrips(data, L, GEOM.torn(c.X, c.Y, r, 11, 0.7), push, r * 0.45) end
 		end
 	end
@@ -1332,21 +1349,22 @@ end
 -- different, so it reads as broken wood without anything spreading out over the plaster around it
 local function punchRim(data, u, v, r, side)
 	local W = D.WALL
+	local rng = Random.new(195)
 	for i = 1, 3 do
-		local dv = (math.random() * 1.5 - 0.75) * r
+		local dv = (rng:NextNumber() * 1.5 - 0.75) * r
 		local dir = i % 2 == 0 and 1 or -1 -- which way it points
 		local x = u - dir * math.sqrt(r * r - dv * dv)
-		local len = r * (0.12 + math.random() * 0.2)
+		local len = r * (0.12 + rng:NextNumber() * 0.2)
 		local hu, hv = x - dir * 0.05, v + dv
 		-- its root is in the plaster just outside the hole, so it goes when that goes (no floating chips, Mark)
 		if onSkin(data, side, hu, hv) then
 			local p = Instance.new("WedgePart")
 			p.Name = "Chip"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-			p.Size = Vector3.new(0.012 + math.random() * 0.02, r * (0.1 + math.random() * 0.16), len + 0.05); p.Material = Enum.Material.Wood
-			p.Color = W.Lath:Lerp(Color3.fromRGB(214,178,130), math.random() * 0.8)
-			local y, z = data.vA * (math.random() < 0.5 and 1 or -1), -data.uA * dir
-			p.CFrame = data.cf * CFrame.fromMatrix(data.uA * (x + dir * (len - 0.05) / 2) + data.vA * hv + data.tA * (side * (data.thick / 2 - 0.03 - math.random() * 0.06)), y:Cross(z), y, z)
-				* CFrame.Angles((math.random() - 0.5) * 0.4, (math.random() - 0.5) * 0.3, 0)
+			p.Size = Vector3.new(0.012 + rng:NextNumber() * 0.02, r * (0.1 + rng:NextNumber() * 0.16), len + 0.05); p.Material = Enum.Material.Wood
+			p.Color = W.Lath:Lerp(Color3.fromRGB(214,178,130), rng:NextNumber() * 0.8)
+			local y, z = data.vA * (rng:NextNumber() < 0.5 and 1 or -1), -data.uA * dir
+			p.CFrame = data.cf * CFrame.fromMatrix(data.uA * (x + dir * (len - 0.05) / 2) + data.vA * hv + data.tA * (side * (data.thick / 2 - 0.03 - rng:NextNumber() * 0.06)), y:Cross(z), y, z)
+				* CFrame.Angles((rng:NextNumber() - 0.5) * 0.4, (rng:NextNumber() - 0.5) * 0.3, 0)
 			p.Parent = data.decor
 			table.insert(data.marks, {part = p, u = hu, v = hv, side = side})
 		end
@@ -1356,7 +1374,7 @@ end
 local function holePart(pos, n, d, seed, hard)
 	seed = seed or math.random(1, 2 ^ 30)
 	local p = Instance.new("Part")
-	p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
+	p.Locked = true; p.Name = "BulletHole"; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
 	p.Transparency = 1
 	local cf, size, look = Art.place(pos, n, d, seed, hard)
 	p.Size = size; p.CFrame = cf
@@ -1626,10 +1644,25 @@ local function isSoft(p) return (p:GetAttribute("SoftPanel") or p:GetAttribute("
 -- kind: "bullet" | "melee". Returns true if the hit was on something breakable (for penetration).
 
 -- seed: the shooter's own number for this shot (see HoleArt.place)
-function D.Damage(part, pos, kind, dir, seed)
+function D.Damage(part, pos, kind, dir, seed, shooter)
 	if not part or not part.Parent then return false end
+	if part:GetAttribute("PropIndex") and (kind == "bullet" or kind == "melee") then
+		if part:GetAttribute("Bookshelf") then
+			local now=os.clock()
+			if now-(part:GetAttribute("PageTime") or -1)>.13 then
+				part:SetAttribute("PageTime",now)
+				part:SetAttribute("Pages",CFrame.new(pos)*CFrame.Angles(now,0,0))
+			end
+			return false
+		end
+		if not part:GetAttribute("Impact") then
+			part.CanCollide, part.CanQuery = false, false
+			part:SetAttribute("Impact", pos)
+		end
+		return false
+	end
 	if part:GetAttribute("GadgetPart") then -- placed gadgets (GadgetServer). Always false: a shot that went on would skip the 1.1 studs behind, wall included
-		if D.GadgetHit then D.GadgetHit(part, pos, kind, dir) end
+		if D.GadgetHit then D.GadgetHit(part, pos, kind, dir, shooter) end
 		return false
 	end
 	if isProtected(part) then D.spark(pos); return false end
@@ -1671,7 +1704,7 @@ function D.Damage(part, pos, kind, dir, seed)
 		if kind == "melee" then
 			local fx = sfx(pos, "WallPunch")
 			dust(fx, data.floor and D.WOOD or D.WALL.Plaster, 18, 0.5, 6)
-			if data.floor then hole(data, pos, MELEE_HOLE, push) else punch(data, pos, MELEE_HOLE, push, true) end
+			if data.floor then hole(data, pos, MELEE_HOLE, push,nil,nil,true) else punch(data, pos, MELEE_HOLE, push, true) end
 			if not data.floor then
 				local lp = data.cf:PointToObjectSpace(pos)
 				local dirT = (push:Dot(data.cf:VectorToWorldSpace(data.tA)) >= 0) and 1 or -1
@@ -1814,13 +1847,13 @@ function D.Blast(pos, radius, opts)
 		end
 	end
 	scorchFloor(pos, radius)
-	if D.GadgetBlast then D.GadgetBlast(pos, radius) end
+	if D.GadgetBlast then D.GadgetBlast(pos, radius, opts and opts.by) end
 	-- people
 	local seen = {}
 	for _, p in ipairs(opts and opts.noHurt and {} or workspace:GetPartBoundsInRadius(pos, radius * 2)) do
 		local m = p:FindFirstAncestorOfClass("Model")
 		local h = m and m:FindFirstChildOfClass("Humanoid")
-		if h and not seen[h] then
+		if h and not m:GetAttribute("Downed") and not seen[h] then
 			seen[h] = true
 			local root = m:FindFirstChild("HumanoidRootPart") or p
 			local d = (root.Position - pos).Magnitude
@@ -1852,7 +1885,7 @@ function D.Hurt(pos, e, by, gun, ahead)
 			if not workspace:Raycast(pos, to, rp) or head and not workspace:Raycast(pos, head.Position - pos, rp) then
 				local x = math.clamp((d - e.Full) / (e.Max - e.Full), 0, 1)
 				local dmg = e.Damage * (1 - x) ^ 2 * Fair.share(by, ch)
-				if dmg >= 1 then
+				if dmg >= 1 and not ch:GetAttribute("Downed") then
 					if by then h:SetAttribute("LastHitBy", by.UserId); h:SetAttribute("LastHitGun", gun); h:SetAttribute("LastHitHead", false) end
 					h:TakeDamage(dmg)
 				end
@@ -1955,7 +1988,7 @@ local SLICE = 0.03   -- studs per horizontal slice of the diagonal strokes
 -- this slat's part of the design. yOff = height of the mark centre above the slat centre; ph = slat height
 -- face: Back = slat local +Z = the builder's side, Front = the other side (canvas mirrored, so the same
 -- design lands in the same place: the X is centred and symmetric)
-local function paintSlat(p, design, yOff, ph, W, rng, face)
+local function paintSlat(p, design, yOff, ph, W, rng, face, shift)
 	local g = Instance.new("SurfaceGui")
 	g.Name = "Paint"; g.Face = face or Enum.NormalId.Back
 	g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; g.PixelsPerStud = PPS_PAINT
@@ -1963,7 +1996,7 @@ local function paintSlat(p, design, yOff, ph, W, rng, face)
 	local y0, y1 = -yOff - ph / 2, -yOff + ph / 2 -- the slat's band in mark coordinates
 	local count = 0
 	local function rect(x0, x1, ya, yb, col, tr)
-		x0, x1 = math.max(x0, -W / 2), math.min(x1, W / 2)
+		x0, x1 = math.max(x0 + shift, -W / 2), math.min(x1 + shift, W / 2)
 		ya, yb = math.max(ya, y0), math.min(yb, y1)
 		if x1 - x0 < 0.004 or yb - ya < 0.004 then return end
 		local f = Instance.new("Frame")
@@ -2032,8 +2065,10 @@ function D.BarricadeStart(slot, fromPos)
 	end
 	-- doorways leave one slat-height open along the bottom (drones / grenades); windows have no gap
 	local gap = slot:GetAttribute("DoorSlot") and 1 or 0
-	local pitch = H / (B.Planks + gap)
-	local bottom = centre - vW * (H/2) + vW * (pitch * gap)
+	-- A rolling drone sweeps up to .572 studs above the floor.
+	local clearance = gap == 1 and math.max(.68,H/(B.Planks+1)) or 0
+	local pitch = (H-clearance)/B.Planks
+	local bottom = centre - vW * (H/2) + vW * clearance
 	local m = Instance.new("Model"); m.Name = "Barricade"
 	m:SetAttribute("Up", vW); m:SetAttribute("MeleeHits", 0)
 	m:SetAttribute("Top", centre + vW * (H/2)); m:SetAttribute("Bottom", bottom)
@@ -2042,7 +2077,9 @@ function D.BarricadeStart(slot, fromPos)
 	local rng = Random.new()
 	local h0, s0, v0 = B.Color:ToHSV()
 	local areaH = pitch * B.Planks
-	local markS = math.min(W * B.MarkSize, areaH * 0.75) -- X size: about half the width on a doorway
+	local wide = W >= 7
+	local markS = math.min(W * (wide and .32 or B.MarkSize), areaH * .75)
+	local offsets = wide and {-W*.235, W*.235} or {0}
 	local markY = areaH * 0.52 -- X centre (from the bottom slat's bottom edge), a touch above the middle
 	local design, dTop, dBot = paintDesign(rng, markS, B)
 	local railW = math.clamp(W * 0.065, 0.2, 0.32)
@@ -2062,8 +2099,10 @@ function D.BarricadeStart(slot, fromPos)
 		-- the part of the X that crosses this slat
 		local yOff = markY - pitch * (i - 0.5) -- mark centre relative to this slat's centre
 		if -yOff + ph / 2 >= dBot and -yOff - ph / 2 <= dTop then -- the X on both faces (only rails/bolts are one-sided)
-			paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Back)
-			paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Front)
+			for _,offset in offsets do
+				paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Back, offset)
+				paintSlat(p, design, yOff, ph, W, rng, Enum.NormalId.Front, offset)
+			end
 		end
 		-- rails, bolts, joints, pegs (builder's side only)
 		local seg = segOfRow(row)
@@ -2186,14 +2225,14 @@ end
 function D.HitBarricade(part, pos, kind, push)
 	local B = D.BARRICADE
 	local m = part.Parent
-	glassBehind(pos, kind, push)
+	glassBehind(pos, kind=="hammer" and "melee" or kind, push)
 	local up = m:GetAttribute("Up") or Vector3.yAxis
-	if kind == "melee" then
+	if kind == "melee" or kind=="hammer" then
 		local fx = sfx(pos, "BarricadeMelee"); dust(fx, Color3.fromRGB(170,150,110), 14, 0.6, 8)
 		splinters(CFrame.new(pos), B.Color, 6, push)
 		local hits = (m:GetAttribute("MeleeHits") or 0) + 1
 		m:SetAttribute("MeleeHits", hits)
-		if hits >= B.MeleeHitsToClear then
+		if kind=="hammer" or hits >= B.MeleeHitsToClear then
 			for _, pl in ipairs(planksOf(m)) do D.HurtPlank(pl, math.huge, push) end
 			return
 		end
@@ -2540,7 +2579,7 @@ local function steelMark(part, pos, normal, dir, seed) -- a dent with a bright s
 end
 local plainMark = D.HardMark
 function D.HardMark(part, pos, normal, dir, seed)
-	if plankOf[part] or onWall[part] or part.Name == "BoltStar" then return end -- the plaster over a plate has its own bullet holes
+	if part:GetAttribute("PropIndex") or plankOf[part] or onWall[part] or part.Name == "BoltStar" then return end -- the plaster over a plate has its own bullet holes
 	if plateOf[part.Parent] then steelMark(part, pos, normal, dir, seed) else plainMark(part, pos, normal, dir, seed) end
 end
 -- marks made on the steel through the plaster, shown once the plaster over them is gone
@@ -2557,8 +2596,14 @@ local function showHits(wall, e)
 		end
 	end
 end
+function D.ReinforcementAt(p)
+	if not p then return nil end
+	local plank = plankOf[p]
+	local wall = plateOf[p.Parent] or (plank and plank.data.panel) or p
+	return onWall[wall] and wall or nil
+end
 local damage = D.Damage
-function D.Damage(part, pos, kind, dir, seed)
+function D.Damage(part, pos, kind, dir, seed, shooter)
 	if part and part.Name == "BoltStar" and plateOf[part.Parent] and dir and dir.Magnitude > 0 then -- an anchor's petals are thin: what's behind them gets it
 		local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.FilterDescendantsInstances = {part.Parent}
 		local hit = workspace:Raycast(pos - dir.Unit * 0.02, dir.Unit * 2, rp)
@@ -2568,10 +2613,10 @@ function D.Damage(part, pos, kind, dir, seed)
 	local info = part and plankOf[part]
 	local wall = info and info.data.panel or part
 	local e = wall and onWall[wall]
-	if not e then return damage(part, pos, kind, dir, seed) end
+	if not e then return damage(part, pos, kind, dir, seed, shooter) end
 	local steel = dir and dir.Magnitude > 0 and hitSteel(e, pos, dir.Unit)
 	steelWay = steel and -e.frame.ZVector or nil
-	local ok, soft = pcall(damage, part, pos, kind, dir, seed)
+	local ok, soft = pcall(damage, part, pos, kind, dir, seed, shooter)
 	steelWay = nil
 	if not ok then warn("Destruction: " .. tostring(soft)) end
 	if not steel then return soft end

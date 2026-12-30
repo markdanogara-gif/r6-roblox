@@ -88,8 +88,9 @@ local function setOffC4() -- a nitro cell you've thrown (GadgetServer); with non
 end
 
 UIS.InputBegan:Connect(function(i, gp)
-	if gp or blocked() then return end
-	if Binds.is(i, "Primary") then equip(gunTool(GUNS[1]))
+	if Binds.blocked(i, gp) or blocked() then return end
+	if Binds.is(i, "Swap") then equip(gunTool(GUNS[currentGun() == 1 and 2 or 1]))
+	elseif Binds.is(i, "Primary") then equip(gunTool(GUNS[1]))
 	elseif Binds.is(i, "Secondary") then equip(gunTool(GUNS[2]))
 	elseif L.BindFor(plr, "Breach") and Binds.is(i, L.BindFor(plr, "Breach")) then
 		if plr:GetAttribute("ChargePlanted") then detonate()
@@ -102,7 +103,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	end
 end)
 UIS.InputChanged:Connect(function(i, gp)
-	if gp or blocked() or i.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+	if gp or blocked() or i.UserInputType ~= Enum.UserInputType.MouseWheel or Binds.look("MouseScroll")==0 then return end
 	local cur = currentGun() or 0
 	local n = #GUNS
 	local nxt = (i.Position.Z < 0) and (cur % n) + 1 or ((cur - 2) % n) + 1

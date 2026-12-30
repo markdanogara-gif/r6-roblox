@@ -5,11 +5,11 @@ local M = {}
 M.TEAM_SIZE = 5
 M.LOBBY_SIZE = 10 -- the host and nine more, spectators included
 M.HOME = "Umbra" -- what stands when there's no match: Clear House is played in it
-M.MAPS = {Umbra = "Umbra Observatory", House = "Test House"}
+M.MAPS = {Umbra = "Umbra Observatory"}
 
 -- {key, name, what each choice is worth, what it's called, the default}
 M.SETTINGS = {
-	{"Map", "Map", {"Umbra", "House"}, {"Umbra Observatory", "Test House"}, "Umbra"},
+	{"Map", "Map", {M.HOME}, {M.MAPS[M.HOME]}, M.HOME},
 	{"Site", "Bomb site", {"Vote", "Turn", "Random"}, {"Defenders choose", "Takes turns", "Random"}, "Vote"},
 	{"Rounds", "Rounds", {2, 4, 6, 8, 10, 12}, {"2", "4", "6", "8", "10", "12"}, 6},
 	{"SwapEvery", "Swap sides", {"Half", 1, 2}, {"At half time", "Every round", "Every 2 rounds"}, "Half"},

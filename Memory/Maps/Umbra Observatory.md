@@ -2,6 +2,8 @@
 
 The beta's one map: a black stone observatory on a sea cliff under a red eclipse. Original, and Mark likes the concept, so keep it. To change it, see [[Umbra Build]].
 
+The three attacker approaches have 14-stud high breakwaters, longer returns, offset concrete wings, planted cover and pole cameras 19.2 studs above local ground. MapLook loads UmbraLandscape on the client. It replaces the fallback sky panels, bare pines and ball crowns with a gradient dome, layered ridges, wooded banks and varying fir meshes in 96 uneven stands. Keep the original collision trunks. The enclosed range is at X 600, with respawning targets at 5, 10, 15 and 30 metres. Geometry lives in build_game.py, deployment and targets in TestGround.
+
 **Layout:** basement, ground and top floors in the main building. A tower joins by a sky bridge (top), a drain tunnel (basement) and the courtyard. In the middle is a round hall with a giant brass telescope, a curved stair and an open ring.
 
 | Floor | Bomb sites (A / B) | Other rooms |

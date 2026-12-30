@@ -158,6 +158,7 @@ PPS.PromptButtonHoldBegan:Connect(function(pr)
 end)
 PPS.PromptButtonHoldEnded:Connect(function(pr) if pr.Name == "ReinforcePrompt" then drop() end end)
 PPS.PromptTriggered:Connect(function(pr) if pr.Name == "ReinforcePrompt" then drop() end end)
+PPS.PromptHidden:Connect(function(pr) if hold and pr.Parent == hold.att then drop() end end)
 
 -- The prompt sits where you're looking on the wall or hatch, not in its middle: up close, and crouched most of all, the middle is
 -- off the screen, and a prompt off the screen can't be used. Not offered lying down or from under a hatch.
@@ -165,6 +166,7 @@ local prompts = {} -- prompt -> how far it reaches
 local function known(d)
 	if d:IsA("ProximityPrompt") and d.Name == "ReinforcePrompt" and not prompts[d] then
 		prompts[d] = d.MaxActivationDistance
+		d.MaxActivationDistance = 0
 		d.Destroying:Once(function() prompts[d] = nil end)
 	end
 end
@@ -177,7 +179,11 @@ RunService.Heartbeat:Connect(function()
 	for pr, far in pairs(prompts) do
 		local att = pr.Parent
 		local part = att and att.Parent
-		if part and part:IsA("BasePart") and pr.Enabled and (part.Position - root.Position).Magnitude < 14 then
+		if part and part:IsA("BasePart") and pr.Enabled then
+			if (part.Position - root.Position).Magnitude >= 14 then
+				if pr.MaxActivationDistance ~= 0 then pr.MaxActivationDistance = 0 end
+				continue
+			end
 			local hatch = part:GetAttribute("Hatch")
 			local cf, s = part.CFrame, part.Size
 			local o, d = cf:PointToObjectSpace(eye.Position), cf:VectorToObjectSpace(eye.LookVector)
@@ -185,9 +191,16 @@ RunService.Heartbeat:Connect(function()
 			local side = o[n] >= 0 and 1 or -1
 			local t = math.abs(d[n]) > 0.05 and (side * s[n] / 2 - o[n]) / d[n] or 0
 			local p = t > 0 and t < 12 and o + d * t or o
+			if not hatch then
+				p = Plate.WallTarget(part, eye.Position, eye.LookVector)
+				if not p or not Plate.WallTarget(part, root.Position, root.CFrame.LookVector) then
+					if pr.MaxActivationDistance ~= 0 then pr.MaxActivationDistance = 0 end
+					continue
+				end
+			end
 			local function on(k) return k == n and side * s[k] / 2 or math.clamp(p[k], -s[k] / 2 + 0.3, s[k] / 2 - 0.3) end
 			att.Position = V(on("X"), on("Y"), on("Z"))
-			local reach = (not Loadouts.CanFortify(plr) or _G.MechStance and _G.MechStance() == "Prone" or hatch and root.Position.Y < part.Position.Y) and 0 or far
+			local reach = ((plr:GetAttribute("ReinforcementsLeft") or 0) == 0 or not Loadouts.CanFortify(plr) or _G.MechStance and _G.MechStance() == "Prone" or hatch and root.Position.Y < part.Position.Y) and 0 or far
 			if pr.MaxActivationDistance ~= reach then pr.MaxActivationDistance = reach end
 		end
 	end
@@ -246,7 +259,7 @@ RunService:BindToRenderStep("Reinforce", Enum.RenderPriority.Camera.Value + 8, f
 			h.o, h.hatch = o, m:GetAttribute("Hatch") == true
 			local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 			local l = root and o.frame:PointToObjectSpace(root.Position) or Vector3.zero
-			h.x = o.w > 10 and (l.X < 0 and -1 or 1) * (o.w - 0.3) / 4 or 0
+			h.x = o.w > Plate.DOUBLE_WIDTH and (l.X < 0 and -1 or 1) * (o.w - 0.3) / 4 or 0
 			h.eye = h.hatch and o.h / 2 or h.crouched and 4.69 or math.clamp(workspace.CurrentCamera.CFrame.Position.Y - (o.frame.Position.Y - o.h / 2), 1, 5)
 			h.to = root and spot(h, o, root)
 			h.from = root and root.Position; h.moved = os.clock()

@@ -21,7 +21,7 @@
 -- and walk is in MatchBots; how good they are is Rules.BOT.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
-local PPS = game:GetService("ProximityPromptService")
+local panelLocked = require(script.Parent:WaitForChild("Destruction")).PanelLocked
 local CS = game:GetService("CollectionService")
 local Rules = require(script.Parent:WaitForChild("MatchRules"))
 local Maps = require(script.Parent:WaitForChild("MatchMap"))
@@ -33,6 +33,12 @@ local Sfx = require(RS:WaitForChild("Sfx"))
 local CFG = Rules.CFG
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local Score = RS.HUD:WaitForChild("Score")
+local function award(player, points, reason)
+	if MS:GetAttribute("Mode") == "Match" then
+		player:SetAttribute("MatchPoints", (player:GetAttribute("MatchPoints") or 0) + points)
+	end
+	Score:FireClient(player, points, reason)
+end
 local remotes = RS:WaitForChild("MechRemotes")
 local event = remotes:FindFirstChild("Match")
 if not event then event = Instance.new("RemoteEvent"); event.Name = "Match"; event.Parent = remotes end
@@ -121,6 +127,7 @@ end
 
 -- ===== the defuser =====
 local function clearDropped()
+	MS:SetAttribute("CaseDropped",nil)
 	if round.dropped then round.dropped:Destroy(); round.dropped = nil end
 end
 local function giveDefuser(who) -- a player, or a bot's model
@@ -145,6 +152,7 @@ local function dropDefuser(pos)
 	end)
 	m.Parent = round.folder
 	round.dropped = m
+	MS:SetAttribute("CaseDropped",true)
 	for _, p in ipairs(teamPlayers(teamOf("Attack"))) do event:FireClient(p, "DefuserDropped") end
 end
 
@@ -207,16 +215,18 @@ local function defuserPlanted(bomb, at, by)
 	for _, b in ipairs(r.bombs) do b.plantPrompt:Destroy() end
 	local m, base = Props.defuser(at, "Armed", CFG.Defuser)
 	base:SetAttribute("Label", "D")
+	base:SetAttribute("Armed",true)
+	base:SetAttribute("VisibleTo","Attack")
 	CS:AddTag(base, "HUDObjective")
 	m.Parent = r.folder
 	r.device = m
 	setPhase("Planted", CFG.Defuser)
 	event:FireAllClients("Planted", bomb.label)
 	Sfx.Play("DefuserSet", base)
-	if by then Score:FireClient(by, 100, "Defuser Planted") end
+	if by then award(by, 100, "Defuser Planted") end
 
 	-- disabling: a defender holds Interact on the planted defuser
-	local pr = prompt(base, "DefuserDisable", "Disable defuser", CFG.Disable)
+	local pr = prompt(base, "DefuserDisable", "Destroy defuser", CFG.Disable)
 	pr.MaxActivationDistance = 5 -- right beside it
 	local hold
 	local function stop(plr)
@@ -225,6 +235,13 @@ local function defuserPlanted(bomb, at, by)
 	pr.PromptButtonHoldBegan:Connect(function(plr)
 		stop(plr) -- (pressed again right after letting go)
 		if hold or round ~= r or r.over or not r.living[plr] or not isUp(plr.Character) or plr:GetAttribute("MatchRole") ~= "Defense" then return end
+		local root=rootOf(plr.Character)
+		if not root or (root.Position-base.Position).Magnitude>5.5 then return end
+		local params=RaycastParams.new()
+		params.FilterDescendantsInstances={plr.Character,m}
+		params.RespectCanCollide=true
+		if workspace:Raycast(root.Position,base.Position-root.Position,params) then return end
+		base:SetAttribute("VisibleTo",nil)
 		hold = {plr = plr, t0 = os.clock(), char = plr.Character}
 		working(hold.char, "Disable", facing(m, plr.Character))
 		plr:SetAttribute("MatchBusy", true)
@@ -236,10 +253,12 @@ local function defuserPlanted(bomb, at, by)
 	end)
 	pr.Triggered:Connect(function(plr)
 		if not hold or hold.plr ~= plr or round ~= r or r.over or not r.living[plr] then return end
-		if os.clock() - hold.t0 < CFG.Disable * 0.9 then return end
+		local root = rootOf(plr.Character)
+		if not root or not isUp(plr.Character) or hold.char~=plr.Character or (root.Position-base.Position).Magnitude>5.5
+			or os.clock()-hold.t0 < CFG.Disable-.15 then return end
 		stop(plr)
 		r.disabled = true; m:SetAttribute("State", "Dead")
-		Score:FireClient(plr, 100, "Defuser Disabled")
+		award(plr, 100, "Defuser Disabled")
 	end)
 	r.stopDisable = stop
 
@@ -257,7 +276,7 @@ local function buildBombs(site)
 	for _, b in ipairs(site.bombs) do
 		local m, core = Props.bomb(b.at, b.label) -- its back to the wall, the control box to the room
 		core:SetAttribute("Label", b.label)
-		core:SetAttribute("VisibleTo", "Defense") -- attackers find out where the bombs are when prep ends
+		core:SetAttribute("VisibleTo", "Defense") -- revealed to attackers on discovery
 		core:SetAttribute("ZonePos", b.zone.Position)
 		CS:AddTag(core, "HUDObjective")
 		local pr = prompt(core, "DefuserPlant", "Plant defuser", CFG.Plant)
@@ -377,11 +396,11 @@ function Downed.onDown(char)
 		local medic, t0 = Downed.medicOf(char)
 		if not medic or medic ~= who.Character or r.over or os.clock() - t0 < Downed.REVIVE * 0.9 then return end
 		Downed.up(char)
-		Score:FireClient(who, 50, "Teammate Revived")
+		award(who, 50, "Teammate Revived")
 	end)
 	local hum = humOf(char)
 	local by = Players:GetPlayerByUserId(hum:GetAttribute("LastHitBy") or 0)
-	if by and by:GetAttribute("MatchRole") ~= roleOfChar(char) then Score:FireClient(by, 50, "Enemy Injured") end
+	if by and by:GetAttribute("MatchRole") ~= roleOfChar(char) then award(by, 50, "Enemy Injured") end
 	publishRosters()
 end
 function Downed.onStop(medic) -- hands free again
@@ -432,11 +451,18 @@ local function spawnPlayer(plr, cf, frozen)
 	local root = char and char:WaitForChild("HumanoidRootPart", 5)
 	if not hum or not root or not round or not plr.Parent then return end
 	task.wait() -- let the engine finish its own spawn placement first
-	char:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3.1, 0)) * cf.Rotation)
+	local floor = groundAt(cf.Position)
+	char:PivotTo(CFrame.new(floor + Vector3.new(0, 3.1, 0)) * cf.Rotation)
 	root.Anchored = frozen == true
 	event:FireClient(plr, "Face", cf.LookVector) -- the first-person camera keeps its old direction otherwise
 	round.living[plr] = true
+	match.participants[plr] = plr:GetAttribute("HUDTeam")
 	hum.Died:Connect(function() if plr.Character == char then playerOut(plr) end end)
+	local room = MS:GetAttribute("Room")
+	if frozen and plr:GetAttribute("MatchRole") == "Attack" and (room == "Custom" or room == "Ranked")
+		and MS:GetAttribute("Phase") == "Prep" then
+		_G.Gadgets.prepDrone(plr, floor, cf.Rotation)
+	end
 end
 local function spawnPlayers(list, spotOf, frozen) -- spotOf(player, number in the list) -> where they start
 	local left = 0
@@ -667,14 +693,16 @@ local function playRound()
 	setPhase("Pick", CFG.Pick)
 	setPool(0)
 	publishRosters()
-	local shown = os.clock()
+	local allReadyAt
 	runClock(r, CFG.Pick, function(left)
 		if left <= 0 then return true end
 		local waiting, playing = false, false
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p:GetAttribute("MatchRole") then playing = true; waiting = waiting or not p:GetAttribute("Ready") end
 		end
-		return playing and not waiting and os.clock() - shown > 1
+		if not playing or waiting then allReadyAt = nil; return false end
+		allReadyAt = allReadyAt or os.clock()
+		return os.clock() - allReadyAt >= 2 -- let the last player see the lineup within the pick clock
 	end)
 	if match.stop then return end
 
@@ -716,11 +744,40 @@ local function playRound()
 		return foes
 	end)
 
+	local lastLook = 0
+	local function discover()
+		if os.clock()-lastLook < .2 then return end
+		lastLook=os.clock()
+		local function check(part,eye,source)
+			if not part:GetAttribute("VisibleTo") then return end
+			local delta=part.Position-eye.Position
+			if delta.Magnitude>65 or (delta.Magnitude>6 and eye.LookVector:Dot(delta.Unit)<.35) then return end
+			local params=RaycastParams.new()
+			params.FilterDescendantsInstances={source}
+			local hit=workspace:Raycast(eye.Position,delta,params)
+			if not hit or hit.Instance:IsDescendantOf(part.Parent) then part:SetAttribute("VisibleTo",nil) end
+		end
+		local function look(cf,source)
+			if r.device then check(r.device.PrimaryPart,cf,source)
+			else for _,bomb in ipairs(r.bombs) do check(bomb.core,cf,source) end end
+		end
+		local role=r.device and "Defense" or "Attack"
+		for p in pairs(r.living) do
+			local char=p.Character
+			if p:GetAttribute("MatchRole")==role and isUp(char) and char:FindFirstChild("Head") then look(char.Head.CFrame,char) end
+		end
+		if not r.device then
+			for _,m in ipairs(CS:GetTagged("ObsCam")) do
+				if m:GetAttribute("Gadget")=="Drone" and m.PrimaryPart and m:IsDescendantOf(workspace) and not m:GetAttribute("Disabled") and not m:GetAttribute("Dead") then look(m.PrimaryPart.CFrame,m) end
+			end
+		end
+	end
 	runClock(r, CFG.Prep, function(left)
+		discover()
 		return left <= 0 or countAlive("Attack") == 0 or countAlive("Defense") == 0
 	end)
 	if match.stop then return end
-	for _, b in ipairs(r.bombs) do b.core:SetAttribute("VisibleTo", nil) end
+
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p:GetAttribute("MatchFrozen") then
 			local root = rootOf(p.Character)
@@ -734,6 +791,7 @@ local function playRound()
 
 	local winRole, reason
 	runClock(r, CFG.Action, function(left)
+		discover()
 		if #r.sideBots.Attack > 0 then botAttackers(r) end
 		if #r.sideBots.Defense > 0 then botDefenders(r) end
 		winRole, reason = Rules.winner({
@@ -746,6 +804,7 @@ local function playRound()
 	if match.stop then return end
 
 	r.over = true
+	MS:SetAttribute("CaseDropped",nil)
 	Downed.clear()
 	for p in pairs(r.living) do r.stopPlant(p); if r.stopDisable then r.stopDisable(p) end end
 	if r.botPlant then working(r.botPlant.bot, nil); r.botPlant = nil end
@@ -753,6 +812,7 @@ local function playRound()
 	for _, d in ipairs(folder:GetDescendants()) do if d:IsA("ProximityPrompt") then d:Destroy() end end
 	local winTeam = teamOf(winRole)
 	match.score[winTeam] += 1
+	MS:SetAttribute("RoundWinners", (MS:GetAttribute("RoundWinners") or "") .. winTeam:sub(1, 1))
 	MS:SetAttribute("BlueScore", match.score.Blue); MS:SetAttribute("OrangeScore", match.score.Orange)
 	setPhase("RoundEnd", 0)
 	MS:SetAttribute("Status", string.upper(reason))
@@ -794,13 +854,23 @@ local function watchTeams(m) -- everybody gone: over. Ranked: a team that stays 
 	end
 end
 local function runMatch(settings, options)
+	MS:SetAttribute("CaseDropped",nil)
 	Rules.apply(settings)
-	match = {round = 0, score = {Blue = 0, Orange = 0}, map = Maps.load(), options = options}
+	match = {round = 0, score = {Blue = 0, Orange = 0}, map = Maps.load(), options = options, participants = {}}
 	local m = match
 	Players.CharacterAutoLoads = false -- one life per round
 	placeholders = CS:GetTagged("HUDObjective")
 	for _, p in ipairs(placeholders) do CS:RemoveTag(p, "HUDObjective") end
-	for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("MatchKills", 0); p:SetAttribute("MatchDeaths", 0) end
+	for _, p in ipairs(Players:GetPlayers()) do
+		for _, stat in ipairs({"MatchKills", "MatchDeaths", "MatchAssists", "MatchPoints"}) do p:SetAttribute(stat, 0) end
+	end
+	MS:SetAttribute("RoundWinners", "")
+	MS:SetAttribute("BoardMode", options and options.ranked and "RANKED" or "CUSTOM")
+	local sides = {}
+	for i = 1, CFG.Rounds + (CFG.Overtime and 3 or 0) do
+		sides[i] = Rules.blueRole(i):sub(1, 1)
+	end
+	MS:SetAttribute("RoundSides", table.concat(sides))
 	MS:SetAttribute("BlueScore", 0); MS:SetAttribute("OrangeScore", 0)
 	MS:SetAttribute("FriendlyFire", CFG.FriendlyFire)
 	MS:SetAttribute("Sites", CFG.Site == "Vote" and names(m.map.sites) or nil)
@@ -817,6 +887,7 @@ local function runMatch(settings, options)
 	end
 	winner = m.forfeit or winner
 	if winner and not m.empty then
+		if options.onComplete and not m.stop then options.onComplete(winner, m.participants) end
 		MS:SetAttribute("WinScore", nil)
 		setPhase("MatchEnd", 0)
 		event:FireAllClients("MatchEnd", winner, m.score.Blue, m.score.Orange, m.forfeit ~= nil)
@@ -884,8 +955,8 @@ do
 end
 
 -- the defending team shares one pool of reinforcements (MechanicsServer refuses holds when it's empty)
-PPS.PromptTriggered:Connect(function(pr, plr)
-	if not match or pr.Name ~= "ReinforcePrompt" or plr:GetAttribute("MatchRole") ~= "Defense" then return end
+panelLocked.Event:Connect(function(plr)
+	if not match or plr:GetAttribute("MatchRole") ~= "Defense" then return end
 	setPool(math.max(0, (MS:GetAttribute("TeamReinforcements") or 0) - 1))
 end)
 

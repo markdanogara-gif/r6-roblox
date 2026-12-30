@@ -101,6 +101,234 @@ end
 
 -- ===== opening, closing, changing view =====
 local open, cur = false, nil
+local held, raised, fired, holder
+local function stowAbility()
+	held,holder,_G.AbilityHeld=nil,nil,nil
+end
+-- The ability HUD stays visible on Titch's drone feed.
+do
+	local ability = remotes:WaitForChild("OperatorAbility")
+	local roster = require(RS:WaitForChild("Loadouts")).ById
+	local layer = Instance.new("ScreenGui")
+	layer.Name, layer.ResetOnSpawn, layer.DisplayOrder = "OperatorAbility",false,22
+	layer.Parent = plr.PlayerGui
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint, label.Position = Vector2.new(1,1),UDim2.new(.97,0,.78,0)
+	label.Size = UDim2.fromOffset(260,34)
+	label.Font, label.TextSize = Enum.Font.GothamBold,14
+	label.BackgroundColor3, label.BackgroundTransparency = Color3.fromRGB(15,22,32),.18
+	label.BorderSizePixel, label.Visible, label.Parent = 0,false,layer
+	local note, untilTime = "",0
+	ability.OnClientEvent:Connect(function(reason) note,untilTime = reason,os.clock()+1.6 end)
+	local function current()
+		local c = plr.Character
+		local op = c and roster[c:GetAttribute("OperatorReady")]
+		if not op or plr:GetAttribute("InMenu") or plr:GetAttribute("MatchFrozen") or c:GetAttribute("Downed")
+			or not c:FindFirstChildOfClass("Humanoid") or c.Humanoid.Health <= 0 then return end
+		if open then
+			if op.Id ~= "Titch" or not cur or not cur:GetAttribute("Laser") or cur:GetAttribute("Owner") ~= plr.UserId then return end
+		elseif _G.MechMenuOpen then return end
+		return op,c
+	end
+	UIS.InputBegan:Connect(function(input,processed)
+		if Binds.blocked(input,processed) or UIS:GetFocusedTextBox() then return end
+		local op,c=current()
+		if not op then stowAbility() return end
+		local use=input.UserInputType==Enum.UserInputType.MouseButton1 or input.KeyCode==Enum.KeyCode.ButtonX
+		if open then
+			if use or input.KeyCode==Enum.KeyCode.ButtonR2 then ability:FireServer(cam.CFrame.LookVector,cur) end
+			return
+		end
+		if Binds.is(input,"Ability") then
+			if held then stowAbility() return end
+			if _G.GadgetOut or _G.GadgetBusy or _G.GunFlipping or Melee.State() or plr:GetAttribute("ThrowAim") or plr:GetAttribute("MatchBusy") then return end
+			held,holder,raised,fired=op.Id,c,os.clock(),-9
+			_G.AbilityHeld=true
+			if _G.MechStopSprint then _G.MechStopSprint() end
+		elseif held and use then
+			if holder~=c or held~=op.Id or _G.GadgetOut or plr:GetAttribute("ThrowAim") then stowAbility() return end
+			fired=os.clock()
+			ability:FireServer(cam.CFrame.LookVector)
+		elseif held and (Binds.is(input,"Primary") or Binds.is(input,"Secondary") or (Binds.gamepad(input) and Binds.is(input,"Swap")) or Binds.is(input,"Drone") or Binds.is(input,"DroneThrow") or Binds.is(input,"Melee")) then
+			stowAbility()
+		end
+	end)
+	plr.CharacterRemoving:Connect(stowAbility)
+	local nextDraw = 0
+	RunService.Heartbeat:Connect(function()
+		if os.clock() < nextDraw then return end
+		nextDraw = os.clock()+.1
+		local op,c = current()
+		if held and (not op or holder~=c or op.Id~=held or open or _G.GadgetOut or plr:GetAttribute("ThrowAim") or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") or Melee.State()) then stowAbility() end
+		label.Visible = op ~= nil and (open or os.clock()<untilTime)
+		if not op then return end
+		local left = c:GetAttribute("AbilityUses") or 0
+		local waitFor = math.ceil((c:GetAttribute("AbilityNext") or 0)-workspace:GetServerTimeNow())
+		local suffix = left == 0 and "EMPTY" or waitFor > 0 and waitFor.."s" or tostring(left)
+		label.TextColor3 = left>0 and waitFor<=0 and Color3.fromRGB(255,195,95) or Color3.fromRGB(180,186,196)
+		if c:GetAttribute("RemoteReady") then suffix = "DETONATE" end
+		if op.Id == "Titch" and not open then suffix = tostring(2-(c:GetAttribute("LaserUsed") or 0)).." LEFT" end
+		local action=op.Ability
+		if open then
+			local shots=cur:GetAttribute("ZapAmmo") or 0
+			local recharge=math.ceil((cur:GetAttribute("ZapReady") or 0)-workspace:GetServerTimeNow())
+			action="LASER"
+			suffix=shots.."/2"..(recharge>0 and "  +"..recharge.."s" or "")
+			label.TextColor3=shots>0 and Color3.new(1,1,1) or Color3.fromRGB(255,160,90)
+		end
+		label.Text = os.clock()<untilTime and note or string.format("[%s]  %s  /  %s",Binds.usingPad() and "X" or "LMB",action,suffix)
+	end)
+end
+-- First-person operator gear and shared action visuals.
+do
+	local Arms=require(Guns:WaitForChild("Arms"))
+	local Near=require(Guns:WaitForChild("Near"))
+	local hands,rig,key,localParts
+	local prefabs={Titch="Drone",Forge="HardBreach",Hush="Smoke",Vapor="Smoke",Fume="Smoke",Vega="EMP",Rookery="Alarm",Null="Alarm"}
+	local active = {}
+	local function equipment(id)
+		local model = Instance.new("Model")
+		model.Name = id.."Equipment"
+		local function plate(x,y,z,w,h,d,color)
+			local p = Instance.new("Part")
+			p.Size,p.CFrame,p.Color = V(w,h,d),CF(x,y,z),color
+			p.Anchored,p.CanQuery,p.CanCollide,p.CanTouch = true,false,false,false
+			p.Material,p.Parent = Enum.Material.Metal,model
+			return p
+		end
+		local steel,black,gold = Color3.fromRGB(61,73,79),Color3.fromRGB(24,30,34),Color3.fromRGB(248,179,52)
+		local kind=prefabs[id]
+		if kind then
+			local prop,list=Gd.Build(kind,true)
+			Gd.Pose(kind,list,CF(),1)
+			prop.Parent=model
+		elseif id=="Relay" or id=="Patch" then
+			local white=Color3.fromRGB(215,222,216)
+			local teal=Color3.fromRGB(39,212,183)
+			plate(0,0,0,.21,.22,1.03,white)
+			plate(0,-.12,0,.23,.1,.88,black)
+			plate(0,-.34,.25,.18,.45,.25,black)
+			plate(0,.13,-.05,.13,.11,.61,teal).Material=Enum.Material.Neon
+			plate(0,.14,.28,.18,.17,.12,steel)
+			plate(0,0,-.56,.16,.16,.15,black)
+			for _,s in {-1,1} do
+				plate(s*.11,0,.19,.02,.14,.04,teal)
+				plate(s*.11,0,.19,.02,.04,.14,teal)
+			end
+		elseif id=="Kiln" or id=="Bastion" then
+			plate(0,0,0,1.2,1.42,.18,black)
+			for i=-2,2 do plate(0,i*.25,.1,1.13,.226,.09,steel) end
+			for _,s in {-1,1} do
+				plate(s*.39,0,.16,.1,1.4,.04,black)
+				plate(s*.39,.43,.19,.13,.1,.03,gold)
+			end
+			plate(0,.1,.19,.35,.46,.09,black)
+			plate(0,.18,.245,.23,.095,.02,gold).Material=Enum.Material.Neon
+		elseif id=="Static" or id=="Dynamo" or id=="Trace" or id=="Remote" then
+			local w=id=="Remote" and .36 or .83
+			plate(0,0,0,w,.53,.31,black)
+			plate(0,.08,.16,w*.78,.19,.025,steel)
+			plate(0,.08,.18,w*.52,.06,.02,gold).Material=Enum.Material.Neon
+			for i=1,(id=="Static" and 4 or 1) do
+				plate(w*(i-1)*.25-w*.37,.41,0,.035,.45,.035,steel)
+			end
+			for i=-1,1 do plate(i*.08,-.11,.17,.06,.06,.035,gold) end
+		elseif id=="Flare" then
+			plate(0,-1.78,0,2.64,2.65,.17,steel)
+			plate(0,.59,0,2.64,.27,.17,black)
+			plate(0,0,0,2.44,.92,.06,Color3.fromRGB(124,163,186)).Transparency=.84
+			for _,s in {-1,1} do
+				plate(s*1.26,-1.18,0,.18,3.86,.24,black)
+				plate(s*1.1,-1.82,-.1,.06,2.34,.05,gold)
+			end
+			plate(0,-.95,-.12,1.86,.68,.16,black)
+			for i=-2,2 do for j=0,1 do
+				plate(i*.34,-.82-j*.27,-.21,.25,.18,.06,Color3.fromRGB(213,228,223)).Material=Enum.Material.Neon
+			end end
+		elseif id=="Crag" then
+			plate(0,0,0,.135,2.75,.135,steel)
+			plate(0,-.76,0,.16,1,.16,black)
+			plate(0,1.27,0,.44,.48,1.06,black)
+			plate(0,1.27,0,.46,.5,.21,gold)
+		else
+			plate(0,0,0,.42,.41,1.55,steel)
+			plate(0,-.31,.36,.17,.47,.22,black)
+			plate(0,0,-.74,.45,.44,.13,gold)
+		end
+		model.WorldPivot=CF()
+		model.Parent=workspace
+		return model
+	end
+	RunService:BindToRenderStep("OperatorEquipment",Enum.RenderPriority.Camera.Value+8,function()
+		local now=workspace:GetServerTimeNow()
+		local id=held and (holder:GetAttribute("RemoteReady") and "Remote" or held)
+		if key~=id then
+			if hands then hands:Destroy() end
+			hands,rig,key,localParts=nil,nil,id,nil
+			if id then
+				hands=equipment(id)
+				hands.Parent=cam
+				localParts={}
+				for _,p in hands:GetDescendants() do
+					if p:IsA("BasePart") then
+						p.CastShadow=false
+						localParts[p]=p.CFrame
+					end
+				end
+				local armsModel=Instance.new("Model",cam)
+				armsModel.Name="AbilityArms"
+				hands.Destroying:Connect(function() armsModel:Destroy() end)
+				rig=Arms.New(armsModel)
+			end
+		end
+		if hands then
+			local lift=math.clamp(1-(os.clock()-raised)/.22,0,1)^2
+			local use=math.sin(math.clamp((os.clock()-fired)/.32,0,1)*math.pi)
+			local mat=id=="Kiln" or id=="Bastion"
+			local pistol=id=="Relay" or id=="Patch"
+			local shield=id=="Flare"
+			local x,y,z=.38,-.47,-1.38
+			if mat then x,y,z=.26,-.65,-1.83
+			elseif shield then x,y,z=0,0,-1.24
+			elseif id=="Crag" then x,y,z=.72,-.65,-1.43 end
+			local pose=cam.CFrame*CF(x,y-lift+use*.06,z+use*(pistol and .13 or -.34))
+				*ANG(id=="Crag" and -1.35*use or pistol and .17*use or -.08,.1,id=="Crag" and -.24 or -.04)
+			-- Reapply the original transforms before Near scales the gear against a wall.
+			for part,offset in localParts do part.CFrame=pose*offset end
+			for _,side in {-1,1} do
+				local grip=mat and CF(side*.6,-.28,.09) or shield and CF(side*.65,-.8,.24)
+					or id=="Crag" and CF(0,side==1 and -.47 or .15,0)
+					or pistol and CF(.015*side,-.3,side==1 and .26 or .12)
+					or CF(side*.19,-.12,.09)
+				Arms.Pose(rig,side,"Hold",pose*grip*ANG(-.16,.08*side,-.15*side),Arms.Shoulder(cam.CFrame,side))
+			end
+			Near.Shrink(hands)
+			Near.Shrink(rig.parent)
+		end
+		for char,model in active do
+			if not char.Parent then model:Destroy(); active[char]=nil end
+		end
+		for _,p in Players:GetPlayers() do
+			local c=p.Character
+			local head=c and c:FindFirstChild("Head")
+			if not c then continue end
+			local id=c:GetAttribute("OperatorReady")
+			local t=now-(c:GetAttribute("StrikeTime") or -10)
+			local guard=id=="Flare" and (c:GetAttribute("GuardUntil") or 0)>now
+			local show=not (p==plr and hands) and head and not c:GetAttribute("Downed") and c:FindFirstChildOfClass("Humanoid") and c:FindFirstChildOfClass("Humanoid").Health>0
+				and (guard or (id=="Crag" or id=="Kestrel") and t<.45)
+			if not show then
+				if active[c] then active[c]:Destroy(); active[c]=nil end
+				continue
+			end
+			local model=active[c] or equipment(id)
+			active[c]=model
+			local base=p==plr and not open and cam.CFrame or head.CFrame
+			local pose=guard and CF(0,0,-1.24) or id=="Crag" and CF(.63,-.54,-1.25)*ANG(-1.3*math.sin(math.min(1,t/.36)*math.pi),0,-.24) or CF(.36,-.45,-1.5)
+			model:PivotTo(base*pose)
+		end
+	end)
+end
 local scan -- set below
 local look = {} -- view -> {yaw, pitch}
 local saved = {}
@@ -136,6 +364,10 @@ local function helpText()
 	local l = Binds.label
 	local mine = cur and cur:GetAttribute("Gadget") == "Drone" and cur:GetAttribute("Owner") == plr.UserId
 	help.Text = (mine and ("WASD drive   ·   hold " .. l("Sprint") .. " boost   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   " .. "hold " .. l("Grenade") .. " scan   ·   " .. l("Ping") .. " ping   ·   " .. l("Drone") .. " leave"
+	if Binds.usingPad() then
+		help.Text = (mine and ("LS drive · " .. l("Sprint") .. " boost · " .. l("Vault") .. " hop · ") or "")
+			.. l("PreviousView") .. " / " .. l("NextView") .. " change view · hold " .. l("Scan") .. " scan · " .. l("Ping") .. " ping · " .. l("ExitView") .. " leave"
+	end
 	jumpBar.Visible = mine == true
 end
 local function watch(m)
@@ -183,13 +415,14 @@ local function leave()
 	local tool = saved.tool
 	if hum and hum.Health > 0 and tool and tool.Parent == plr.Backpack and not char:FindFirstChildOfClass("Tool") then hum:EquipTool(tool) end
 end
-local function enter()
+local function enter(preferred)
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or _G.GunFlipping or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") then return end
 	if not plr:GetAttribute("TestSide") then return end
 	if plr:GetAttribute("ThrowAim") or Melee.State() or cam:FindFirstChild("GrenadeHands") or cam:FindFirstChild("DroneHands") then return end -- hands full
 	local list = views()
+	if preferred and not table.find(list, preferred) then return end
 	if #list == 0 then
 		local why = "NO CAMERAS LEFT"
 		if plr:GetAttribute("TestSide") == "Attack" then
@@ -202,7 +435,7 @@ local function enter()
 		return
 	end
 	open = true
-	local last = saved.last
+	local last = preferred or saved.last
 	saved = {cf = cam.CFrame, fov = cam.FieldOfView, hum = hum, turn = hum.AutoRotate, tool = char:FindFirstChildOfClass("Tool") or _G.GadgetStow and _G.GadgetStow() or nil, guis = {}}
 	hum:UnequipTools(); hum.AutoRotate = false -- or the body turns with the camera you're watching
 	bodyParts()
@@ -217,6 +450,21 @@ local function enter()
 	end
 	watch(last)
 end
+-- Wait for the new character, drone and loadout to replicate in any order.
+local function prepView(m)
+	if not m:GetAttribute("PrepDrone") or m:GetAttribute("Owner") ~= plr.UserId then return end
+	local deadline = os.clock() + 8
+	repeat
+		task.wait(0.1)
+		if open or not m.Parent or m:GetAttribute("Dead") then return end
+		if plr:GetAttribute("MatchFrozen") and MS:GetAttribute("Phase") == "Prep"
+			and plr:GetAttribute("MatchRole") == "Attack" and cam.CameraType ~= Enum.CameraType.Scriptable then
+			enter(m)
+		end
+	until open or os.clock() >= deadline
+end
+CS:GetInstanceAddedSignal("ObsCam"):Connect(prepView)
+for _, m in ipairs(CS:GetTagged("ObsCam")) do task.spawn(prepView, m) end
 local function cycle(d)
 	local list = views()
 	if #list == 0 then leave(); return end
@@ -226,7 +474,14 @@ local function cycle(d)
 end
 
 UIS.InputBegan:Connect(function(i, gp)
-	if gp then return end
+	if Binds.blocked(i, gp) then return end
+	if open and Binds.gamepad(i) then
+		if Binds.is(i, "Drone") or Binds.is(i, "ExitView") then leave()
+		elseif Binds.is(i, "PreviousView") then cycle(-1)
+		elseif Binds.is(i, "NextView") then cycle(1)
+		elseif Binds.is(i, "Scan") then scan() end
+		return
+	end
 	if Binds.is(i, "Drone") then if open then leave() else enter() end; return end
 	if not open then return end
 	if Binds.is(i, "LeanLeft") then cycle(-1) elseif Binds.is(i, "LeanRight") then cycle(1) elseif Binds.is(i, "Grenade") then scan() end
@@ -235,12 +490,22 @@ _G.DroneHop = function() -- FPControls owns the Vault key and passes it on
 	local l = drive and look[drive.model]
 	if l and drive.ground and not cur:GetAttribute("Disabled") and os.clock() - (l.hop or -9) > I.JumpWait then l.hop = os.clock(); drive.jump = true; Sfx.Play("DroneHop", drive.model.PrimaryPart) end
 end
-UIS.InputChanged:Connect(function(i)
-	if not open or not cur or not look[cur] or i.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+local function turnView(delta, pad)
+	if not open or not cur or not look[cur] then return end
 	local l = look[cur]
-	l[1] -= i.Delta.X * 0.0042 * (plr:GetAttribute("SensX") or 1); l[2] -= i.Delta.Y * 0.0042 * (plr:GetAttribute("SensY") or 1)
+	local x = pad and Binds.look("PadObservation")/20 or Binds.look("MouseX")/6
+	local y = pad and x or Binds.look("MouseY")/6
+	if cur:GetAttribute("Gadget")=="Drone" then
+		x=Binds.look(pad and "PadDrone" or "MouseDrone")/20
+		y=x
+	end
+	l[1] -= delta.X*.0042*x
+	l[2] -= delta.Y*.0042*y*(Binds.look(pad and "PadInvert" or "MouseInvert")==1 and -1 or 1)
 	if cur:GetAttribute("Gadget") == "Drone" then l[2] = math.clamp(l[2], rad(-45), rad(60))
 	else local t = rad(cur:GetAttribute("Turn") or 45); l[1] = math.clamp(l[1], -t, t); l[2] = math.clamp(l[2], -t * 0.7, t * 0.7) end
+end
+UIS.InputChanged:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseMovement then turnView(i.Delta) end
 end)
 local function hook(char)
 	local hum = char:WaitForChild("Humanoid")
@@ -312,6 +577,8 @@ local function step(d, dt, live) -- live = you're at the controls
 	local l = look[d.model]
 	local face = ANG(0, l[1], 0)
 	local want = not live and Vector3.zero or V((UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0), 0, (UIS:IsKeyDown(Enum.KeyCode.S) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.W) and 1 or 0))
+	local stick = Binds.stick()
+	if live and stick.Magnitude > 0 then want = V(stick.X, 0, -stick.Y) end
 	if want.Magnitude > 0 then want = face:VectorToWorldSpace(want.Unit) * (boosting(d) and I.Boost or I.Speed) * slowed(d.pos) end
 	local flat = V(d.vel.X, 0, d.vel.Z)
 	flat += (want - flat) * math.min(1, dt * (d.ground and 9 or 2.5))
@@ -480,6 +747,8 @@ end)
 
 local lastList = 0
 RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, function(dt)
+	local stick = open and Binds.lookStick()
+	if stick and stick.Magnitude>0 then turnView(Vector2.new(stick.X,-stick.Y)*(650*dt),true) end
 	for m, d in pairs(coast) do
 		if not m.Parent then coast[m] = nil
 		else
@@ -526,7 +795,7 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 	local secs = MS:GetAttribute("Mode") == "Match" and MS:GetAttribute("TimeLeft")
 	left.Text = secs and string.format("%s%d:%02d", MS:GetAttribute("Phase") == "Prep" and "PREP  " or "", math.ceil(secs) // 60, math.ceil(secs) % 60) or ""
 	-- scan
-	if scanning and (scanning.view ~= cur or bad or not Binds.down("Grenade")) then scanning = nil end
+	if scanning and (scanning.view ~= cur or bad or not (Binds.padDown("Scan") or Binds.keyboardDown("Grenade"))) then scanning = nil end
 	local k = scanning and (os.clock() - scanning.t0) / SCAN_TIME or 0
 	scanBar.Visible = scanning ~= nil; scanFill.Size = UDim2.fromScale(math.min(k, 1), 1)
 	if k >= 1 then scanning = nil; scanDone() end

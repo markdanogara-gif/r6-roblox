@@ -21,3 +21,7 @@ All cues go through `src/shared/Sfx.lua`: one cue per game event, loaded at the 
 - Claude's placeholder clanks were once mistaken for Mark's recordings. Label placeholders clearly.
 - Mark thinks their barricade recordings are poor and may redo them. The first 1.3 s of the build one is footsteps, cut out.
 - One flashbang bounce never showed up in the uploads. The other two cover it.
+
+SfxClient adjusts other players’ positional Running sounds at 10 Hz. Estimated 18–54 studs by speed, with attenuation and EQ through solid cover. No pathfinding through openings.
+
+TeamChat uses AudioDeviceInput allowlists by HUDTeam or practice TestSide, client output and Roblox mic toggle. Keep EnableDefaultVoice off and UseAudioApi enabled. Live isolation unverified.

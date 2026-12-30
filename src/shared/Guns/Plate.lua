@@ -10,6 +10,19 @@
 local V, CF, A, rad = Vector3.new, CFrame.new, CFrame.Angles, math.rad
 local P = {}
 P.HOLD = 4.5
+P.DOUBLE_WIDTH = 10
+
+-- Estimated reach and facing cone. The server has body yaw, the client also checks the actual aim point.
+function P.WallTarget(part, position, look)
+	local cf, s = part.CFrame, part.Size
+	local o, d = cf:PointToObjectSpace(position), cf:VectorToObjectSpace(look)
+	local side = o.Z >= 0 and 1 or -1
+	local gap = math.abs(o.Z) - s.Z / 2
+	if gap < 0 or gap > 4 or -side * d.Z < math.cos(math.rad(35)) then return nil end
+	local hit = o + d * (-gap / (side * d.Z))
+	if math.abs(hit.X) > s.X / 2 or math.abs(hit.Y) > s.Y / 2 then return nil end
+	return hit
+end
 P.TIME = {
 	Carry = 0.55,        -- the packed unit is swung up and carried to the wall
 	Set = 0.8,           -- it stands against the wall
@@ -92,7 +105,7 @@ function P.Build(w, h, t, seed, hatch)
 		end
 	end
 	-- the jack: one per wall, two side by side on a very wide one
-	local units = w > 10 and 2 or 1
+	local units = w > P.DOUBLE_WIDTH and 2 or 1
 	local uw = (w - 0.3) / units
 	for u = 1, units do
 		local cx = -w / 2 + 0.15 + uw * (u - 0.5)

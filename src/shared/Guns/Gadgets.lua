@@ -369,6 +369,20 @@ function MAKE.Drone() -- a tube between two paddle wheels with the camera in the
 	end
 	group = "Body"
 end
+function MAKE.PoleCam()
+	local enamel=RGB(218,219,208)
+	add("Body",V(.48,.46,.09),CF(0,0,.045),enamel,MET)
+	rod("Bracket",V(0,.13,.06),V(0,.13,.62),.12,enamel,MET)
+	rod("Neck",V(0,.13,.62),V(0,-.08,.62),.17,enamel,MET)
+	add("Cap",V(.26,.68,.68),CF(0,-.12,.62)*UPR,enamel,PLA,CYL)
+	add("Band",V(.05,.72,.72),CF(0,-.23,.62)*UPR,STEEL,MET,CYL)
+	add("Face",V(.57,.57,.57),CF(0,-.24,.62),RGB(46,32,38),GLA,BALL)
+	group="Head"
+	add("Lens",V(.12,.2,.2),CF(0,-.11,.54)*OUT,BLACK,GLA,CYL)
+	add("Light",V(.085,.085,.085),CF(0,-.11,.61),RED,NEO,BALL)
+	group="Body"
+end
+
 function MAKE.SecCam() -- wall camera: bracket, sun hood, lens. The bracket's back is at z = 0 and it looks along +Z
 	add("Body", V(0.42, 0.42, 0.07), CF(0, 0, 0.035), RGB(196, 198, 198), PLA)
 	for _, x in ipairs({-0.15, 0.15}) do for _, y in ipairs({-0.15, 0.15}) do add("Screw", V(0.02, 0.05, 0.05), CF(x, y, 0.075) * OUT, GREY, MET, CYL) end end

@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local CS = game:GetService("CollectionService")
 local Guns = RS:WaitForChild("Guns")
+local Models = require(Guns:WaitForChild("Models"))
 local Kit = require(Guns:WaitForChild("DefuserKit"))
 local Arms = require(Guns:WaitForChild("Arms"))
 local Sfx = require(RS:WaitForChild("Sfx"))
@@ -29,7 +30,6 @@ local function armedAt(at) -- the planted one, if it's there
 		if m:IsDescendantOf(workspace) and base and m:GetAttribute("State") ~= "Dropped" and (base.Position - at.Position).Magnitude < 0.5 then return m end
 	end
 end
-local hacking = {} -- device model -> how far a defender is into it, on this screen
 local function device(m)
 	local base, state = m:GetAttribute("Base"), m:GetAttribute("State")
 	local k = looks[m]
@@ -45,19 +45,18 @@ local function device(m)
 	Kit.Place(k, base, 1, 1)
 	if (base.Position - cam.CFrame.Position).Magnitude > 70 then return end
 	if state == "Dead" then Kit.Screen(k, "Off")
-	elseif hacking[m] then Kit.Screen(k, "Hacked", hacking[m])
 	else Kit.Screen(k, "Armed", math.clamp((MS:GetAttribute("TimeLeft") or 0) / (m:GetAttribute("Time") or 45), 0, 1)) end
 end
 
 -- ===== somebody working at it =====
-local jobs = {} -- character -> {kind, at, T, t0, kit, unit, sounds, last}
+local jobs = {} -- character -> {kind, at, T, t0, kit, weapon, sounds, last}
 local shutting = {} -- cases being packed away again: {kit, t0, frame, lid, up}
 local function hush(j) if j.typing then j.typing:Stop(); j.typing = nil end end
 local function finish(char)
 	local j = jobs[char]
 	if not j then return end
 	jobs[char] = nil; hands[char] = nil; hush(j)
-	if j.unit then Kit.Remove(j.unit) end
+	if j.weapon then j.weapon:Destroy() end
 	if j.kit then
 		if armedAt(j.at) or not j.state then Kit.Remove(j.kit) -- the planted one has taken its place
 		else
@@ -79,13 +78,27 @@ local function work(char, carried) -- one frame of it; back: the job, or nil whe
 		j.state = Kit.Plant(at, carried, t, j.T)
 		if j.kit then Kit.Place(j.kit, j.state.frame, j.state.lid, j.state.aerial); Kit.Screen(j.kit, j.state.screen, j.state.amount) end
 	else
-		j.unit = j.unit or Kit.New("Unit", folder)
-		j.state = Kit.Hack(at, carried, t, j.T)
-		if j.unit then Kit.Place(j.unit, j.state.unit) end
-		local m = armedAt(at)
-		if m and j.state.screen == "Hacked" then hacking[m] = j.state.amount end
+		if not j.weapon then
+			local owner=Players:GetPlayerFromCharacter(char)
+			local id=owner and owner:GetAttribute("TestPrimary")
+			if not id or not Models.Specs[id] then id="M4" end
+			j.weapon,j.parts=Models.Build(id,true,false,Models.Attach.Kit(owner,id))
+			j.weapon.Parent=folder
+			j.butt=0
+			for _,entry in ipairs(j.parts) do
+				j.butt=math.max(j.butt,entry[2].Z+entry[1].Size.Z*.5)
+			end
+		end
+		-- Lift, accelerate vertically into the case, then recoil. Finish on impact.
+		local cycle=math.clamp(t/j.T,0,1)*math.max(1,math.floor(j.T/.92))
+		local f=math.min(cycle%1/.9,1)
+		if t>=j.T then f=1 end
+		local lift=f<.65 and ease(f/.65) or 1-((f-.65)/.35)^2
+		local frame=at*CF(.06,.44+lift*1.15,.06+lift*.16)*ANG(rad(82-24*lift),0,0)*CF(0,-.18,-j.butt)
+		for _,entry in ipairs(j.parts) do entry[1].CFrame=frame*entry[2] end
+		j.state={hands={[-1]={"Hold",frame*CF(-.12,.15,-.48)},[1]={"Grip",frame*CF(.08,-.08,.12)}}}
 	end
-	local list = kind == "Plant" and Kit.PLANT_SOUNDS or Kit.HACK_SOUNDS
+	local list = kind == "Plant" and Kit.PLANT_SOUNDS or {}
 	while list[j.sound] and t >= list[j.sound][2] do
 		local s = Sfx.Play(list[j.sound][1], at.Position + V(0, 0.4, 0))
 		if list[j.sound][1] == "DefuserWork" then j.typing = s end
@@ -163,14 +176,11 @@ local function other(char)
 	end
 end
 RunService:BindToRenderStep("DefuserLooks", Enum.RenderPriority.Last.Value, function()
-	for m in pairs(hacking) do hacking[m] = nil end
 	local seen = {}
 	local function each(char) if char and char ~= plr.Character and (jobs[char] or char:GetAttribute("DefuserWork")) then seen[char] = true; other(char) end end
 	for _, p in ipairs(Players:GetPlayers()) do each(p.Character) end
 	for _, m in ipairs(CS:GetTagged("MatchBot")) do each(m) end
 	for char in pairs(jobs) do if char ~= plr.Character and not seen[char] or not char.Parent then finish(char) end end
-	local me = plr.Character and jobs[plr.Character]
-	if me and me.kind == "Disable" and me.state.screen == "Hacked" then local m = armedAt(me.at); if m then hacking[m] = me.state.amount end end
 	for m, k in pairs(looks) do if not m:IsDescendantOf(workspace) then Kit.Remove(k); looks[m] = nil end end
 	for _, m in ipairs(CS:GetTagged("DefuserCase")) do if m:IsDescendantOf(workspace) then device(m) end end
 	for i = #shutting, 1, -1 do

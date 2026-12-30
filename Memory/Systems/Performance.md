@@ -2,6 +2,8 @@
 
 **Mark's goal:** at least 120 FPS with no loss of graphics. Mark runs the F7 test, so don't run it on their PC.
 
+Local graphics slider changes background tree density and lamp shadows. Low disables lamp shadows, Medium limits them to 42 studs, High keeps authored lamp shadows. No live comparison of the new settings yet.
+
 **Measured in Studio on the desktop, 27 December**
 - Outside at the beach start: 121 FPS before pull request 66, 137 with other bodies frozen.
 - Sea Cave: 75 to 85. With no shadows from the wall lamps, 129. That's the open problem indoors.

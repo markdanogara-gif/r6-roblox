@@ -34,6 +34,8 @@ local function plain(p)
 end
 
 local function dress(p, look)
+	-- Keep Studio's selection tool off the invisible decal carrier during play.
+	p.Locked = true
 	local pic = picture(look)
 	if not pic then plain(p); return end
 	local d = Instance.new("Decal")

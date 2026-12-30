@@ -37,3 +37,5 @@ These are `main`'s numbers. The Codex branch adds MP7, MP5 and 9x19VSN and split
 - A model's children can reach the client after `ChildAdded` fires, so a Humanoid check there can miss targets.
 
 Modelling references: [[Models]].
+
+Patch can pick the P90. Estimated tuning 22 damage, 970 RPM, 50/150. Top feed in Reload.lua. Run Blender with defender_smgs.py -- --p90 REPO_ROOT for models/P90.blend and Skins/P90_Mesh1.lua.

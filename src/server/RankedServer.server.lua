@@ -35,7 +35,8 @@ local function show(plr) -- for the menus: rank or placements
 	plr:SetAttribute("Placed", r.placed)
 	plr:SetAttribute("Rank", r.placed >= Ranks.PLACEMENTS and r.rp or nil)
 end
-career.OnServerInvoke = function(plr) -- the Career page. nil: can't be read right now
+career.OnServerInvoke = function(plr, section)
+	if section == "Custom" then return Career.customBoard(plr) end
 	local r = Career.get(plr.UserId)
 	return r and Career.view(r) or nil
 end

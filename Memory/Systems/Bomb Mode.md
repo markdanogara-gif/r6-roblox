@@ -6,11 +6,16 @@ Rules and numbers: `src/server/MatchRules.lua` (`M.CFG`, `M.BOT`). Match: `Match
 
 - Defenders share 10 reinforcements. The map resets each round.
 - Friendly fire is on, except in preparation. Every damage source must ask `Fair.lua`.
-- Defenders vote for a site, attackers choose a spawn. Dead players spectate in first person.
+- Defenders vote for a site, attackers choose a spawn. Ready shows a team lineup. Once all are ready, allow two seconds within the remaining pick clock. Edit Loadout cancels Ready.
+- Enemy eliminations in matches request the killer's camera, FOV and weapon samples through HUDServer. MatchClient replays three seconds before and two after, then spectates teammates. Actor poses come from local history, bot views are estimated and destruction stays live. Respawn and a new pick clear replay state.
 - The defuser drops if its carrier dies, and teammates can pick it up. Bots trip gadgets, can't see through smoke, and plant and disable.
+- Yellow diamonds stay solid for defenders. Attacker players and drones discover each bomb by line of sight. Discovered diamonds go hollow while the case is dropped. The discovery range of 65 studs and view angle are estimates.
+- Planted case shows PROTECT to attackers and DESTROY after defenders locate it. Hold Interact nearby for repeated downward primary stock strikes. Existing disable timer and score apply.
 - Planting works anywhere in the site's room, up to its doorways.
 
 **Bomb**
+
+BombClient adds a double red pulse, amber cage reflectors and vent lighting with low mist. Cosmetic only.
 - Modelled in Blender from Mark's two pictures (`tools/blender/bomb.py`), scaled from a real 55 gallon drum because no size is published. Drawn at 3 studs per model metre, so the top bar is at 4.1, under a 4.7 eye.
 
 **Defuser:** a tan hard case with a keyboard, screen and aerial, planted by hand (`Guns/DefuserKit.lua`, `tools/blender/defuser.py`). The attackers' backpack was removed on 26 December.

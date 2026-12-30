@@ -1,5 +1,5 @@
 -- The Career page on the main menu: rank or placements, this season's figures, all-time kills and deaths, the most played operators
--- on each side and the last ten ranked matches. The figures come from the server (RankedServer > Career), ranked matches only.
+-- on each side and the last ten ranked matches. Custom Games has its own friends leaderboard.
 local RS = game:GetService("ReplicatedStorage")
 local Ranks = require(RS:WaitForChild("Ranks"))
 local Loadouts = require(RS:WaitForChild("Loadouts"))
@@ -15,8 +15,9 @@ end
 
 function M.New(ui, parent)
 	local text, box, outline = ui.text, ui.box, ui.outline
-	local page = box(parent, "Frame", UDim2.new(), UDim2.fromScale(1, 1), nil, 1); page.Visible = false
-	local TOP = ui.BAR + 30
+	local root = box(parent, "Frame", UDim2.new(), UDim2.fromScale(1, 1), nil, 1); root.Visible = false
+	local page = box(root, "Frame", UDim2.new(), UDim2.fromScale(1, 1), nil, 1)
+	local TOP = ui.BAR + 65
 	local function right(t) t.AnchorPoint = Vector2.new(1, 0); return t end
 	local function mid(t) t.AnchorPoint = Vector2.new(0.5, 0); return t end
 	local function panel(x, y, w, h, title)
@@ -91,19 +92,76 @@ function M.New(ui, parent)
 			right(text(l, ago(m.at), 20, ui.FR, ui.SOFT, UDim2.fromOffset(934, y + 11)))
 		end
 	end
-	local asked = 0
+	local asked, section, rows, first = 0, "Ranked", nil, 1
+	local function button(x,y,w,title,action)
+		local b = box(root,"TextButton",UDim2.fromOffset(ui.SIDE+x,y),UDim2.fromOffset(w,38),ui.NIGHT)
+		b.Text, b.TextSize, b.FontFace, b.TextColor3 = title, 20, ui.FB, ui.WHITE
+		local edge = outline(b,ui.EDGE,2)
+		ui.hover(b,function() edge.Color=ui.LAMP end,function() edge.Color=ui.EDGE end)
+		ui.activate(b,action)
+		return b
+	end
+	local prev, nextPage
+	local function board()
+		page:ClearAllChildren()
+		local f = panel(ui.SIDE, TOP, 1556, 894)
+		text(f,"Custom Games",44,ui.FB,ui.WHITE,UDim2.fromOffset(32,22))
+		text(f,"You and your Roblox friends   •   All time   •   Sorted by wins, then win rate and K/D",23,ui.FR,ui.SOFT,UDim2.fromOffset(34,83))
+		local total = rows and #rows or 0
+		prev.Visible, nextPage.Visible = first>1, first+9<total
+		if total==0 then
+			local msg = "Loading friends…"
+			if rows==false then msg="Couldn't load the leaderboard. Try again in a minute."
+			elseif rows then msg="No results yet. Finish a Custom Game to appear here." end
+			text(f,msg,28,ui.FR,ui.SOFT,UDim2.fromOffset(34,168))
+			return
+		end
+		local columns = {690,850,1020,1190,1350,1510}
+		local function line(y,values,font,color)
+			for i,v in ipairs(values) do right(text(f,tostring(v),23,font,color,UDim2.fromOffset(columns[i],y))) end
+		end
+		text(f,"#",22,ui.FB,ui.SOFT,UDim2.fromOffset(36,148))
+		text(f,"PLAYER",22,ui.FB,ui.SOFT,UDim2.fromOffset(135,148))
+		line(148,{"WINS","PLAYED","WIN RATE","KILLS","DEATHS","K/D"},ui.FB,ui.SOFT)
+		local last = math.min(total,first+9)
+		for i=first,last do
+			local r,y = rows[i], 190+(i-first)*62
+			local me = r.id == game.Players.LocalPlayer.UserId
+			local color = me and ui.LAMP or ui.WHITE
+			box(f,"Frame",UDim2.fromOffset(20,y),UDim2.fromOffset(1516,56),me and ui.LAMP or ui.EDGE,me and .85 or .72)
+			text(f,tostring(i),25,ui.FB,i==1 and ui.LAMP or color,UDim2.fromOffset(36,y+12))
+			text(f,"@"..r.name..(me and "   (You)" or ""),23,ui.FS,color,UDim2.fromOffset(135,y+14))
+			line(y+14,{r.wins,r.games,string.format("%.1f%%",100*r.wins/r.games),r.k,r.d,ratio(r.k,r.d)},ui.FS,color)
+		end
+		text(f,first.." – "..last.." of "..total,22,ui.FR,ui.SOFT,UDim2.fromOffset(34,836))
+	end
+	prev = button(1220,TOP+830,150,"PREVIOUS",function() first-=10; board() end)
+	nextPage = button(1380,TOP+830,150,"NEXT",function() first+=10; board() end)
+	local tabs = {}
+	local function selectSection(name)
+		asked += 1
+		local mine = asked
+		section, rows, first = name, nil, 1
+		prev.Visible, nextPage.Visible = false, false
+		for id,b in pairs(tabs) do
+			b.BackgroundColor3 = id==name and ui.LAMP or ui.NIGHT
+			b.TextColor3 = id==name and ui.INK or ui.WHITE
+		end
+		if name=="Custom" then board() else draw(nil) end
+		task.spawn(function()
+			local ok,d = pcall(function() return RS:WaitForChild("MechRemotes"):WaitForChild("Career"):InvokeServer(name) end)
+			if asked~=mine then return end
+			if name=="Custom" then rows=ok and d or false; board() else draw(ok and d or false) end
+		end)
+	end
+	tabs.Ranked = button(0,ui.BAR+13,170,"RANKED",function() selectSection("Ranked") end)
+	tabs.Custom = button(182,ui.BAR+13,320,"CUSTOM LEADERBOARD",function() selectSection("Custom") end)
 	return {
 		draw = draw,
 		show = function(on)
-			page.Visible = on
+			root.Visible = on
 			asked += 1
-			if not on then return end
-			local mine = asked
-			draw(nil)
-			task.spawn(function()
-				local ok, d = pcall(function() return RS:WaitForChild("MechRemotes"):WaitForChild("Career"):InvokeServer() end)
-				if asked == mine then draw(ok and d or false) end
-			end)
+			if on then selectSection(section) end
 		end,
 	}
 end

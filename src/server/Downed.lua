@@ -90,6 +90,7 @@ end
 
 function M.hurt(hum, damage, kills)
 	local char = hum.Parent
+	if list[char] then return end
 	if not kills and M.can and hum.Health > 0 and damage >= hum.Health and not char:GetAttribute("WasDowned") and not char:GetAttribute("Rope")
 		and not char:FindFirstChildOfClass("ForceField") and M.can(char) then
 		down(char, hum)

@@ -84,12 +84,15 @@ local function add(model)
 	markers[model] = {bb, t, head}
 end
 local function drop(model) if markers[model] then markers[model][1]:Destroy(); markers[model] = nil end end
+CS:GetInstanceAddedSignal("RangeTarget"):Connect(add)
+CS:GetInstanceRemovedSignal("RangeTarget"):Connect(drop)
+for _,m in ipairs(CS:GetTagged("RangeTarget")) do task.spawn(add,m) end
 CS:GetInstanceAddedSignal("HouseTarget"):Connect(add)
 CS:GetInstanceRemovedSignal("HouseTarget"):Connect(drop)
 for _, m in ipairs(CS:GetTagged("HouseTarget")) do task.spawn(add, m) end
-UIS.InputBegan:Connect(function(i, gp) if not gp and Binds.is(i, "TargetPing") and not _G.MechMenuOpen then shown = not shown end end)
+UIS.InputBegan:Connect(function(i, gp) if MS:GetAttribute("Mode") ~= "Match" and not UIS:GetFocusedTextBox() and (not gp or i.KeyCode == Enum.KeyCode.Tab) and Binds.is(i, "TargetPing") and not _G.MechMenuOpen then shown = not shown end end)
 RunService.RenderStepped:Connect(function()
-	local on = shown and active()
+	local on = shown and (active() or (plr:GetAttribute("InRange") and not plr:GetAttribute("InMenu") and MS:GetAttribute("Mode")~="Match")) or false
 	for _, m in pairs(markers) do
 		m[1].Enabled = on
 		if on then m[2].Text = math.floor((m[3].Position - cam.CFrame.Position).Magnitude * METRE + 0.5) .. "m" end

@@ -45,6 +45,10 @@ local function magazine(id, spec, at, size)
 		-- the fist closes round (0,-.1,.08) of the hand's frame
 		e.grip = CF(at) * ANG(rad(tilt), 0, 0) * CF(0, -size.Y * .2 + .1, -.08)
 		if size.Y < .4 then e.grip = CF(at) * ANG(rad(tilt), 0, 0) * CF(0, -.1, -.08) end -- a pistol's: only its foot sticks out
+		if spec.TopFeed then
+			e.axis, e.slide = V(0,1,0), .28
+			e.grip = CF(at + V(-.11,.16,.34))
+		end
 		grips[id] = e
 	end
 	return e
@@ -74,6 +78,9 @@ function L.Pose(id, g, spec, magAt, magSize, t, dur, empty)
 	local pouch = CF(DOWN) * turned(m.at, ANG(rad(24), rad(-10), rad(24)))
 	r.mag = out:Lerp(pouch, carry)
 	r.mag = CF(-.10 * math.sin(carry * math.pi), 0, 0) * r.mag -- swung out round the gun, not through it
+	if spec.TopFeed then
+		r.mag = CF(-.62 * math.sin(carry * math.pi), .22 * math.sin(carry * math.pi), 0) * r.mag
+	end
 	local onMag = r.mag * m.grip
 	local away -- thrown clear: when the hand lets go
 	if empty and t < s.back then

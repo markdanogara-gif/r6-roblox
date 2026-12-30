@@ -37,8 +37,10 @@ A.Items = {
 		Lens = V(0, .176, -.108), Glass = V(.184, .156, .004), Mark = "Chevron", Eye = 1.0},
 	Holo = {Slot = "Sight", Name = "HOLO", Text = "1x. +5% aiming speed", Class = "Sight", Ads = 0.05, Mesh = "Holo",
 		Lens = V(0, .262, -.03), Glass = V(.198, .134, .004), Mark = "Holo", Eye = 0.88},
-	Scope = {Slot = "Sight", Name = "MAGNIFIED", Text = "2.5x", Class = "Magnified", Zoom = 2.5, Mesh = "Scope",
-		Lens = V(0, .212, .03), Glass = V(.17, .17, .004), Round = true, Mark = "Cross", Eye = 0.72},
+	Scope15 = {Slot = "Sight", Name = "RING 1.5X", Text = "1.5x", Class = "Magnified", Zoom = 1.5, Mesh = "Bore15",
+		Lens = V(0,.212,.044), Glass = V(.17,.17,.004), Round = true, Mark = "Circle", Eye = .84},
+	Scope = {Slot = "Sight", Name = "ACOG 2.5X", Text = "2.5x", Class = "Magnified", Zoom = 2.5, Mesh = "Bore25",
+		Lens = V(0, .212, .044), Glass = V(.17, .17, .004), Round = true, Mark = "Cross", Eye = 0.72},
 
 	FlashHider = {Slot = "Barrel", Name = "FLASH HIDER", Text = "-10% vertical recoil", Up = 0.9, Flash = 0.35, Mesh = "FlashHider", Long = .30},
 	Compensator = {Slot = "Barrel", Name = "COMPENSATOR", Text = "-35% horizontal recoil", Side = 0.65, Mesh = "Compensator", Long = .302},
@@ -82,7 +84,11 @@ A.Guns = {
 	TCSG12 = {Magnified = "Both", Barrel = {"Suppressor", "None"}, Grip = GRIPS, Default = {"Iron", "None", "HGrip", "None"},
 		Sight = V(0, .608, -.36), Muzzle = V(0, .432, -1.852), Fat = 1.25, GripAt = V(0, .127, -1.2), UnderAt = side(.179, .325, -1.48),
 		Rails = {{"RailLong", CF(0, .548, -.36), "Optic"}}},
-	Hornet = {Barrel = ALL, Grip = GRIPS, Strap = true, Default = {"Holo", "None", "HGrip", "None"}, -- Strap: the horizontal grip is the hand strap it has
+	P90 = {Barrel=ALL, Default={"RedDot","None","None","None"}, Sight=V(0,.606,-.42), Irons={-.206,-.737}, Muzzle=V(0,.235,-.969), UnderAt=side(.13,.16,-.66)},
+	MP7 = {Barrel=ALL, Default={"RedDot","None","None","None"}, Sight=V(0,.502,-.29), Irons={.12,-.92}, Muzzle=V(0,.283,-1.27), UnderAt=side(.12,.2,-.78)},
+	MP5 = {Barrel=ALL, Default={"Holo","None","None","None"}, Sight=V(0,.502,-.29), Irons={.12,-1.53}, Muzzle=V(0,.283,-1.85), UnderAt=side(.12,.2,-1.24)},
+	VSN = {Barrel=ALL, Default={"Reflex","None","None","None"}, Sight=V(0,.502,-.29), Irons={.12,-1.69}, Muzzle=V(0,.283,-2.03), UnderAt=side(.12,.2,-1.4)},
+	Hornet = {Magnified = "Attack", Barrel = ALL, Grip = GRIPS, Strap = true, Default = {"Holo", "None", "HGrip", "None"}, -- Strap: the horizontal grip is the hand strap it has
 		Sight = V(0, .465, -.24), Irons = {.10, -.53}, Muzzle = V(0, .30, -1.13), Fat = 1.05, GripAt = V(0, .035, -.70), UnderAt = side(.112, .27, -.66)},
 	Warden = {Sights = {"Iron"}, Barrel = {"Suppressor", "MuzzleBrake", "None"}, Default = {"Iron", "None", "None", "None"},
 		Muzzle = V(0, .31, -.755), Fat = .85, UnderAt = below(.118, -.56), Small = .85},
@@ -94,7 +100,7 @@ function A.Choices(gun, slot, team)
 	if not e then return {"None"} end
 	if slot == "Sight" then
 		local list = table.clone(e.Sights or SIGHTS)
-		if e.Magnified == "Both" or e.Magnified == "Attack" and team == "Attack" then table.insert(list, "Scope") end
+		if e.Magnified == "Both" or e.Magnified == "Attack" and team == "Attack" then table.insert(list, "Scope15"); table.insert(list, "Scope") end
 		return list
 	end
 	if slot == "Under" then return {"None", "Laser"} end
@@ -193,6 +199,7 @@ end
 -- ===== reticles =====
 -- drawn on the glass and moved about by AttachClient. put(x, y, w, h, colour, round) in thousandths of a stud from the aim point
 A.Marks = {
+	Circle = function(put,ring) ring(29,1.6,RED); put(0,0,2.4,2.4,RED,true) end,
 	Dot = function(put) put(0, 0, 7, 7, RED, true) end,
 	Holo = function(put, ring) -- a pale ring with four ticks outside it and a dot, as in Mark's picture
 		ring(25, 1.5, PALE); put(0, 0, 2.6, 2.6, PALE, true)
@@ -201,10 +208,13 @@ A.Marks = {
 	Chevron = function(put) for i = 0, 9 do put(i * 1.5, i * 2.2, 3.4, 3.4, RED, true); put(-i * 1.5, i * 2.2, 3.4, 3.4, RED, true) end end, -- its point is the aim point
 	Cross = function(put)
 		local INK = Color3.fromRGB(12, 12, 14)
-		for _, s in ipairs({1, -1}) do put(s * 45, 0, 62, 1, INK); put(s * 73, 0, 26, 3.4, INK) end
-		put(0, 45, 1, 62, INK); put(0, 73, 3.4, 26, INK)
-		for i = 1, 3 do put(0, 12 + i * 9, 9 - i * 1.6, 1, INK) end -- marks for further out
-		for i = 0, 5 do put(i * .8, i * 1.1, 1.7, 1.7, RED, true); put(-i * .8, i * 1.1, 1.7, 1.7, RED, true) end
+		for _, side in ipairs({-1,1}) do
+			for i=0,6 do put(side*i*.55,i*.85,1.6,1.6,RED,true) end
+		end
+		put(0,15,.95,16,RED)
+		put(0,10,11,1,RED)
+		put(0,20,7,1,RED)
+		put(0,54,.95,62,INK)
 	end,
 }
 local PX = 4 -- pixels to a thousandth of a stud
@@ -228,7 +238,7 @@ end
 -- ===== putting it on the model =====
 -- simple shapes until the meshes are ready: {size, middle from the mount}
 local STAND = {
-	RedDot = {V(.2, .26, .3), V(0, .14, 0)}, Reflex = {V(.2, .07, .3), V(0, .035, 0)}, Holo = {V(.26, .15, .3), V(0, .075, 0)}, Scope = {V(.1, .1, .3), V(0, .05, -.1)},
+	RedDot = {V(.2, .26, .3), V(0, .14, 0)}, Reflex = {V(.2, .07, .3), V(0, .035, 0)}, Holo = {V(.26, .15, .3), V(0, .075, 0)}, Bore15 = {V(.1,.1,.2),V(0,.05,-.08)}, Bore25 = {V(.1,.1,.3),V(0,.05,-.1)},
 	IronRear = {V(.12, .11, .05), V(0, .055, 0)}, IronFront = {V(.012, .165, .03), V(0, .0825, 0)}, Tip = {V(.09, .09, .11), V(0, 0, -.055)},
 	FlashHider = {V(.1, .1, .3), V(0, 0, -.15)}, Compensator = {V(.12, .12, .3), V(0, 0, -.15)}, MuzzleBrake = {V(.15, .13, .33), V(0, 0, -.165)},
 	Suppressor = {V(.15, .15, .79), V(0, 0, -.395)}, Extended = {V(.09, .09, .53), V(0, 0, -.265)}, VGrip = {V(.12, .46, .12), V(0, -.22, 0)},

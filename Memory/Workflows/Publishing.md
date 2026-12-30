@@ -10,9 +10,11 @@
 3. File > Publish to Roblox from that place. Window > Activity History shows each publish.
 
 **Settings**
+
+- Creator Hub → Audience → Advanced settings → Console enabled for v15. Default proximity voice disabled for the separate team mic. Public release is separate under Manage audience. The 2:53 PM build removes visible blood and protects downed players. Roblox still warns on Continue with realistic reactions. Rating not submitted.
 - "Allow Mesh / Image APIs" is under Experience Settings > Security. Activity History shows it was turned on on 26 December. Without it, guns and Umbra's models fall back to simple shapes. It needs a verified owner.
 - Lighting > LightingStyle should be Realistic, set by hand.
-- Name, icon and thumbnail are under File > Manage Audience > Edit game details. The genre is still empty, and can change only every 3 months. Art is in `tools/launch-art`.
+- Name, icon and thumbnail are under File > Manage Audience > Edit game details. Shooter genre and a tactical game description were entered for ratings. Genre can change only every 3 months. Art is in `tools/launch-art`.
 - Roblox's AI training on the game's data was turned off.
 
 **Playing and inviting**

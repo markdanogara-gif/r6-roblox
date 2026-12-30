@@ -45,7 +45,7 @@ local Binds = require(RS:WaitForChild("Binds"))
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local remote = RS:WaitForChild("MechRemotes"):WaitForChild("TestMenu")
 
-local pick = {Side = nil, Operator = "Recruit", Primary = L.Primary[1], Secondary = L.Secondary[1], Gadgets = {}, Attach = {}} -- Attach: gun id -> its attachments, kept while you play
+local pick = {Side = nil, Operator = nil, Primary = nil, Secondary = nil, Gadgets = {}, Attach = {}} -- Attach: gun id -> its attachments, kept while you play
 local page = "SIDE"
 local matchPick = RS:WaitForChild("MechRemotes"):WaitForChild("MatchPick")
 local function picking() return MS:GetAttribute("Mode") == "Match" and MS:GetAttribute("Phase") == "Pick" and plr:GetAttribute("MatchRole") ~= nil end
@@ -75,7 +75,7 @@ local function box(parent, x, y, w, h, color, tr, class)
 	local f = Instance.new(class or "Frame")
 	f.BorderSizePixel = 0; f.Position = UDim2.fromOffset(x, y); f.Size = UDim2.fromOffset(w, h)
 	f.BackgroundColor3 = color or WHITE; f.BackgroundTransparency = tr or 0
-	if class == "TextButton" then f.Text = ""; f.AutoButtonColor = false end
+	if class == "TextButton" then f.Text = ""; f.Selectable = false; f.AutoButtonColor = false end
 	f.Parent = parent
 	return f
 end
@@ -168,39 +168,75 @@ do
 	round(box(gear, 14, 14, 22, 22, WHITE)); round(box(gear, 20, 20, 10, 10, DARK))
 end
 local main = box(bar, 100, 0, 200, 62, WHITE, 1, "TextButton"); text(main, "< MAIN MENU", 20, 0, 0, 200, 62, WHITE, FB)
-main.MouseButton1Click:Connect(function() if _G.OpenMainMenu then _G.OpenMainMenu() end end)
+main.Activated:Connect(function() if _G.OpenMainMenu then _G.OpenMainMenu() end end)
 do -- it starts to the right of Roblox's own buttons, which keep their size when the menu shrinks
 	local GuiService = game:GetService("GuiService")
 	local function place() main.Position = UDim2.fromOffset(math.max(100, GuiService.TopbarInset.Min.X / scale.Scale + 10), 0) end
 	place(); GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(place); scale:GetPropertyChangedSignal("Scale"):Connect(place)
 end
-gear.MouseButton1Click:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
+gear.Activated:Connect(function() if _G.OpenSettings then _G.OpenSettings() end end)
 
 -- ===== tabs =====
-local TABS = {"SIDE", "OPERATORS", "LOADOUT"}
+local TABS = {"SIDE", "LOCATIONS", "OPERATORS", "LOADOUT"}
 local tabBar = box(root, 100, 132, 560, 60, WHITE, 1)
 local content = box(root, 0, 200, 0, 0, WHITE, 1); content.Size = UDim2.new(1, 0, 1, -200)
 local show
+-- Share actions with mouse clicks and keep the same row across redraws.
+local rows, row, col = {}, 1, 1
+local pad, outline, lastFit = UIS.GamepadEnabled, nil, nil
+local function bind(button, r, c, action, preview)
+	button.Activated:Connect(action)
+	rows[r] = rows[r] or {}
+	rows[r][c] = {button = button, press = action, preview = preview}
+end
+local function highlight()
+	if outline then outline:Destroy(); outline = nil end
+	if not pad or not open then return end
+	if not rows[row] then row, col = 1, 1 end
+	local line = rows[row]
+	if not line then return end
+	col = math.clamp(col, 1, #line)
+	if line[col].preview then line[col].preview() end
+	outline = box(line[col].button, -3, -3, 0, 0, WHITE, 1)
+	outline.Size = UDim2.new(1, 6, 1, 6)
+	outline.ZIndex = 20
+	stroke(outline, Color3.fromRGB(255, 178, 64), 4, 0)
+end
+local function navigate(dir)
+	pad = true
+	if dir.Y ~= 0 then
+		local best = math.huge
+		for r in pairs(rows) do
+			local distance = (r - row) * dir.Y
+			if distance > 0 then best = math.min(best, distance) end
+		end
+		if best < math.huge then
+			row += dir.Y * best
+			col = math.ceil(#rows[row] / 2)
+		end
+	else
+		col += dir.X
+	end
+	highlight()
+end
+
 local function drawTabs()
 	for _, c in ipairs(tabBar:GetChildren()) do c:Destroy() end
-	local at = table.find(TABS, page)
-	for i, name in ipairs(TABS) do
-		if i == 1 and picking() then continue end -- the side is settled
-		local x = (i - 1) * 180
-		local on = i == at
-		local b = box(tabBar, x, 0, 180, 36, WHITE, 1, "TextButton")
-		text(b, name, on and 28 or 22, 0, 0, 180, 36, WHITE, FN, MID)
-		b.MouseButton1Click:Connect(function() if i == 1 or pick.Side then fit = nil; show(name) end end)
-		if i < #TABS then box(tabBar, x + 98, 46, 164, 2, WHITE, i < at and 0 or 0.6) end
-	end
-	box(tabBar, (at - 1) * 180, 44, 180, 5, ORANGE)
-	for i = picking() and 2 or 1, #TABS do
-		local d = round(box(tabBar, (i - 1) * 180 + 82, 39, 16, 16, i == at and ORANGE or Color3.fromRGB(46, 57, 71)))
-		stroke(d, WHITE, 2, i == at and 0 or 0.35)
+	local tabs = picking() and {"OPERATORS","LOADOUT"} or pick.Range and {"SIDE","OPERATORS","LOADOUT"} or TABS
+	local at = table.find(tabs,page)
+	for i,name in ipairs(tabs) do
+		local x = (i-1)*180
+		local on = i==at
+		local b = box(tabBar,x,0,180,36,WHITE,1,"TextButton")
+		text(b,name,on and 28 or 22,0,0,180,36,WHITE,FN,MID)
+		b.Activated:Connect(function() if name=="SIDE" or pick.Side then fit=nil; show(name) end end)
+		if i<#tabs then box(tabBar,x+98,46,164,2,WHITE,i<at and 0 or .6) end
+		if on then box(tabBar,x,44,180,5,ORANGE) end
+		local d=round(box(tabBar,x+82,39,16,16,on and ORANGE or Color3.fromRGB(46,57,71)))
+		stroke(d,WHITE,2,on and 0 or .35)
 	end
 end
 
--- ===== SIDE =====
 local function sideIcon(parent, side, x, y)
 	local c = box(parent, x, y, 120, 120, WHITE, 1)
 	if side == "Defense" then
@@ -214,12 +250,110 @@ local function sideIcon(parent, side, x, y)
 	end
 end
 local pages = {}
+local locations = {
+	Attack = {"CLIFF ROAD","OLD JETTY","PINE RIDGE"},
+	Defense = {"2F  CONTROL ROOM / SIGNAL ROOM","2F  DIRECTOR'S OFFICE / CHART ROOM","1F  OPTICS LAB / MIRROR WORKSHOP","B1  BOILER ROOM / CISTERN"},
+}
+function pages.LOCATIONS()
+	local attack = pick.Side=="Attack"
+	local blue,cyan = Color3.fromRGB(39,158,218),Color3.fromRGB(32,239,220)
+	local floor = attack and 0 or ({10,10,0,-10})[pick.Location or 1]
+	-- Only static map geometry belongs in the preview.
+	local map=box(content,0,0,0,0,Color3.fromRGB(34,52,61))
+	map.Size=UDim2.fromScale(1,1)
+	map.ClipsDescendants=true
+	local zoom=attack and 2 or 5.15
+	local scene=workspace:FindFirstChild("UmbraObservatory")
+	local sections={"Outside","Scenery","Approaches",floor==10 and "2F" or floor==-10 and "B1" or "1F","Hero"}
+	-- Project the footprint of each part onto the selected floor, back to front.
+	local function draw(p,exterior)
+		if not p:IsA("BasePart") or p.Transparency>=.9 then return end
+		local name,size,pos=p.Name,p.Size,p.Position
+		local wall=name=="Wall" or name=="StubWall" or name=="SoftWall" or name=="SoftPanel"
+		local tree=name=="PineTrunk" or name=="Trunk"
+		local deck=name=="Floor" or name=="SoftFloor" or name=="FloorBase"
+		if not exterior and (pos.Y>floor+8.4 or pos.Y<floor-2) then return end
+		if name=="Boundary" or name=="PineBranch" or name=="CoastalPine" or name=="Juniper" then return end
+		if not wall and not tree and size.X*size.Z<4 and size.Magnitude<8 then return end
+		local w,h=size.X*zoom,size.Z*zoom
+		if tree then w,h=12*zoom,12*zoom end
+		local ground=name=="Ground"
+		local color=wall and WHITE or tree and Color3.fromRGB(45,70,55) or ground and Color3.fromRGB(90,101,76) or p.Color
+		if deck then color=color:Lerp(Color3.fromRGB(89,62,44),.45) end
+		local layer=exterior and (ground and 1 or tree and 3 or 2) or wall and 7 or deck and 4 or 5
+		local tile=box(map,0,0,math.max(2,w),math.max(2,h),color)
+		tile.Position=UDim2.new(.62,pos.X*zoom,.5,pos.Z*zoom)
+		tile.AnchorPoint=Vector2.new(.5,.5)
+		tile.Rotation=math.deg(math.atan2(p.CFrame.RightVector.Z,p.CFrame.RightVector.X))
+		tile.ZIndex=layer
+		if tree or name=="SeaStack" then round(tile) end
+		if tree or deck or name=="SeaStack" then
+			gradient(tile,WHITE,Color3.fromRGB(105,114,110),55)
+			stroke(tile,DARK,1,.65)
+		elseif wall then stroke(tile,DARK,1,.3) end
+	end
+	if scene then
+		for i,name in ipairs(sections) do
+			local section=scene:FindFirstChild(name)
+			if section then for _,p in ipairs(section:GetDescendants()) do draw(p,i<=3) end end
+		end
+	end
+	local mechanics=workspace:FindFirstChild("MechanicsRange")
+	if mechanics then
+		for _,p in ipairs(mechanics:GetDescendants()) do
+			if p.Name=="SoftFloor" or p.Name=="SoftPanel" or p.Name=="Hatch" then draw(p,false) end
+		end
+	end
+	local shade=box(map,0,0,730,0,DARK)
+	shade.Size=UDim2.new(0,730,1,0)
+	shade.ZIndex=8
+	gradient(shade,WHITE,WHITE,0).Transparency=NumberSequence.new(.08,1)
+	local markers = {}
+	for _,p in ipairs(game:GetService("CollectionService"):GetTagged(attack and "AttackSpawn" or "BombSpot")) do
+		if not p:IsDescendantOf(workspace) then continue end
+		local i = attack and table.find(locations.Attack,string.upper(p:GetAttribute("Spawn") or "")) or p:GetAttribute("Site")
+		if not i or (not attack and math.abs(p.Position.Y-floor) > 2) then continue end
+		if attack and markers[i] then continue end
+		markers[i]=true
+		local x,y=p.Position.X*zoom,p.Position.Z*zoom
+		local on = pick.Location==i
+		local dot=round(box(map,x-14,y-14,28,28,on and cyan or WHITE,0,"TextButton"))
+		dot.Position=UDim2.new(.62,x-14,.5,y-14)
+		dot.ZIndex=9
+		stroke(dot,on and cyan or WHITE,8,.55)
+		dot.Activated:Connect(function() pick.Location=i;show("OPERATORS") end)
+	end
+	if plr:GetAttribute("MapReady")~=workspace:GetAttribute("Map") then
+		local connection
+		connection=plr:GetAttributeChangedSignal("MapReady"):Connect(function()
+			if map.Parent and plr:GetAttribute("MapReady")==workspace:GetAttribute("Map") then show("LOCATIONS") end
+		end)
+		map.Destroying:Once(function() connection:Disconnect() end)
+	end
+	text(content,attack and "SPAWN LOCATION" or "OBJECTIVE LOCATION",24,60,18,400,44,WHITE,FN)
+	for i,name in ipairs(locations[pick.Side]) do
+		local on=pick.Location==i
+		local b=box(content,on and 48 or 60,71+(i-1)*77,on and 402 or 378,70,on and blue or WHITE,.09,"TextButton")
+		round(box(b,18,25,18,18,DARK,on and 0 or 1));stroke(b:GetChildren()[1],DARK,2,0)
+		text(b,name:gsub(" / ","\n"..name:sub(1,4)),21,56,0,320,70,DARK,FB)
+		if on then box(b,0,64,402,6,cyan) end
+		bind(b,i,1,function() pick.Location=i;show("OPERATORS") end)
+	end
+	text(content,attack and "EXTERIOR" or floor==10 and "SECOND FLOOR" or floor==0 and "FIRST FLOOR" or "BASEMENT",38,60,488,400,56,WHITE,FN)
+	local nextButton=box(content,60,572,378,64,blue,0,"TextButton")
+	text(nextButton,"OPERATORS  >",28,0,0,378,64,WHITE,FN,MID)
+	bind(nextButton,#locations[pick.Side]+1,1,function() show("OPERATORS") end)
+end
 local function choose(side)
 	takeSide(side)
 	tint(side)
-	show("OPERATORS")
+	pick.Location=1
+	show(pick.Range and "OPERATORS" or "LOCATIONS")
 end
 function pages.SIDE()
+	local toggle=box(content,790,34,320,52,pick.Range and ORANGE or DARK,.1,"TextButton")
+	text(toggle,pick.Range and "SHOOTING RANGE   /   ON" or "SHOOTING RANGE   /   OFF",23,0,0,320,52,WHITE,FN,MID)
+	bind(toggle,2,1,function() pick.Range=not pick.Range; show("SIDE") end)
 	text(content, "CHOOSE YOUR SIDE", 44, 100, 34, 700, 50, WHITE, FN)
 	for i, side in ipairs(L.Sides) do
 		local col = L.SideColor[side]
@@ -236,7 +370,7 @@ function pages.SIDE()
 		local key = text(lift, "PRESS " .. i, 18, 0, 476, 490, 24, WHITE, FB, MID); key.TextTransparency = 0.35
 		card.MouseEnter:Connect(function() edge.Transparency = 0; edge.Thickness = 2; bottom.BackgroundColor3 = WHITE; g.Transparency = NumberSequence.new(0.8, 0) end)
 		card.MouseLeave:Connect(function() edge.Transparency = 0.7; edge.Thickness = 1; bottom.BackgroundColor3 = col; g.Transparency = NumberSequence.new(1, 0.35) end)
-		card.MouseButton1Click:Connect(function() choose(side) end)
+		bind(card, 1, i, function() choose(side) end)
 	end
 end
 
@@ -244,43 +378,59 @@ end
 local function panel(x, y, w, h, tr) return box(content, x, y, w, h, DARK, tr or 0.55) end
 function pages.OPERATORS()
 	local ops = L.Operators[pick.Side]
-	for i = 0, 48 do -- 7 x 7 like the reference; free slots wait for more operators
-		local x, y = 102 + (i % 7) * 100, 18 + (i // 7) * 92
-		local op = ops[i + 1]
-		if op then
-			local on = pick.Operator == op.Id
-			local b = box(content, x - (on and 16 or 0), y - (on and 14 or 0), on and 104 or 72, on and 126 or 72, Color3.fromRGB(80, 34, 34), on and 0 or 1, "TextButton")
-			b.ZIndex = 3
-			if on then
-				gradient(b, Color3.fromRGB(150, 150, 170), Color3.fromRGB(255, 255, 255), 90); box(b, 0, 121, 104, 5, ORANGE)
-				text(b, op.Name, 17, 0, 96, 104, 24, WHITE, FB, MID)
-			end
-			recruitEmblem(b, on and 11 or 0, on and 10 or 0, on and 82 or 72, pick.Side)
-			b.MouseButton1Click:Connect(function() pick.Operator = op.Id; show("LOADOUT") end)
-		else
-			local e = box(content, x, y, 72, 72, DARK, 0.62)
-			round(box(e, 29, 18, 14, 14, WHITE, 0.86)); round(box(e, 23, 35, 26, 20, WHITE, 0.86), 6)
-		end
-	end
-	local op = ops[1]; for _, o in ipairs(ops) do if o.Id == pick.Operator then op = o end end
+	local selected = L.ById[pick.Operator] or ops[1]
 	local px = 830
 	recruitEmblem(content, px, 6, 122, pick.Side)
-	text(content, op.Name, 60, px + 146, 8, 500, 64, WHITE, FN); text(content, op.Unit, 20, px + 148, 74, 400, 26, DIM, FB)
-	text(content, "SPECIALTIES", 20, px, 152, 240, 24, WHITE, FB)
-	local s = text(content, op.Specialties, 18, px, 178, 240, 46, DIM, FM); s.TextYAlignment = Enum.TextYAlignment.Top
-	for i, d in ipairs({{"DIFFICULTY", op.Difficulty}, {"SPEED", op.Speed}, {"HEALTH", op.Health}}) do
-		text(content, d[1], 20, px + 290 + (i - 1) * 144, 152, 140, 24, WHITE, FB); dots(content, px + 290 + (i - 1) * 144, 186, d[2], 3, 14)
+	local details = box(content, 0, 0, 1600, 400, WHITE, 1)
+	details.Name = "OperatorPreview"
+	local shown
+	local function preview(op)
+		if shown == op or not details.Parent then return end
+		shown = op
+		details:ClearAllChildren()
+		text(details, op.Name, 60, px + 146, 8, 540, 64, WHITE, FN); text(details, op.Ability, 20, px + 148, 74, 580, 26, DIM, FB)
+		local description = text(details, op.Description, 17, px + 148, 101, 610, 42, WHITE, FM)
+		description.TextWrapped = true
+		text(details, tostring(op.HP).." HP", 20, px + 600, 152, 150, 24, WHITE, FB)
+		text(details, "ABILITY", 20, px, 152, 240, 24, WHITE, FB)
+		local s = text(details, Binds.label("Ability").."   /   "..op.Charges.." USES", 18, px, 178, 240, 46, DIM, FM); s.TextYAlignment = Enum.TextYAlignment.Top
+		for i, d in ipairs({{"SPEED", op.Speed}, {"ARMOUR", op.Health}}) do
+			text(details, d[1], 20, px + 290 + (i - 1) * 144, 152, 140, 24, WHITE, FB); dots(details, px + 290 + (i - 1) * 144, 186, d[2], 3, 14)
+		end
+		text(details, "WEAPONS", 30, px, 250, 400, 36, WHITE, FN)
+		local all = {}
+		for _, id in ipairs(op.Primaries) do table.insert(all, id) end
+		for _, id in ipairs(L.Arsenal[pick.Side].Secondary) do table.insert(all, id) end
+		for i, id in ipairs(all) do
+			local x, y = px + ((i - 1) % 4) * 200, 290 + ((i - 1) // 4) * 108
+			text(details, string.upper(C.Guns[id].Class), 15, x, y, 196, 20, WHITE, FB); text(details, C.Guns[id].Name, 16, x, y + 18, 196, 20, DIM, FM)
+			picture(details, x, y + 38, 170, 58, id)
+		end
 	end
-	text(content, "WEAPONS", 30, px, 250, 400, 36, WHITE, FN)
-	local all = {}
-	for _, id in ipairs(L.Primary) do table.insert(all, id) end
-	for _, id in ipairs(L.Secondary) do table.insert(all, id) end
-	for i, id in ipairs(all) do
-		local x, y = px + ((i - 1) % 4) * 200, 290 + ((i - 1) // 4) * 108
-		text(content, string.upper(C.Guns[id].Class), 15, x, y, 196, 20, WHITE, FB); text(content, C.Guns[id].Name, 16, x, y + 18, 196, 20, DIM, FM)
-		picture(content, x, y + 38, 170, 58, id)
+	preview(selected)
+	for i, choice in ipairs(ops) do
+		local active = choice.Id == pick.Operator
+		local color = L.SideColor[pick.Side]
+		local b = box(content, 68, 6+(i-1)*77, 700, 70, active and color or DARK, active and 0.12 or 0.18, "TextButton")
+		box(b,0,0,6,70,color)
+		text(b,string.format("%02d",i),22,22,16,60,34,WHITE,FB)
+		text(b,choice.Name,29,86,0,240,40,WHITE,FN)
+		text(b,choice.Ability,17,308,0,250,40,WHITE,FB)
+		text(b,C.Guns[choice.Primary].Name .. (#choice.Primaries>1 and " +"..tostring(#choice.Primaries-1) or ""),17,575,0,118,40,WHITE,FB)
+		text(b,choice.Description,15,86,35,608,32,WHITE,FM).TextWrapped = true
+		local border = stroke(b,WHITE,2,1)
+		local function inspect() preview(choice) end
+		b.MouseEnter:Connect(function() border.Transparency = 0; inspect() end)
+		b.MouseLeave:Connect(function()
+			border.Transparency = 1
+			if shown == choice and not pad then preview(selected) end
+		end)
+		bind(b, i, 1, function()
+			if pick.Operator ~= choice.Id then pick.Operator, pick.Primary = choice.Id, choice.Primary end
+			show("LOADOUT")
+		end, inspect)
 	end
-	local gy = 290 + math.ceil(#all / 4) * 108 + 8
+	local gy = 406
 	text(content, "GADGETS", 30, px, gy, 400, 36, WHITE, FN)
 	local gs = L.Gadgets[pick.Side]
 	for i, g in ipairs(gs) do
@@ -321,7 +471,7 @@ end
 -- before a round: defenders vote for the bomb site, attackers choose where they start
 local function drawVotes()
 	local old = content:FindFirstChild("Votes")
-	if old then old:Destroy() end
+	if old then old:Destroy(); rows[20] = nil end
 	if not picking() or page ~= "LOADOUT" or fit then return end
 	local attack = pick.Side == "Attack"
 	local list = MS:GetAttribute(attack and "Spawns" or "Sites")
@@ -339,8 +489,11 @@ local function drawVotes()
 		dots(b, w / 2 - math.max(n, 1) * 8 + 4, 42, n, n, 8)
 		for _, c in ipairs(b:GetChildren()) do if on and c:IsA("Frame") then c.BackgroundColor3 = DARK end end
 		b.MouseEnter:Connect(function() st.Transparency = 0 end); b.MouseLeave:Connect(function() st.Transparency = on and 0 or 0.7 end)
-		b.MouseButton1Click:Connect(function() matchPick:FireServer(attack and "Spawn" or "Site", i) end)
+		bind(b, 20, i, function() matchPick:FireServer(attack and "Spawn" or "Site", i)
+			if attack then show("OPERATORS") end
+		end)
 	end
+	highlight()
 end
 local function cycle(list, now, by) return list[(table.find(list, now) - 1 + by) % #list + 1] end
 -- one card with arrows either side and a dash for every option
@@ -351,7 +504,7 @@ local function card(n0, y, h, title, item, name, list, turn, kit, open) -- open 
 	if open then
 		f.MouseEnter:Connect(function() edge.Transparency = 0; f.BackgroundTransparency = 0.3 end)
 		f.MouseLeave:Connect(function() edge.Transparency = 0.75; f.BackgroundTransparency = 0.45 end)
-		f.MouseButton1Click:Connect(open)
+		bind(f, n0 + 1, #list > 1 and turn and 2 or 1, open)
 		text(f, "CLICK TO FIT ATTACHMENTS", 13, 0, 5, 428, 18, DIM, FB, MID)
 	end
 	if item then picture(f, 84, 8, 260, h - 48, item, kit) end
@@ -366,7 +519,7 @@ local function card(n0, y, h, title, item, name, list, turn, kit, open) -- open 
 			text(b, d[2], 26, 0, 0, 44, 66, WHITE, FB, MID)
 			b.MouseEnter:Connect(function() st.Transparency = 0; b.BackgroundColor3 = ORANGE end)
 			b.MouseLeave:Connect(function() st.Transparency = 0.45; b.BackgroundColor3 = DARK end)
-			b.MouseButton1Click:Connect(function() turn(d[3]); show("LOADOUT") end)
+			bind(b, n0 + 1, d[3] < 0 and 1 or (open and 3 or 2), function() turn(d[3]); show("LOADOUT") end)
 		end
 	end
 end
@@ -386,22 +539,31 @@ local function setPart(slot, item)
 	pick.Attach[fit] = kit; fitSlot = slot
 	show("LOADOUT")
 end
+local function available(id)
+	local slots = {}
+	for _,slot in ipairs(A.Slots) do
+		if #A.Choices(id,slot,pick.Side)>1 then table.insert(slots,slot) end
+	end
+	return slots
+end
 local function fitting()
 	local kit, base = kitOf(fit), C.Guns[fit]
 	local back = box(content, 76, 14, 260, 40, WHITE, 1, "TextButton"); text(back, "<  BACK TO LOADOUT", 20, 0, 0, 260, 40, WHITE, FB)
-	back.MouseButton1Click:Connect(function() fit = nil; show("LOADOUT") end)
+	bind(back, 1, 1, function() fit = nil; show("LOADOUT") end)
 	table.clear(turns)
-	for n, slot in ipairs(A.Slots) do
+	local slots = available(fit)
+	if not table.find(slots,fitSlot) then fitSlot = slots[1] end
+	for n, slot in ipairs(slots) do
 		local choices, y = A.Choices(fit, slot, pick.Side), 70 + (n - 1) * 84
-		local on, many = slot == fitSlot, #choices > 1
+		local on = slot == fitSlot
 		local f = box(content, 76, y, 428, 76, DARK, on and 0.15 or 0.45, "TextButton"); local st = stroke(f, WHITE, on and 2 or 1, on and 0 or 0.75)
-		slotIcon(f, slot, 22, 28, many and WHITE or DIM, 1.2)
-		text(f, A.SlotName[slot], 15, 68, 12, 240, 20, DIM, FB); text(f, many and A.Items[kit[slot]].Name or "NOT AVAILABLE", 22, 68, 34, 320, 28, many and WHITE or DIM, FB)
-		if many then
+		slotIcon(f, slot, 22, 28, WHITE, 1.2)
+		text(f, A.SlotName[slot], 15, 68, 12, 240, 20, DIM, FB); text(f, A.Items[kit[slot]].Name, 22, 68, 34, 320, 28, WHITE, FB)
+		do
 			turns[n] = function(by) setPart(slot, cycle(choices, kit[slot], by)) end
 			text(f, tostring(n), 18, 380, 24, 28, 28, DIM, FB, RIGHT)
 			f.MouseEnter:Connect(function() st.Transparency = 0 end); f.MouseLeave:Connect(function() st.Transparency = on and 0 or 0.75 end)
-			f.MouseButton1Click:Connect(function() fitSlot = slot; show("LOADOUT") end)
+			bind(f, n + 1, 1, function() fitSlot = slot; show("LOADOUT") end)
 		end
 	end
 	-- the gun with it all on, seen from where the picked slot shows best
@@ -409,7 +571,7 @@ local function fitting()
 	text(v, C.Guns[fit].Name, 34, 24, 12, 500, 40, WHITE, FN)
 	picture(v, 30, 50, 884, 330, fit, kit, FROM[fitSlot])
 	-- what fits the picked slot
-	local choices = A.Choices(fit, fitSlot, pick.Side)
+	local choices = fitSlot and A.Choices(fit, fitSlot, pick.Side) or {}
 	for n, id in ipairs(choices) do
 		local x = A.Items[id]
 		local on = id == kit[fitSlot]
@@ -418,7 +580,7 @@ local function fitting()
 		text(b, x.Name, 20, 16, 10, 280, 26, on and DARK or WHITE, FB)
 		local about = text(b, x.Text, 15, 16, 36, 284, 30, on and Color3.fromRGB(60, 66, 74) or DIM, FM); about.TextWrapped = true
 		b.MouseEnter:Connect(function() st.Transparency = 0 end); b.MouseLeave:Connect(function() st.Transparency = on and 0 or 0.75 end)
-		b.MouseButton1Click:Connect(function() setPart(fitSlot, id) end)
+		bind(b, 10 + (n - 1) // 3, (n - 1) % 3 + 1, function() setPart(fitSlot, id) end)
 	end
 	-- the numbers, against the bare gun
 	local g = A.ConfigOf(fit, kit)
@@ -449,19 +611,21 @@ function pages.LOADOUT()
 	goText = not picking() and t or nil
 	local st = stroke(go, WHITE, 2, 1)
 	go.MouseEnter:Connect(function() st.Transparency = 0 end); go.MouseLeave:Connect(function() st.Transparency = 1 end)
-	go.MouseButton1Click:Connect(deploy)
+	bind(go, 1, 1, deploy)
 
-	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.Primary, function(by) pick.Primary = cycle(L.Primary, pick.Primary, by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
-	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Secondary, function(by) pick.Secondary = cycle(L.Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
+	card(1, 92, 136, "PRIMARY WEAPON", pick.Primary, C.Guns[pick.Primary].Name, L.ById[pick.Operator].Primaries, function(by) pick.Primary = cycle(L.ById[pick.Operator].Primaries,pick.Primary,by) end, kitOf(pick.Primary), function() fit = pick.Primary; show("LOADOUT") end)
+	card(2, 268, 116, "SECONDARY WEAPON", pick.Secondary, C.Guns[pick.Secondary].Name, L.Arsenal[pick.Side].Secondary, function(by) pick.Secondary = cycle(L.Arsenal[pick.Side].Secondary, pick.Secondary, by) end, kitOf(pick.Secondary), function() fit = pick.Secondary; show("LOADOUT") end)
 	local all = L.Gadgets[pick.Side]
+	local op = L.ById[pick.Operator]
+	card(3,424,120,"GADGET 1   /   ABILITY",nil,op.Ability.."   ["..Binds.label("Ability").."]",{},nil)
 	for slot = 1, L.GadgetSlots do
 		local g = pick.Gadgets[slot]
-		card(2 + slot, 424 + (slot - 1) * 160, 120, "GADGET " .. slot, g, g and L.GadgetInfo[g][1] or "EMPTY", all, g and function(by) setGadget(slot, by) end)
+		card(4, 584, 120, "GADGET 2", g, g and L.GadgetInfo[g][1] or "EMPTY", all, g and function(by) setGadget(slot, by) end)
 	end
 
 	-- who, and how the guns behave
 	local head = panel(664, 4, 820, 74)
-	recruitEmblem(head, 12, 7, 60, pick.Side); text(head, "RECRUIT", 30, 88, 6, 400, 36, WHITE, FN); text(head, L.SideName[pick.Side], 18, 88, 42, 400, 22, DIM, FM)
+	recruitEmblem(head, 12, 7, 60, pick.Side); text(head, L.ById[pick.Operator].Name, 30, 88, 6, 400, 36, WHITE, FN); text(head, L.ById[pick.Operator].Ability, 18, 88, 42, 400, 22, DIM, FM)
 	local stats = panel(664, 128, 820, 302)
 	for i, id in ipairs({pick.Primary, pick.Secondary}) do
 		local g, info, y = A.ConfigOf(id, kitOf(id)), L.GunInfo[id], 12 + (i - 1) * 148
@@ -479,7 +643,7 @@ function pages.LOADOUT()
 		-- what's on it, only to look at: a click on the weapon itself opens the attachment page
 		local kit = kitOf(id)
 		local b = box(stats, 524, y - 6, 288, 134, WHITE, 1); stroke(b, WHITE, 1, 0.8)
-		for n, slot in ipairs(A.Slots) do
+		for n, slot in ipairs(available(id)) do
 			slotIcon(b, slot, 12, 8 + (n - 1) * 24, kit[slot] ~= "None" and WHITE or DIM)
 			text(b, A.Items[kit[slot]].Name, 17, 42, 6 + (n - 1) * 24, 240, 22, kit[slot] ~= "None" and WHITE or DIM, FB)
 		end
@@ -487,16 +651,65 @@ function pages.LOADOUT()
 		if i == 1 then box(stats, 22, 148, 776, 1, WHITE, 0.85) end
 	end
 	local info = panel(664, 446, 820, 206)
+	text(info,op.Ability,28,22,12,600,36,WHITE,FN)
+	text(info,"KEY  "..Binds.label("Ability"),18,600,16,198,28,WHITE,FB,RIGHT)
+	text(info,op.Description,18,22,48,780,44,DIM,FM)
 	for slot, g in ipairs(pick.Gadgets) do
-		text(info, L.GadgetInfo[g][1], 28, 22, 12 + (slot - 1) * 94, 600, 36, WHITE, FN)
-		text(info, "KEY  " .. Binds.label(L.Keys(pick.Gadgets)[g]), 18, 600, 16 + (slot - 1) * 94, 198, 28, WHITE, FB, RIGHT)
-		local about = text(info, L.GadgetInfo[g][2], 18, 22, 48 + (slot - 1) * 94, 780, 44, DIM, FM)
+		text(info, L.GadgetInfo[g][1], 28, 22, 12 + slot * 94, 600, 36, WHITE, FN)
+		text(info, "KEY  " .. Binds.label(L.Keys(pick.Gadgets)[g]), 18, 600, 16 + slot * 94, 198, 28, WHITE, FB, RIGHT)
+		local about = text(info, L.GadgetInfo[g][2], 18, 22, 48 + slot * 94, 780, 44, DIM, FM)
 		about.TextWrapped = true; about.TextYAlignment = Enum.TextYAlignment.Top -- long ones take two lines
 	end
 end
 
+local portraits = require(RS:WaitForChild("RecruitFigure"))
+local selections = {}
+local function lineup()
+	local team = {}
+	for _, mate in ipairs(Players:GetPlayers()) do
+		if mate:GetAttribute("MatchRole") == pick.Side then table.insert(team,mate) end
+	end
+	table.sort(team,function(a,b) return a.UserId < b.UserId end)
+	local width = math.min(5,#team)*320-16
+	local panel = box(content,0,0,math.max(width,760),738,WHITE,1)
+	panel.AnchorPoint = Vector2.new(.5,0)
+	panel.Position = UDim2.fromScale(.5,0)
+	local accent = pick.Side=="Attack" and ORANGE or Color3.fromRGB(24,131,215)
+	local ready = 0
+	for i,mate in ipairs(team) do
+		if i>5 then break end
+		local locked = mate:GetAttribute("Ready")
+		local kit = mate==plr and pick or selections[mate]
+		local id = locked and kit and kit.Operator or nil
+		local gun = kit and C.Guns[kit.Primary]
+		local status = locked and ("READY   /   "..(gun and gun.Name or pick.Side)) or "CHOOSING LOADOUT"
+		if locked then ready += 1 end
+		local card = portraits.Banner(panel,pick.Side,id,mate.DisplayName,accent,status)
+		card.Position = UDim2.new(.5,-width/2+(i-1)*320,0,84)
+	end
+	text(panel,string.upper(workspace:GetAttribute("Map") or "BOMB").."   /   BOMB",28,0,0,500,48,WHITE,FN)
+	text(panel,ready.." / "..#team.." READY",24,0,0,math.max(width,760),48,WHITE,FN,RIGHT)
+	local edit = box(panel,0,694,264,56,DARK,0,"TextButton")
+	text(edit,"EDIT LOADOUT",22,0,0,264,56,WHITE,FB,MID)
+	bind(edit,1,1,deploy)
+	highlight()
+end
+matchPick.OnClientEvent:Connect(function(mate,id,primary)
+	if not mate or not picking() then return end
+	selections[mate] = {Operator=id,Primary=primary}
+	if open and plr:GetAttribute("Ready") then show("LINEUP") end
+end)
+MS:GetAttributeChangedSignal("Phase"):Connect(function() table.clear(selections) end)
+
 function show(name)
+	local locked = picking() and plr:GetAttribute("Ready") == true
+	if locked then name = "LINEUP" elseif name=="LINEUP" then name="LOADOUT" end
+	tabBar.Visible = not locked
+	figure.Visible = not locked and name~="LOCATIONS"
 	if name ~= "LOADOUT" then fit = nil end
+	if page ~= name or lastFit ~= fit then row, col = 1, 1 end
+	lastFit = fit
+	table.clear(rows)
 	page = name
 	content:ClearAllChildren()
 	for _, c in ipairs(topEmblem:GetChildren()) do c:Destroy() end
@@ -506,7 +719,8 @@ function show(name)
 	if picking() then
 		topSmall.Text = "ROUND " .. (MS:GetAttribute("Round") or 1) .. "  \u{00B7}  " .. (MS:GetAttribute("BlueScore") or 0) .. " - " .. (MS:GetAttribute("OrangeScore") or 0)
 		topBig.Text = pick.Side == "Attack" and "YOU'RE ATTACKING" or "YOU'RE DEFENDING"
-	else topSmall.Text, topBig.Text = "CLEAR HOUSE", "CLEAR THE HOUSE" end
+	else topSmall.Text, topBig.Text = pick.Range and "SHOOTING RANGE" or "CLEAR HOUSE", pick.Range and "WEAPON TEST" or "CLEAR THE HOUSE" end
+	if locked then lineup(); return end
 	drawTabs()
 	pages[name]()
 	drawVotes()
@@ -514,17 +728,24 @@ function show(name)
 	if plr:GetAttribute("TestSide") and not picking() then
 		local b = box(content, 0, 0, 300, 30, WHITE, 1, "TextButton"); b.AnchorPoint = Vector2.new(0, 1); b.Position = UDim2.new(0, 100, 1, -34)
 		text(b, "[" .. Binds.label("TestMenu") .. "]  BACK TO THE TESTING GROUND", 17, 0, 0, 420, 30, WHITE, FB)
-		b.MouseButton1Click:Connect(function() remote:FireServer("Close") end)
+		bind(b, 99, 1, function() remote:FireServer("Close") end)
 	end
+	highlight()
 	figure.Position = UDim2.new(1, name == "SIDE" and 0 or 70, 1, 0)
 	figure.ImageTransparency = name == "OPERATORS" and 0.45 or 0
 end
 
 -- ===== open / close =====
 local function setOpen(on)
+	row, col, pad = 1, 1, UIS.GamepadEnabled
+	if not on then table.clear(rows) end
 	open = on; gui.Enabled = on; fit = nil
 	setMenuFlag(on)
 	if on and picking() then takeSide(plr:GetAttribute("MatchRole")); tint(pick.Side); show("LOADOUT")
+	elseif on and _G.PracticeChoice then
+		pick.Range = _G.PracticeChoice=="Shooting Range"
+		_G.PracticeChoice = nil
+		show("SIDE")
 	elseif on then show(plr:GetAttribute("TestSide") and pick.Side and "LOADOUT" or "SIDE") else content:ClearAllChildren() end
 end
 local function refresh()
@@ -534,17 +755,94 @@ end
 for _, a in ipairs({"Phase", "Room", "Mode"}) do MS:GetAttributeChangedSignal(a):Connect(refresh) end
 plr:GetAttributeChangedSignal("MatchRole"):Connect(refresh)
 plr:GetAttributeChangedSignal("Ready"):Connect(function() if open and picking() then show(page) end end)
-local function votes(p) for _, a in ipairs({"PickSite", "PickSpawn"}) do p:GetAttributeChangedSignal(a):Connect(function() if open then drawVotes() end end) end end
+local function votes(p)
+	for _, a in ipairs({"PickSite", "PickSpawn"}) do
+		p:GetAttributeChangedSignal(a):Connect(function() if open then drawVotes() end end)
+	end
+	if p~=plr then
+		local function update()
+			if open and picking() and plr:GetAttribute("Ready") then show("LINEUP") end
+		end
+		p:GetAttributeChangedSignal("Ready"):Connect(update)
+		p:GetAttributeChangedSignal("MatchRole"):Connect(update)
+	end
+end
+Players.PlayerRemoving:Connect(function(p)
+	selections[p]=nil
+	task.defer(function() if open and page=="LINEUP" then show(page) end end)
+end)
 Players.PlayerAdded:Connect(votes)
 for _, p in ipairs(Players:GetPlayers()) do votes(p) end
 if MS:GetAttribute("Mode") ~= "Match" and not MS:GetAttribute("Room") and not _G.MainMenuOpen then setOpen(true) else setOpen(false); refresh() end
 _G.RefreshTestMenu = refresh -- MainMenu opened or closed
+local function rangeArrival()
+	if not MS:GetAttribute("RangeArrival") then return end
+	pick.Range=true
+	if open and not picking() then show("SIDE") end
+end
+MS:GetAttributeChangedSignal("RangeArrival"):Connect(rangeArrival)
+rangeArrival()
 plr:GetAttributeChangedSignal("InMenu"):Connect(refresh)
 
-plr.AttributeChanged:Connect(function(a) if open and a:sub(1, 5) == "Bind_" then show(page) end end) -- key labels
+plr.AttributeChanged:Connect(function(a) if open and (a:sub(1, 5) == "Bind_" or a:sub(1, 4) == "Pad_") then show(page) end end) -- key labels
 local CARD_KEYS = {"One", "Two", "Three", "Four"}
 local FIT_KEYS = {Five = "Primary", Six = "Secondary"}
+local guiService = game:GetService("GuiService")
+local function canUsePad()
+	local settings = plr.PlayerGui:FindFirstChild("SettingsMenu")
+	return open and not _G.MainMenuOpen and not (settings and settings.Enabled)
+		and not guiService.MenuIsOpen and not UIS:GetFocusedTextBox()
+end
+local arrows = {
+	[Enum.KeyCode.DPadLeft] = -Vector2.xAxis, [Enum.KeyCode.DPadRight] = Vector2.xAxis,
+	[Enum.KeyCode.DPadUp] = -Vector2.yAxis, [Enum.KeyCode.DPadDown] = Vector2.yAxis,
+}
+local stick
+local function moveStick(i)
+	local p = i.Position
+	if not canUsePad() or p.Magnitude < 0.4 then stick = nil; return end
+	if p.Magnitude < 0.65 then return end
+	local dir = math.abs(p.X) > math.abs(p.Y) and Vector2.new(math.sign(p.X), 0) or Vector2.new(0, -math.sign(p.Y))
+	if stick ~= dir then stick = dir; navigate(dir) end
+end
+UIS.InputChanged:Connect(function(i)
+	if i.KeyCode == Enum.KeyCode.Thumbstick1 then moveStick(i)
+	elseif open and pad and i.UserInputType == Enum.UserInputType.MouseMovement and i.Delta.Magnitude > 0 then
+		pad = false
+		highlight()
+	end
+end)
+UIS.InputEnded:Connect(function(i)
+	if i.KeyCode == Enum.KeyCode.Thumbstick1 then stick = nil end
+end)
 UIS.InputBegan:Connect(function(i, gp)
+	if canUsePad() then
+		local key = i.KeyCode
+		if page=="LINEUP" and key==Enum.KeyCode.ButtonB then deploy(); return end
+		if arrows[key] then navigate(arrows[key]); return end
+		if key == Enum.KeyCode.Thumbstick1 then moveStick(i); return end
+		if key == Enum.KeyCode.ButtonA then
+			pad = true
+			highlight()
+			if rows[row] then rows[row][col].press() end
+			return
+		end
+		if key == Enum.KeyCode.ButtonB or key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonR1 then
+			pad = true
+			if fit then fit = nil; show("LOADOUT")
+			elseif key == Enum.KeyCode.ButtonR1 then
+				if pick.Side then show(page=="SIDE" and pick.Range and "OPERATORS" or TABS[table.find(TABS, page) + 1] or page) end
+			elseif page == "LOADOUT" then show("OPERATORS")
+			elseif page == "OPERATORS" and not picking() then show(pick.Range and "SIDE" or "LOCATIONS")
+			elseif page=="LOCATIONS" then show("SIDE")
+			elseif key == Enum.KeyCode.ButtonB then
+				if picking() then show("LOADOUT")
+				elseif plr:GetAttribute("TestSide") then remote:FireServer("Close")
+				elseif _G.OpenMainMenu then _G.OpenMainMenu() end
+			end
+			return
+		end
+	end
 	local set = plr.PlayerGui:FindFirstChild("SettingsMenu")
 	if gp or _G.MainMenuOpen or set and set.Enabled then return end -- settings on top: its keys (rebinding) aren't ours
 	if Binds.is(i, "TestMenu") then
@@ -552,14 +850,20 @@ UIS.InputBegan:Connect(function(i, gp)
 		elseif MS:GetAttribute("Mode") ~= "Match" and not _G.MechMenuOpen and not plr:GetAttribute("MatchBusy") then remote:FireServer("Open") end
 	elseif open and _G.MechMenuOpen then
 		local k = i.KeyCode
-		if page == "SIDE" then
+		if page=="LINEUP" then
+			if k==Enum.KeyCode.Return or k==Enum.KeyCode.Backspace then deploy() end
+		elseif page == "SIDE" then
 			if k == Enum.KeyCode.One then choose("Attack") elseif k == Enum.KeyCode.Two then choose("Defense") end
+		elseif page=="LOCATIONS" then
+			if k==Enum.KeyCode.Return then show("OPERATORS")
+			elseif k==Enum.KeyCode.Backspace then show("SIDE")
+			else local n=table.find(CARD_KEYS,k.Name); if n and locations[pick.Side][n] then pick.Location=n; show("OPERATORS") end end
 		elseif k == Enum.KeyCode.Return then if page == "OPERATORS" then show("LOADOUT") else deploy() end
 		elseif k == Enum.KeyCode.Backspace and fit then fit = nil; show("LOADOUT")
 		elseif page == "LOADOUT" and FIT_KEYS[k.Name] then fit = pick[FIT_KEYS[k.Name]]; show("LOADOUT")
 		elseif k == Enum.KeyCode.Backspace then show((page == "LOADOUT" or picking()) and "OPERATORS" or "SIDE")
 		elseif page == "LOADOUT" then
-			local turn = turns[table.find(CARD_KEYS, k.Name) or 0]
+			local turn = turns[table.find(CARD_KEYS, k.Name) or 0] -- visible rows only
 			if turn then turn(UIS:IsKeyDown(Enum.KeyCode.LeftShift) and -1 or 1); show("LOADOUT") end
 		end
 	end

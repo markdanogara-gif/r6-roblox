@@ -1,5 +1,5 @@
 -- Down but not out, on your screen: the red edges and the bar while you bleed, holding the wound (Interact), your hands; kneeling over a
--- teammate to revive them; the marks over teammates who are down; and the blood somebody leaves crawling away.
+-- teammate to revive them; the marks over teammates who are down.
 -- Everything is read from attributes the server sets (Downed there). Stance and speed are FPControls', the bodies Guns/Operator's.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -180,30 +180,6 @@ local function mark(char, at)
 	return {gui = bb, fill = left, text = t}
 end
 
--- ===== blood on the floor behind somebody crawling =====
-local BLOOD, EVERY, LAST = 70, 0.9, 25 -- how many spots at once, studs between them, seconds
-local pool, nextSpot, lastAt = {}, 1, {}
-local floorParams = RaycastParams.new(); floorParams.FilterType = Enum.RaycastFilterType.Exclude; floorParams.RespectCanCollide = true
-local function spot(char, at)
-	local skip = {cam, char}
-	for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(skip, p.Character) end end
-	for _, b in ipairs(CS:GetTagged("MatchBot")) do table.insert(skip, b) end
-	floorParams.FilterDescendantsInstances = skip
-	local hit = workspace:Raycast(at, V(0, -6, 0), floorParams)
-	if not hit then return end
-	local p = pool[nextSpot]
-	if not p then
-		p = Instance.new("Part"); p.Name = "BloodSpot"; p.Shape = Enum.PartType.Cylinder; p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
-		p.CastShadow = false; p.Material = Enum.Material.SmoothPlastic; p.Reflectance = 0.04; p.Color = Color3.fromRGB(64, 6, 8); p.Parent = cam
-		pool[nextSpot] = p
-	end
-	nextSpot = nextSpot % BLOOD + 1
-	local size = 0.35 + math.random() * 0.5
-	p.Size = V(0.03, size, size * (0.6 + math.random() * 0.4)); p.Transparency = 0.1
-	p.CFrame = CFrame.lookAt(hit.Position + hit.Normal * (0.005 + math.random() * 0.01), hit.Position + hit.Normal * 2) * ANG(0, math.pi / 2, 0) * ANG(math.random() * 6, 0, 0)
-	p:SetAttribute("Till", os.clock() + LAST)
-end
-
 local lastCheck = 0
 RunService.RenderStepped:Connect(function()
 	local char = mine()
@@ -235,10 +211,6 @@ RunService.RenderStepped:Connect(function()
 		local at = c and c:GetAttribute("Downed") and c:FindFirstChild("HumanoidRootPart")
 		if not at then return end
 		seen[c] = true
-		if not lastAt[c] or (lastAt[c] - at.Position).Magnitude > EVERY then
-			lastAt[c] = at.Position
-			spot(c, at.Position + at.CFrame.LookVector * -1.2 + V(math.random() - 0.5, 0, math.random() - 0.5) * 0.5)
-		end
 		if c == plr.Character or team and who:GetAttribute("HUDTeam") ~= team then return end
 		local m = marks[c]
 		if not m then m = mark(c, at); marks[c] = m end
@@ -250,9 +222,4 @@ RunService.RenderStepped:Connect(function()
 	for _, p in ipairs(Players:GetPlayers()) do each(p.Character, p) end
 	for _, b in ipairs(CS:GetTagged("MatchBot")) do each(b, b) end
 	for c, m in pairs(marks) do if not seen[c] then m.gui:Destroy(); marks[c] = nil end end
-	for c in pairs(lastAt) do if not seen[c] then lastAt[c] = nil end end
-	for _, p in pairs(pool) do
-		local over = now - (p:GetAttribute("Till") or 0)
-		if over > 0 then p.Transparency = 1 elseif over > -3 then p.Transparency = 1 + over / 3 * 0.9 end
-	end
 end)

@@ -18,13 +18,17 @@ local MS = HUD:WaitForChild("MatchState")
 local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local GunRemotes = RS.Guns:WaitForChild("Remotes")
 local Binds = require(RS:WaitForChild("Binds"))
+local function watchPad(draw)
+	game:GetService("UserInputService"):GetPropertyChangedSignal("PreferredInput"):Connect(draw)
+	plr.AttributeChanged:Connect(function(a) if a:sub(1, 4) == "Pad_" then draw() end end)
+end
 local PPS = game:GetService("ProximityPromptService")
 local Loadouts = require(RS:WaitForChild("Loadouts"))
 
 -- ===== palette / fonts =====
 local WHITE = Color3.fromRGB(245, 245, 240)
 local NAVY = Color3.fromRGB(30, 30, 34)          -- cut-outs inside the white emblem / role art
-local OBJ = Color3.fromRGB(226, 236, 40)
+local OBJ = Color3.fromRGB(255,214,32)
 local FEED_O = Color3.fromRGB(238, 132, 52)
 local FEED_B = Color3.fromRGB(30, 134, 214)
 local DARK = Color3.fromRGB(16, 16, 16)
@@ -172,6 +176,8 @@ function Icons.TCSG12(c, col)     -- rifle-shaped shotgun: fat handguard, deep s
 	rect(c, 14, 3, 19, 2, col); rect(c, 19, 0, 9, 4, col, nil, 1)
 	rect(c, 25, 12, 7, 10, col, 4, 1); rect(c, 14, 12, 4, 8, col, -18, 1)
 end
+Icons.P90 = Icons.smg
+Icons.MP7, Icons.MP5, Icons.VSN = Icons.smg, Icons.smg, Icons.smg
 Icons.Ridgeback, Icons.Hornet, Icons.Warden = Icons.rifle, Icons.smg, Icons.pistol
 function Icons.camera(c)          -- 30 x 20, drone camera
 	rect(c, 0, 2, 20, 16, WHITE, nil, 3)
@@ -745,7 +751,7 @@ local function actionIcon(xOff, iconFn, iw, ih, bind, attr, default)
 		key.Size = UDim2.fromOffset(w, BADGE)
 		Icons.keycap(key, l, w)
 	end
-	drawKey(); plr:GetAttributeChangedSignal("Bind_" .. bind):Connect(drawKey)
+	drawKey(); watchPad(drawKey); plr:GetAttributeChangedSignal("Bind_" .. bind):Connect(drawKey)
 	if attr then -- small count at the icon's top right
 		local t = text(root, "", 12, WHITE, FB, UDim2.new(0.5, xOff + iw / 2, 1, -(1080 - CY) + ACT_ICON_Y - ih / 2 - 7), UDim2.fromOffset(20, 12), Enum.TextXAlignment.Left)
 		t.TextStrokeTransparency = 0.6
@@ -757,11 +763,6 @@ local function actionIcon(xOff, iconFn, iw, ih, bind, attr, default)
 end
 actionIcon(-268, Icons.swap, 32, 32, "Interact")
 actionIcon(-210, Icons.camera, 30, 20, "Drone", "HUD_Cams", 0)
-do
-local droneParts = {actionIcon(-326, Icons.Drone, 26, 24, "DroneThrow", "HUD_Drones", 2)} -- attackers only
-local function refreshDrone() for _, d in ipairs(droneParts) do d.Visible = plr:GetAttribute("TestSide") == "Attack" end end
-plr:GetAttributeChangedSignal("TestSide"):Connect(refreshDrone); refreshDrone()
-end
 actionIcon(-152, Icons.pin, 20, 28, "Ping", "HUD_Pings", 4)
 
 -- world objective markers (diamond with letter + chevron)
@@ -772,8 +773,14 @@ local function addWorldMarker(part)
 	bb.Size = UDim2.fromOffset(34, 48); bb.Adornee = part; bb.MaxDistance = 1000
 	local d = box(bb, UDim2.fromOffset(17, 16), UDim2.fromOffset(20, 20), WHITE, 1)
 	d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45
-	stroke(d, Color3.fromRGB(176, 186, 52), 2, 0.05)
-	text(bb, part:GetAttribute("Label") or "?", 15, Color3.fromRGB(176, 186, 52), FM, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 24))
+	d.Name="Plate"; d.BackgroundColor3=OBJ
+	stroke(d,OBJ,2,0)
+	if part:GetAttribute("Armed") then
+		local action=text(bb,"",17,OBJ,FB,UDim2.fromOffset(-53,-25),UDim2.fromOffset(140,24))
+		action.Name="Action"; action.TextStrokeTransparency=.2
+	end
+	local letter=text(bb, part:GetAttribute("Label") or "?", 15, OBJ, FM, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 24))
+	letter.Name="Letter"
 	local chev = canvas(bb, UDim2.fromOffset(17, 40), 16, 8)
 	rect(chev, 1, 0, 9, 2, Color3.fromRGB(150, 150, 150), 30); rect(chev, 6, 0, 9, 2, Color3.fromRGB(150, 150, 150), -30)
 	bb.ResetOnSpawn = false; bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
@@ -804,10 +811,7 @@ end
 -- ============================================================
 -- BOTTOM RIGHT: gadget panel, weapon panels
 -- ============================================================
--- Layout from the loadout references (1080p). Right column, 250 wide and 62 px in from the right edge:
--- flashbang row (dark), current weapon (light card, dark condensed mag + smaller reserve), other weapon
--- (dark). Left column, 150 wide, 64 px left of it: frag row and breach charge row, level with the lower
--- rows. Rows are see-through dark grey with 4 px gaps; each has its round key badge just to its left.
+-- Ability above guns, utility and deployment to their left.
 local drawGun -- also used by the kill feed
 do -- (scoped: this file is close to Luau's limit of 200 locals)
 local RC_X, RC_W = -312, 250              -- right column: offset from the right edge, width
@@ -827,14 +831,14 @@ local function rowKey(x, y, h, bind, mouseIcon)
 	local function draw()
 		local b = type(bind) == "function" and bind() or bind
 		for _, d in ipairs(k:GetChildren()) do d:Destroy() end
-		if mouseIcon and Binds.get(b) == "MouseButton3" then
+		if mouseIcon and not Binds.usingPad() and Binds.get(b) == "MouseButton3" then
 			k.Size = UDim2.fromOffset(16, 24); Icons.mouseMid(k)
 		else
 			local l = Binds.label(b); local w = badgeWidth(l)
 			k.Size = UDim2.fromOffset(w, BADGE); Icons.keycap(k, l, w)
 		end
 	end
-	draw()
+	draw(); watchPad(draw)
 	plr.AttributeChanged:Connect(function(a) if string.sub(a, 1, 5) == "Bind_" then draw() end end)
 	return k, draw
 end
@@ -855,17 +859,71 @@ local sIconScale = Instance.new("UIScale"); sIconScale.Scale = 0.62; sIconScale.
 local sMag = text(oPanel, "", 30, WHITE, FNS, UDim2.fromOffset(NUM_X, 0), UDim2.fromOffset(30, H_OTHER), Enum.TextXAlignment.Left)
 sMag.AutomaticSize = Enum.AutomaticSize.X
 local sRes = text(oPanel, "", 18, WHITE, FNS, UDim2.fromOffset(110, 11), UDim2.fromOffset(60, 20), Enum.TextXAlignment.Left)
--- gadget rows: one for each key a gadget can be on. Flash sits above the gun, Grenade and Breach in the left column.
--- Which gadget is on which key, and so what each row shows, comes from Loadouts.Keys; a row with nothing on it hides.
+box(wPanel,UDim2.fromOffset(0,0),UDim2.new(0,6,1,0),Color3.fromRGB(53,239,221),0,"Equipped")
+local mainBind="Primary"
+local mainKey,drawMainKey=rowKey(RC_X,Y_MAIN,H_MAIN,function() return mainBind end)
+do
+	local bar=box(root,UDim2.new(1,RC_X,1,Y_FLASH),UDim2.fromOffset(RC_W,H_FLASH),ROW_DARK,ROW_DARK_T,"AbilityRow")
+	local key=rowKey(RC_X,Y_FLASH,H_FLASH,"Ability",true)
+	local symbol=canvas(bar,UDim2.fromOffset(ICON_X,H_FLASH/2),26,24)
+	local meter=box(bar,UDim2.fromOffset(74,0),UDim2.fromOffset(RC_W-74,H_FLASH),ROW_DARK,.3,"ChargeMeter")
+	local fill=box(meter,UDim2.fromScale(0,0),UDim2.fromScale(1,1),Color3.fromRGB(11,143,218),.08,"Available")
+	local status=text(meter,"",16,WHITE,FX,UDim2.fromScale(0,0),UDim2.fromScale(1,1),Enum.TextXAlignment.Center)
+	status.ZIndex=3
+	local drone=box(root,UDim2.new(1,LC_X,1,Y_CHARGE),UDim2.fromOffset(LC_W,H_SIDE),ROW_DARK,ROW_DARK_T,"DeployDrone")
+	local droneKey=rowKey(LC_X,Y_CHARGE,H_SIDE,"DroneThrow")
+	Icons.Drone(canvas(drone,UDim2.fromOffset(ICON_X,H_SIDE/2),26,24))
+	local count=text(drone,"",30,WHITE,FNS,UDim2.fromOffset(NUM_X,0),UDim2.fromOffset(60,H_SIDE),Enum.TextXAlignment.Left)
+	local last,nextUpdate=nil,0
+	RunService.Heartbeat:Connect(function()
+		if os.clock()<nextUpdate then return end
+		nextUpdate=os.clock()+.1
+		local c=plr.Character
+		local op=c and Loadouts.ById[c:GetAttribute("OperatorReady")]
+		local attack=(op and op.Side or plr:GetAttribute("TestSide"))=="Attack"
+		drone.Visible,droneKey.Visible=attack,attack
+		count.Text=tostring(plr:GetAttribute("HUD_Drones") or 2)
+		bar.Visible,key.Visible=op~=nil,op~=nil
+		if not op then return end
+		if op~=last then
+			last=op
+			symbol:ClearAllChildren()
+			local draw=({Kiln=Icons.charge,Titch=Icons.Drone,Fume=Icons.Smoke,Static=Icons.Alarm,
+				Flare=Icons.Shield,Dynamo=Icons.C4,Kestrel=Icons.Impact,Rookery=Icons.Alarm})[op.Id] or Icons.ability
+			draw(symbol,WHITE)
+			for _,v in meter:GetChildren() do if v.Name=="Divider" then v:Destroy() end end
+			local segments=op.Id=="Titch" and 2 or math.min(10,op.Charges)
+			for i=1,segments-1 do
+				box(meter,UDim2.fromScale(i/segments,.3),UDim2.new(0,1,.4,0),DARK,.2,"Divider").ZIndex=2
+			end
+		end
+		local left=c:GetAttribute("AbilityUses") or 0
+		if op.Id=="Titch" then left=2-(c:GetAttribute("LaserUsed") or 0) end
+		local delayLeft=math.ceil((c:GetAttribute("AbilityNext") or 0)-workspace:GetServerTimeNow())
+		fill.Size=UDim2.fromScale(math.clamp(left/(op.Id=="Titch" and 2 or math.max(1,op.Charges)),0,1),1)
+		status.Text=c:GetAttribute("RemoteReady") and "DETONATE" or delayLeft>0 and delayLeft.."s" or ""
+	end)
+end
 local gadgetRows = {}
-for bind, r in pairs({Flash = {RC_X, Y_FLASH, RC_W, H_FLASH}, Grenade = {LC_X, Y_FRAG, LC_W, H_SIDE}, Breach = {LC_X, Y_CHARGE, LC_W, H_SIDE}}) do
+for bind, r in pairs({Flash = {LC_X, Y_FRAG, LC_W, H_SIDE}, Grenade = {LC_X, Y_FRAG, LC_W, H_SIDE}, Breach = {LC_X, Y_FRAG, LC_W, H_SIDE}}) do
 	local f = box(root, UDim2.new(1, r[1], 1, r[2]), UDim2.fromOffset(r[3], r[4]), ROW_DARK, ROW_DARK_T, bind .. "Row")
 	gadgetRows[bind] = {frame = f, key = rowKey(r[1], r[2], r[4], bind, bind == "Flash"), h = r[4],
 		count = text(f, "", 30, WHITE, FNS, UDim2.fromOffset(NUM_X, 0), UDim2.fromOffset(r[3] - NUM_X, r[4]), Enum.TextXAlignment.Left)}
 end
 local function refreshGadgets()
 	local on = {}
-	for g, bind in pairs(Loadouts.Keys(Loadouts.Kit(plr))) do on[bind] = g end
+	local kit=Loadouts.Kit(plr)
+	local keys=Loadouts.Keys(kit)
+	for i,g in ipairs(kit) do
+		local bind=keys[g]
+		local row=gadgetRows[bind]
+		if row then
+			on[bind]=g
+			local top=Y_FRAG-(i-1)*(H_SIDE+ROW_GAP)
+			row.frame.Position=UDim2.new(1,LC_X,1,top)
+			row.key.Position=UDim2.new(1,LC_X-9,1,top+H_SIDE/2)
+		end
+	end
 	for bind, r in pairs(gadgetRows) do
 		local g = on[bind]
 		r.frame.Visible = g ~= nil; r.key.Visible = g ~= nil
@@ -906,7 +964,7 @@ local function drawReloadKey()
 	local total = w + 6 + 66
 	reloadUI.Size = UDim2.fromOffset(total, 22); reloadUI.Position = UDim2.new(0.5, -total / 2, 0.5, 64)
 end
-drawReloadKey(); plr:GetAttributeChangedSignal("Bind_Reload"):Connect(drawReloadKey)
+drawReloadKey(); watchPad(drawReloadKey); plr:GetAttributeChangedSignal("Bind_Reload"):Connect(drawReloadKey)
 reloadUI.Visible = false
 local RELOAD_BELOW = 5
 
@@ -944,7 +1002,10 @@ local function refreshWeapons()
 	local other
 	for _, id in ipairs(GunCfg.Order) do if loadout[id] and id ~= main then other = id; break end end
 	wPanel.Visible = main ~= nil
+	mainKey.Visible = main ~= nil
 	if main then
+		local bind=isSecondary(main) and "Secondary" or "Primary"
+		if mainBind~=bind then mainBind=bind; drawMainKey() end
 		local txt = (equipped == main) and plr:GetAttribute("AmmoText") or nil
 		local a = ammo[main]
 		if txt == "RELOADING" then
@@ -1068,20 +1129,60 @@ do
 local pops = box(root, UDim2.new(1, -420, 0, 574), UDim2.fromOffset(310, 220), WHITE, 1, "ScorePopups")
 local popLayout = Instance.new("UIListLayout"); popLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 popLayout.SortOrder = Enum.SortOrder.LayoutOrder; popLayout.Padding = UDim.new(0, 6); popLayout.Parent = pops
-local popN = 0
-HUD.Score.OnClientEvent:Connect(function(points, label)
-	popN += 1
-	local p = box(pops, UDim2.new(), UDim2.fromOffset(310, 48), WHITE, 1)
-	p.LayoutOrder = -popN
-	local bar = box(p, UDim2.new(1, -3, 0, 0), UDim2.fromOffset(3, 48), WHITE, 0.1)
-	local n = text(p, "+" .. tostring(points), 26, WHITE, FNS, UDim2.fromOffset(0, 0), UDim2.new(1, -12, 0, 28), Enum.TextXAlignment.Right)
-	local t = text(p, label or "", 18, Color3.fromRGB(215, 215, 215), FM, UDim2.fromOffset(0, 26), UDim2.new(1, -12, 0, 20), Enum.TextXAlignment.Right)
-	n.TextStrokeTransparency = 0.85; t.TextStrokeTransparency = 0.85
+local gold = Color3.fromRGB(255, 218, 67)
+local total = text(root, "", 31, WHITE, FNS, UDim2.new(.5, 55, .5, -87), UDim2.fromOffset(130, 42), Enum.TextXAlignment.Left)
+total.Name = "ScoreTotal"
+total.Visible = false
+total.ZIndex = 10
+local fade = TweenService:Create(total, TweenInfo.new(.25), {TextTransparency = 1, TextStrokeTransparency = 1})
+local sequence, pending = 0, nil
+local function signed(n) return n<0 and tostring(n) or "+"..n end
+local function breakdown(batch)
+	local tint=batch.sum<0 and RED or gold
+	local height = 50 + (#batch - 1) * 23
+	local p = box(pops, UDim2.new(), UDim2.fromOffset(310, height), WHITE, 1, "Award")
+	p.LayoutOrder = -batch.order
+	local bar = box(p, UDim2.new(1, -4, 0, 0), UDim2.fromOffset(4, 48), tint, 0)
+	local function line(value, y, size, color, font)
+		local row = text(p, value, size, color, font, UDim2.fromOffset(0, y), UDim2.new(1, -12, 0, size + 5), Enum.TextXAlignment.Right)
+		row.TextStrokeTransparency = .32
+	end
+	line(signed(batch[1].points), -3, 24, tint, FNS)
+	line(batch[1].label, 23, 17, tint, FM)
+	for i = 2, #batch do
+		local bonus = batch[i]
+		line(bonus.label .. "   " .. signed(bonus.points), 50 + (i - 2) * 23, 16, bonus.points<0 and RED or WHITE, FM)
+	end
 	task.delay(2.6, function()
-		for _, o in ipairs({n, t}) do TweenService:Create(o, TweenInfo.new(0.4), {TextTransparency = 1, TextStrokeTransparency = 1}):Play() end
-		TweenService:Create(bar, TweenInfo.new(0.4), {BackgroundTransparency = 1}):Play()
-		task.wait(0.45); p:Destroy()
+		for _, row in ipairs(p:GetChildren()) do
+			if row:IsA("TextLabel") then
+				TweenService:Create(row, TweenInfo.new(.4), {TextTransparency = 1, TextStrokeTransparency = 1}):Play()
+			end
+		end
+		TweenService:Create(bar, TweenInfo.new(.4), {BackgroundTransparency = 1}):Play()
+		task.wait(.45)
+		p:Destroy()
 	end)
+end
+HUD.Score.OnClientEvent:Connect(function(points, label)
+	-- Combine the separate events from one action (e.g. a kill and headshot).
+	if not pending or (pending.sum<0)~=(points<0) then
+		sequence += 1
+		local batch = {order = sequence, sum = 0}
+		pending = batch
+		task.delay(.2, function() if pending==batch then pending = nil end end)
+		task.delay(1, breakdown, batch)
+		task.delay(1.4, function()
+			if sequence == batch.order then fade:Play() end
+		end)
+	end
+	table.insert(pending, {points = points, label = label or ""})
+	pending.sum += points
+	fade:Cancel()
+	total.TextColor3=pending.sum<0 and RED or WHITE
+	total.Text = signed(pending.sum)
+	total.TextTransparency, total.TextStrokeTransparency = 0, .2
+	total.Visible = true
 end)
 end
 
@@ -1115,7 +1216,19 @@ RunService.RenderStepped:Connect(function(dt)
 		local only = part:GetAttribute("VisibleTo")
 		local vis = only == nil or only == plr:GetAttribute("MatchRole")
 		d.Visible = vis
-		if worldMarkers[part] then worldMarkers[part].Enabled = vis end
+		local bb=worldMarkers[part]
+		if bb then
+			bb.Enabled=vis
+			local attack=plr:GetAttribute("MatchRole")=="Attack"
+			local hollow=attack and MS:GetAttribute("CaseDropped") and part:GetAttribute("Label")~="D"
+			local ink=hollow and OBJ or Color3.fromRGB(18,21,22)
+			d.BackgroundTransparency=hollow and 1 or 0
+			d.UIStroke.Color=hollow and OBJ or Color3.fromRGB(20,20,0)
+			d.TextLabel.TextColor3=ink
+			bb.Plate.BackgroundTransparency=d.BackgroundTransparency
+			bb.Letter.TextColor3=ink
+			if bb:FindFirstChild("Action") then bb.Action.Text=attack and "PROTECT" or "DESTROY" end
+		end
 		local off = part.Position - here
 		local flat = Vector3.new(off.X, 0, off.Z)
 		local bearing = math.deg(math.atan2(flat.X, -flat.Z))
@@ -1158,23 +1271,67 @@ end)
 -- PROMPTS: small clean indicator at the wall instead of the black box (prompts use Style Custom)
 -- ============================================================
 local promptUI = {}
+local function buildPrompt(pr)
+	return pr.Name == "ReinforcePrompt" or pr.Name == "BarricadePrompt"
+end
+local function promptBind(pr)
+	if buildPrompt(pr) then return end
+	pr.GamepadKeyCode = Binds.padCode("Interact")
+	local kc = Binds.keyCode("Interact"); if kc then pr.KeyboardKeyCode = kc end
+end
+-- Capture one visible target per physical press. A tap stays available to GunClient's reload.
+do
+	local active
+	local function finish(pr)
+		if active ~= pr then return end
+		active = nil
+		pr:InputHoldEnd()
+	end
+	PPS.PromptButtonHoldBegan:Connect(function(pr)
+		if buildPrompt(pr) and active ~= pr then pr:InputHoldEnd() end
+	end)
+	PPS.PromptHidden:Connect(finish)
+	PPS.PromptTriggered:Connect(finish)
+	game:GetService("UserInputService").InputBegan:Connect(function(input, processed)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then return end
+		if active or _G.MechMenuOpen or Binds.blocked(input, processed) or not Binds.is(input, "Interact") then return end
+		if Binds.is(input, "Fire") then return end
+		local target
+		for pr in pairs(promptUI) do
+			if not buildPrompt(pr) then return end -- a native interaction takes priority
+			if pr.Enabled and pr.MaxActivationDistance > 0 then target = pr end
+		end
+		if not target then return end
+		local visible = promptUI[target]
+		Binds.tapHold(input, function() end, function()
+			if active or promptUI[target] ~= visible or not PPS.Enabled or _G.MechMenuOpen then return end
+			if not target.Enabled or target.MaxActivationDistance <= 0 or not Loadouts.CanFortify(plr) then return end
+			if not Binds.down("Interact") then return end
+			active = target
+			target:InputHoldBegin()
+		end, function() finish(target) end)
+	end)
+end
+plr:GetAttributeChangedSignal("Pad_Interact"):Connect(function()
+	for pr in pairs(promptUI) do promptBind(pr) end
+end)
 PPS.PromptShown:Connect(function(pr)
-	local kc = Binds.keyCode("Interact"); if kc then pr.KeyboardKeyCode = kc end -- rebindable Interact
+	promptBind(pr)
 	if pr.Style ~= Enum.ProximityPromptStyle.Custom or promptUI[pr] then return end
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "PromptMark"; bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.ResetOnSpawn = false
-	bb.Size = UDim2.fromOffset(150, 30); bb.Adornee = pr.Parent; bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
+	bb.Size = UDim2.fromOffset(220, 30); bb.Adornee = pr.Parent; bb.Parent = plr.PlayerGui -- BillboardGuis do not render inside a ScreenGui
 	-- round key badge (same as the HUD's) with a hold-progress ring drawn as a filling underline
 	local key = box(bb, UDim2.fromOffset(2, 4), UDim2.fromOffset(22, 22), BADGE_COL, 0); corner(key)
 	local kt = text(key, Binds.label("Interact"), 13, DARK, FX, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1))
 	local fill = box(bb, UDim2.fromOffset(2, 28), UDim2.fromOffset(0, 2), WHITE, 0) -- hold progress under the badge
-	local lab = text(bb, pr.ActionText, 15, WHITE, FM, UDim2.fromOffset(30, 0), UDim2.fromOffset(118, 30), Enum.TextXAlignment.Left)
+	local lab = text(bb, pr.ActionText, 15, WHITE, FM, UDim2.fromOffset(30, 0), UDim2.fromOffset(188, 30), Enum.TextXAlignment.Left)
 	lab.TextStrokeTransparency = 0.5
 	local holding, t0 = false, 0
 	local c1 = pr.PromptButtonHoldBegan:Connect(function() holding, t0 = true, os.clock() end)
 	local c2 = pr.PromptButtonHoldEnded:Connect(function() holding = false; fill.Size = UDim2.fromOffset(0, 2) end)
 	local c3 = RunService.RenderStepped:Connect(function()
-		kt.Text = Binds.label("Interact"); lab.Text = pr.ActionText
+		kt.Text = Binds.label("Interact"); lab.Text = (buildPrompt(pr) and "Hold to " or "") .. pr.ActionText
 		if holding and pr.HoldDuration > 0 then fill.Size = UDim2.fromOffset(22 * math.min(1, (os.clock() - t0) / pr.HoldDuration), 2) end
 	end)
 	promptUI[pr] = {bb, c1, c2, c3}

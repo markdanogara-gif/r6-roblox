@@ -4,7 +4,6 @@
 --   Fx.Flash(frame, size, mine, track)    frame = the muzzle, looking down the barrel; track() keeps it on a moving one
 --   Fx.Case(frame, velocity, shotgun)     a case thrown out of the port
 --   Fx.Impact(pos, normal, part)
---   Fx.Blood(pos, dir)                    a bullet going into somebody
 local AssetService = game:GetService("AssetService")
 local RunService = game:GetService("RunService")
 local Near = require(script.Parent:WaitForChild("Near"))
@@ -19,7 +18,7 @@ local cam = workspace.CurrentCamera
 local folder = Instance.new("Folder"); folder.Name = "ShotFx"; folder.Parent = cam -- (rays leave the camera's things out)
 local function ghost(name, size)
 	local p = Instance.new("Part")
-	p.Name = name; p.Size = size or V(0.05, 0.05, 0.05); p.Transparency = 1; p.Anchored = true
+	p.Locked = true; p.Name = name; p.Size = size or V(0.05, 0.05, 0.05); p.Transparency = 1; p.Anchored = true
 	p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
 	p.CFrame = CFrame.new(0, -500, 0); p.Parent = folder
 	return p
@@ -179,7 +178,7 @@ local cases, nextCase = {rifle = {}, shell = {}}, {rifle = 1, shell = 1}
 local BRASS = Color3.fromRGB(188, 150, 78)
 local function tube(size, color, mat, parent)
 	local p = Instance.new("Part")
-	p.Name = "Case"; p.Shape = Enum.PartType.Cylinder; p.Size = size; p.Color = color; p.Material = mat
+	p.Locked = true; p.Name = "Case"; p.Shape = Enum.PartType.Cylinder; p.Size = size; p.Color = color; p.Material = mat
 	p.TopSurface = Enum.SurfaceType.Smooth; p.BottomSurface = Enum.SurfaceType.Smooth
 	p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false; p.Anchored = true
 	p.CFrame = CFrame.new(0, -500, 0); p.Parent = parent
@@ -231,36 +230,6 @@ function Fx.Impact(pos, normal, part)
 	h.dust.Color = ColorSequence.new((part and part.Color or Color3.new(0.6, 0.6, 0.6)):Lerp(Color3.fromRGB(176, 168, 156), 0.55))
 	h.dust:Emit(steel and 1 or 3)
 	if steel then h.spark:Emit(7) end
-end
-
--- ===== blood: a small dark puff back out of where it went in, and a few drops, most of them thrown on the way it was going =====
--- The puff has to come back at the shooter: what goes on through is hidden by the body itself.
-local wounds, nextWound = {}, 1
-for i = 1, 8 do
-	local p = ghost("Blood")
-	local function spray(tex, life, speed, angle, drag)
-		local e = Instance.new("ParticleEmitter")
-		e.Texture = tex; e.Lifetime = life; e.Speed = speed; e.SpreadAngle = Vector2.new(angle, angle); e.Drag = drag
-		e.Rotation = NumberRange.new(0, 360); e.LightInfluence = 1; e.LightEmission = 0; e.EmissionDirection = Enum.NormalId.Front
-		e.Enabled = false; e.Parent = p
-		return e
-	end
-	local mist = spray("rbxasset://textures/particles/smoke_main.dds", NumberRange.new(0.25, 0.45), NumberRange.new(1.5, 4), 32, 5)
-	mist.EmissionDirection = Enum.NormalId.Back
-	mist.Color = ColorSequence.new(Color3.fromRGB(96, 8, 10), Color3.fromRGB(58, 6, 8))
-	mist.Size = keys({0, 0.2}, {1, 0.85}); mist.Transparency = keys({0, 0.3}, {1, 1})
-	local drops = spray("rbxasset://textures/particles/smoke_main.dds", NumberRange.new(0.25, 0.5), NumberRange.new(5, 13), 22, 1)
-	drops.Color = ColorSequence.new(Color3.fromRGB(84, 4, 6)); drops.Size = keys({0, 0.07}, {1, 0.03}); drops.Transparency = keys({0, 0}, {0.8, 0.1}, {1, 1})
-	drops.Acceleration = V(0, -32, 0)
-	local back = drops:Clone(); back.EmissionDirection = Enum.NormalId.Back; back.Speed = NumberRange.new(3, 7); back.SpreadAngle = Vector2.new(38, 38)
-	back.Size = keys({0, 0.1}, {1, 0.05}); back.Parent = p
-	wounds[i] = {p = p, mist = mist, drops = drops, back = back}
-end
-function Fx.Blood(pos, dir)
-	local w = wounds[nextWound]
-	nextWound = nextWound % #wounds + 1
-	w.p.CFrame = CFrame.lookAt(pos - dir * 0.12, pos + dir)
-	w.mist:Emit(3); w.drops:Emit(4); w.back:Emit(4)
 end
 
 -- ===== every frame: after the gun has been drawn =====

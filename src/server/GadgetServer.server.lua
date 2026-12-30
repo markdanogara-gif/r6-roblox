@@ -14,6 +14,7 @@ local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 local D = require(script.Parent:WaitForChild("Destruction"))
 local Guns = RS:WaitForChild("Guns")
+local Melee = require(Guns:WaitForChild("Melee"))
 local Gd = require(Guns:WaitForChild("Gadgets"))
 local Grenade = require(Guns:WaitForChild("Grenade"))
 local L = require(RS:WaitForChild("Loadouts"))
@@ -110,13 +111,23 @@ local inAir = {} -- plr -> takes their nitro cell out of the air (MechanicsServe
 local function refreshOwner(plr)
 	if not plr then return end
 	local n = {}
-	for _, it in pairs(items) do if it.owner == plr then n[it.kind] = (n[it.kind] or 0) + 1 end end
+	for _, it in pairs(items) do if it.owner == plr and not it.model:GetAttribute("Laser") then n[it.kind] = (n[it.kind] or 0) + 1 end end
 	plr:SetAttribute("C4Planted", (n.C4 or 0) > 0 or inAir[plr] ~= nil)
 	plr:SetAttribute("HUD_Drones", INFO.Drone.keep - (training() and n.Drone or not training() and dronesUsed[plr] or 0))
 end
-local function remove(it, how) -- how: "pickup", "broken" or nil (just gone)
+local function penalize(it,shooter)
+	if not shooter or not shooter:IsA("Player") or not shooter.Parent then return end
+	if it.owner~=shooter and it.side~=sideOf(shooter) then return end
+	if MS:GetAttribute("Mode")=="Match" then
+		shooter:SetAttribute("MatchPoints",(shooter:GetAttribute("MatchPoints") or 0)-10)
+	end
+	RS.HUD.Score:FireClient(shooter,-10,"Friendly Gadget Destroyed")
+end
+local function remove(it, how, shooter) -- how: "pickup", "broken" or nil (just gone)
 	if items[it.model] ~= it then return end
 	items[it.model] = nil
+	if how=="broken" then penalize(it,shooter) end
+	if it.triggerOwner then it.triggerOwner:SetAttribute("RemoteReady",nil) end
 	if it.lasers then it.lasers:Destroy() end
 	if how == "broken" then
 		bits(it); sparks(it.pos(), it.electronic and 24 or 8, Color3.fromRGB(255, 200, 120), 12)
@@ -125,9 +136,12 @@ local function remove(it, how) -- how: "pickup", "broken" or nil (just gone)
 	it.model:Destroy()
 	refreshOwner(it.owner)
 end
+local devices = { Static={electronic=true,keep=4}, Dynamo={electronic=true,keep=4},
+	Kiln={electronic=true,keep=1}, Fume={electronic=true,keep=1}, Null = {electronic=true,keep=3}, Rookery = {electronic=true,keep=2} }
 local function register(kind, model, side, owner, label)
+	local laser = model:GetAttribute("Laser")==true
 	order += 1
-	local it = {kind = kind, model = model, side = side, owner = owner, n = order, electronic = INFO[kind].electronic, off = 0}
+	local it = {kind = kind, model = model, side = side, owner = owner, n = order, electronic = (INFO[kind] or devices[kind]).electronic, off = 0}
 	it.pos = function() return model:GetPivot().Position end
 	model.Name = kind
 	model:SetAttribute("Gadget", kind); model:SetAttribute("Side", side); model:SetAttribute("Owner", owner and owner.UserId or 0); model:SetAttribute("Label", label)
@@ -141,14 +155,17 @@ local function register(kind, model, side, owner, label)
 			if p.Name == "Light" then p:SetAttribute("On", p.Color) end
 		end
 	end
-	if INFO[kind].pickup and owner then
+	if (INFO[kind] or devices[kind]).pickup and owner then
 		local att = Instance.new("Attachment"); att.Name = "PromptAtt"; att.Parent = model.PrimaryPart
 		local pr = Instance.new("ProximityPrompt"); pr.Name = "GadgetPickup"; pr.ActionText = "Pick up"; pr.ObjectText = ""; pr.HoldDuration = 0.5
 		pr.KeyboardKeyCode = Enum.KeyCode.F; pr.MaxActivationDistance = 5; pr.RequiresLineOfSight = false; pr.Style = Enum.ProximityPromptStyle.Custom
 		pr:SetAttribute("Owner", owner.UserId); pr.Parent = att -- (GadgetClient hides it from everyone else)
 		pr.Triggered:Connect(function(plr)
 			if plr ~= owner or items[model] ~= it then return end
-			if kind == "Drone" and dronesUsed[plr] then dronesUsed[plr] = math.max(0, dronesUsed[plr] - 1) end
+			if kind=="Drone" and model:GetAttribute("Laser") then
+				local char=plr.Character
+				if char then char:SetAttribute("LaserUsed",math.max(0,(char:GetAttribute("LaserUsed") or 0)-1)) end
+			elseif kind == "Drone" and dronesUsed[plr] then dronesUsed[plr] = math.max(0, dronesUsed[plr] - 1) end
 			local a = L.CountAttr(kind)
 			local left = plr:GetAttribute(a)
 			if left and left >= 0 and table.find(L.Kit(plr), kind) then plr:SetAttribute(a, left + 1) end -- back in the bag, where they're counted
@@ -159,8 +176,8 @@ local function register(kind, model, side, owner, label)
 	items[model] = it
 	if owner then -- only so many of each: the oldest goes
 		local mine = {}
-		for _, o in pairs(items) do if o.owner == owner and o.kind == kind then table.insert(mine, o) end end
-		if #mine > INFO[kind].keep then
+		for _, o in pairs(items) do if o.owner == owner and o.kind == kind and (o.model:GetAttribute("Laser")==true)==laser then table.insert(mine, o) end end
+		if #mine > (INFO[kind] or devices[kind]).keep then
 			table.sort(mine, function(a, b) return a.n < b.n end)
 			remove(mine[1])
 		end
@@ -189,7 +206,7 @@ local function fall(it) -- drops to the floor below; things screwed to a wall br
 end
 
 -- ===== breaking them =====
-function D.GadgetHit(part, pos, kind, dir) -- a bullet or a melee hit something of ours. true = it goes on through
+function D.GadgetHit(part, pos, kind, dir, shooter) -- a bullet or a melee hit something of ours. true = it goes on through
 	local m = part
 	while m and not items[m] do m = m.Parent end
 	local it = m and items[m]
@@ -202,7 +219,15 @@ function D.GadgetHit(part, pos, kind, dir) -- a bullet or a melee hit something 
 		return false
 	elseif it.kind == "SecCam" then
 		if not it.dead then
+			penalize(it,shooter)
 			it.dead = true; it.model:SetAttribute("Dead", true)
+			if kind == "bullet" and shooter and sideOf(shooter)=="Attack" then
+				local hud = game.ReplicatedStorage.HUD
+				if hud.MatchState:GetAttribute("Mode") == "Match" then
+					shooter:SetAttribute("MatchPoints", (shooter:GetAttribute("MatchPoints") or 0) + 10)
+				end
+				hud.Score:FireClient(shooter, 10, "Camera Destroyed")
+			end
 			sparks(pos, 30, Color3.fromRGB(255, 200, 120), 14); Sfx.Play("GadgetBreak", pos)
 			light(it.model, Color3.fromRGB(30, 30, 30))
 			Gd.Pose("SecCam", it.list, it.frame, 1, it.head * CFrame.Angles(math.rad(38), 0, math.rad(14))) -- hangs down
@@ -210,7 +235,7 @@ function D.GadgetHit(part, pos, kind, dir) -- a bullet or a melee hit something 
 		end
 		return true
 	end
-	remove(it, "broken")
+	remove(it, "broken", shooter)
 	return true
 end
 local SOFT = {"Plank", "SoftPanel", "SoftFloor", "Hatch", "Glass", "Barricade", "BarricadePlank"}
@@ -227,7 +252,7 @@ local function shut(a, b, rp) -- a reinforced or hard wall between two points (s
 	end
 	return false
 end
-function D.GadgetBlast(pos, radius)
+function D.GadgetBlast(pos, radius, shooter)
 	local hit = {}
 	local rp = rayParams(folder)
 	for m, it in pairs(items) do
@@ -236,12 +261,12 @@ function D.GadgetBlast(pos, radius)
 		if (at - pos).Magnitude < reach and not shut(pos, at, rp) then table.insert(hit, it) end
 	end
 	for _, it in ipairs(hit) do
-		if it.kind == "SecCam" then D.GadgetHit(it.model.PrimaryPart, it.pos(), "blast") else remove(it, "broken") end
+		if it.kind == "SecCam" then D.GadgetHit(it.model.PrimaryPart, it.pos(), "blast", nil, shooter) else remove(it, "broken", shooter) end
 	end
 end
 local api = {}
 -- wire has no solid parts to hit, so a melee is checked against the coils here. true = it hit the wire
-function api.melee(origin, dir, res)
+function api.melee(origin, dir, res, shooter)
 	local solid = res and (res.Instance.CanCollide and res.Normal.Y < 0.7 or person(res.Instance))
 	for _, it in pairs(items) do
 		if it.kind == "Wire" then
@@ -251,7 +276,7 @@ function api.melee(origin, dir, res)
 				if p.Y > -0.6 and p.Y < 1.6 and V(p.X, 0, p.Z).Magnitude < INFO.Wire.Radius then
 					it.hits = (it.hits or 0) + 1
 					Sfx.Play("WireHit", origin + dir * d)
-					if it.hits >= INFO.Wire.Hits then remove(it, "broken") else sparks(origin + dir * d, 10, Color3.fromRGB(230, 220, 200), 8) end
+					if it.hits >= INFO.Wire.Hits then remove(it, "broken", shooter) else sparks(origin + dir * d, 10, Color3.fromRGB(230, 220, 200), 8) end
 					return true
 				end
 			end
@@ -295,6 +320,12 @@ end
 
 -- ===== EMP =====
 local function working(it) return os.clock() >= it.off end
+function api.jammed(pos)
+	for _,device in items do
+		if device.kind=="Static" and working(device) and (device.pos()-pos).Magnitude<10 then return true end
+	end
+	return false
+end
 local function setOff(it, secs)
 	it.off = os.clock() + secs
 	it.model:SetAttribute("Disabled", true); light(it.model, Color3.fromRGB(35, 38, 42))
@@ -410,7 +441,7 @@ function api.land(kind, plr, pos, hit, dir)
 		local I = INFO.Impact
 		local n = hit and hit.Normal or V(0, 1, 0)
 		Sfx.Play("ImpactBlast", pos)
-		D.Blast(pos - n * 0.1, I.Hole, {noHurt = true, normal = n})
+		D.Blast(pos - n * 0.1, I.Hole, {noHurt = true, normal = n, by=plr})
 		D.Hurt(pos + n * 0.3, I, plr, "Impact")
 	elseif hit and side and plr.Parent then -- nitro cell, alarm: stick
 		local m = hit.Instance:FindFirstAncestorOfClass("Model")
@@ -438,7 +469,7 @@ local function setOffC4(plr)
 	local grab = inAir[plr]
 	if grab then -- still in the air: it goes off there
 		local pos = grab(); api.airborne(plr, nil)
-		if pos then Sfx.Play("C4Blast", pos); D.Blast(pos, INFO.C4.Hole, {noHurt = true}); D.Hurt(pos, INFO.C4, plr, "C4") end
+		if pos then Sfx.Play("C4Blast", pos); D.Blast(pos, INFO.C4.Hole, {noHurt = true, by=plr}); D.Hurt(pos, INFO.C4, plr, "C4") end
 		return
 	end
 	for _, it in pairs(items) do
@@ -447,7 +478,7 @@ local function setOffC4(plr)
 			local I, pos, n = INFO.C4, it.pos(), it.model:GetPivot().ZVector
 			remove(it)
 			Sfx.Play("C4Blast", pos)
-			D.Blast(pos, I.Hole, {noHurt = true, normal = n})
+			D.Blast(pos, I.Hole, {noHurt = true, normal = n, by=plr})
 			D.Hurt(pos + n * 0.4, I, plr, "C4")
 			return
 		end
@@ -463,6 +494,8 @@ function START.HardBreach(it, frame)
 		local t0 = os.clock()
 		while os.clock() - t0 < I.Fuse do -- the igniter light blinks, faster and faster
 			task.wait(math.min(math.max(0.07, 0.2 * (1 - (os.clock() - t0) / I.Fuse)), math.max(0, t0 + I.Fuse - os.clock())))
+			if items[it.model] ~= it then return end
+			while items[it.model] == it and (not working(it) or api.jammed(frame.Position)) do task.wait(.15) end
 			if items[it.model] ~= it then return end
 			it.blink = not it.blink; light(it.model, it.blink and Color3.fromRGB(60, 14, 10) or nil)
 		end
@@ -487,8 +520,8 @@ function START.HardBreach(it, frame)
 		local at = face and face.Position or frame.Position
 		if D.HardBreach(at - n * 0.1, n, I.Hole) then
 			local e = Instance.new("Explosion"); e.Position = at; e.BlastRadius = 0; e.BlastPressure = 0; e.DestroyJointRadiusPercent = 0; e.Parent = workspace
-			D.GadgetBlast(at, I.Hole)
-		else D.Blast(at - n * 0.3, I.Hole, {noHurt = true, normal = n, square = true}) end
+			D.GadgetBlast(at, I.Hole, owner)
+		else D.Blast(at - n * 0.3, I.Hole, {noHurt = true, normal = n, square = true, by=owner}) end
 		-- once, from inside the hole, so nobody is hit from both sides of the wall; from the front if nothing opened
 		local through = not workspace:Raycast(at + n * 0.3, n * -1.6, rayParams(folder))
 		D.Hurt(at + n * (through and -0.3 or 0.3), I, owner, "HardBreach")
@@ -589,7 +622,7 @@ local function claymore(it, solid, foesOf)
 				local pos, look, owner = it.pos() + V(0, 0.2, 0), it.frame.LookVector, it.owner
 				remove(it)
 				Sfx.Play("ClaymoreBlast", pos)
-				D.Blast(pos + look * 0.6, 2, {noHurt = true, noHatch = true})
+				D.Blast(pos + look * 0.6, 2, {noHurt = true, noHatch = true, by=owner})
 				D.Hurt(pos, I, owner, "Claymore", look)
 			end)
 			return
@@ -673,7 +706,7 @@ function api.cameras()
 		local frame = CFrame.lookAt(at, at - c[4])
 		local pivot = (frame * Gd.HEAD).Position
 		local aim = CFrame.lookAt(pivot, c[3])
-		local model, list = Gd.Build("SecCam", true)
+		local model, list = Gd.Build(c[1]:match("^OUTSIDE ") and "PoleCam" or "SecCam", true)
 		local head = frame.Rotation:Inverse() * (aim.Rotation * CFrame.Angles(0, math.pi, 0)) -- the head looks along its +Z
 		Gd.Pose("SecCam", list, frame, 1, head)
 		local it = register("SecCam", model, "Defense", nil, c[1])
@@ -714,17 +747,35 @@ local function clearWay(from, to, people)
 	end
 	return false
 end
+local function readyDrone(it)
+	it.ready = true; it.driven = os.clock(); it.budget = 26
+	it.model:SetAttribute("Turn", 0)
+	CS:AddTag(it.model, "ObsCam")
+end
+
+function api.prepDrone(plr, floor, facing)
+	if (dronesUsed[plr] or 0) > 0 then return end
+	local model, body = buildDrone()
+	body.Anchored = true
+	body.CFrame = CFrame.new(floor + V(0, INFO.Drone.Size, 0)) * facing
+	model:SetAttribute("PrepDrone", true)
+	dronesUsed[plr] = 1
+	local it = register("Drone", model, "Attack", plr, "DRONE")
+	it.pos = function() return body.Position end
+	readyDrone(it)
+end
 local lastDrone = {}
-droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
+local function throwDrone(plr, what, a, b, laser)
 	local I = INFO.Drone
 	if what == "Throw" then
 		local char = plr.Character
 		if sideOf(plr) ~= "Attack" or not able(char) or not finite(a) or not finite(b) or b.Magnitude < 0.5 then return end
 		if lastDrone[plr] and os.clock() - lastDrone[plr] < 0.8 then return end
-		if not training() and (dronesUsed[plr] or 0) >= I.keep then return end
+		if laser and (char:GetAttribute("LaserUsed") or 0)>=2 then return end
+		if not laser and not training() and (dronesUsed[plr] or 0) >= I.keep then return end
 		lastDrone[plr] = os.clock()
 		a = handOf(char, a); if not a then return end
-		dronesUsed[plr] = (dronesUsed[plr] or 0) + 1
+		if laser then char:SetAttribute("LaserUsed",(char:GetAttribute("LaserUsed") or 0)+1) else dronesUsed[plr] = (dronesUsed[plr] or 0) + 1 end
 		local dir = b.Unit
 		local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude; params.RespectCanCollide = true; params.CollisionGroup = Grenade.GROUP
 		params.FilterDescendantsInstances = {char} -- shields stop it, nothing else of ours is solid
@@ -733,7 +784,9 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 		local model, body = buildDrone()
 		local yaw = CFrame.Angles(0, math.atan2(-dir.X, -dir.Z), 0)
 		body.CFrame = CFrame.new(pos) * yaw
-		local it = register("Drone", model, "Attack", plr, "DRONE")
+		model:SetAttribute("Laser",laser)
+		if laser then model:SetAttribute("ZapAmmo",2) end
+		local it = register("Drone", model, "Attack", plr, laser and "LASER DRONE" or "DRONE")
 		body.Anchored = true
 		it.pos = function() return body.Position end
 		local t0, steps, spin, lastHit = os.clock(), 0, 0, 0
@@ -754,9 +807,7 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 				c:Disconnect()
 				if pos.Y < -50 then remove(it); return end
 				body.CFrame = CFrame.new(pos) * yaw
-				it.ready = true; it.driven = os.clock(); it.budget = 26
-				model:SetAttribute("Turn", 0)
-				CS:AddTag(model, "ObsCam")
+				readyDrone(it)
 			end
 		end)
 	elseif what == "Smash" and typeof(a) == "Instance" and typeof(b) == "Instance" then -- driven through a window
@@ -769,7 +820,7 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 		D.Damage(b, near, "melee", (near - at).Magnitude > 0.01 and (near - at).Unit or a.PrimaryPart.CFrame.LookVector)
 	elseif what == "Drive" and typeof(a) == "Instance" and typeof(b) == "CFrame" then
 		local it = items[a]
-		if not it or it.kind ~= "Drone" or it.owner ~= plr or not it.ready or sideOf(plr) ~= it.side or b ~= b or not finite(b.Position) then return end
+		if not it or it.kind ~= "Drone" or it.owner ~= plr or not it.ready or not working(it) or sideOf(plr) ~= it.side or b ~= b or not finite(b.Position) then return end
 		local now = os.clock()
 		local body = a.PrimaryPart
 		local from, to = body.Position, b.Position
@@ -786,6 +837,9 @@ droneRemote.OnServerEvent:Connect(function(plr, what, a, b)
 		it.budget = math.max(0, it.budget - cost)
 		body.CFrame = b
 	end
+end
+droneRemote.OnServerEvent:Connect(function(plr,what,a,b)
+	throwDrone(plr,what,a,b,false)
 end)
 
 -- ===== scanning from a camera: marks the enemies in view for everyone on your side =====
@@ -828,6 +882,406 @@ scan.OnServerEvent:Connect(function(plr, targets)
 end)
 
 -- ===== resets =====
+-- Operator abilities share the gadget registry so bullets, EMP and round resets work normally.
+local ability = remote("OperatorAbility")
+local Downed = require(script.Parent:WaitForChild("Downed"))
+local function mark(side, target)
+	for _, p in Players:GetPlayers() do
+		if sideOf(p) == side then scan:FireClient(p, target, 3) end
+	end
+end
+local function team(side)
+	local allies = {}
+	for _, p in Players:GetPlayers() do
+		if sideOf(p) == side and able(p.Character) then table.insert(allies,p.Character) end
+	end
+	for _, c in CS:GetTagged("MatchBot") do
+		if c:GetAttribute("Side") == side and able(c) then table.insert(allies,c) end
+	end
+	return allies
+end
+
+local function beacon(id, pos, owner)
+	local jammer = id == "Null" or id == "Static"
+	local m = Instance.new("Model")
+	local function piece(name, offset, size, color, mat)
+		local p = Instance.new("Part")
+		p.Name, p.Size, p.Color, p.Material = name,size,color,mat
+		p.Anchored, p.CanCollide, p.Position = true,false,pos+offset
+		p.Parent = m
+		return p
+	end
+	local dark = Color3.fromRGB(38,44,52)
+	m.PrimaryPart = piece("Base",V(0,.15,0),V(1.25,.3,.86),dark,Enum.Material.Metal)
+	piece("Light",V(0,.32,0),V(.8,.06,.16),jammer and Color3.fromRGB(91,208,255) or Color3.fromRGB(255,158,49),Enum.Material.Neon)
+	for _,x in {-0.5,0.5} do piece("Aerial",V(x,.55,0),V(.08,.7,.08),dark,Enum.Material.Metal) end
+	local it = register(id,m,"Defense",owner,id)
+	task.spawn(function()
+		while items[m] == it do
+			if not workspace:Raycast(pos+V(0,.2,0),V(0,-.55,0),rayParams(folder)) then remove(it); break end
+			if working(it) then
+				if jammer then
+					for _, device in items do
+						local block = id=="Static" and (device.kind=="Kiln" or device.kind=="HardBreach")
+						if (device.kind=="Drone" or block) and (device.pos()-pos).Magnitude < (id=="Static" and 10 or 16) and device.off < os.clock()+.35 then
+							setOff(device,1.1)
+						end
+					end
+				else
+					for _, c in foes("Defense") do
+						local delta = c:GetPivot().Position-it.pos()
+						if delta.Magnitude <= 22 and not workspace:Raycast(it.pos(),delta,rayParams(folder)) then mark("Defense",c) end
+					end
+				end
+			end
+			task.wait(jammer and .25 or 1.5)
+		end
+	end)
+end
+
+local function gas(pos,plr)
+	local cloud = anchor(pos,8)
+	local mist = Instance.new("ParticleEmitter")
+	mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	mist.Color = ColorSequence.new(Color3.fromRGB(193,188,69))
+	mist.Size = NumberSequence.new(10,17)
+	mist.Transparency = NumberSequence.new(.58,1)
+	mist.Lifetime = NumberRange.new(1.2,2)
+	mist.Speed, mist.SpreadAngle, mist.Rate = NumberRange.new(1,4), Vector2.new(180,180),32
+	mist.Parent = cloud
+	mist:Emit(25)
+	task.spawn(function()
+		while cloud.Parent do
+			local rp = rayParams(folder)
+			for _, c in foes("Defense") do
+				local diff = c:GetPivot().Position-pos
+				if diff.Magnitude <= 10 and not workspace:Raycast(pos,diff,rp) then
+					local h = c:FindFirstChildOfClass("Humanoid")
+					h:SetAttribute("LastHitBy",plr.UserId)
+					h:SetAttribute("LastHitGun","Gas")
+					h:SetAttribute("LastHitHead",false)
+					Downed.hurt(h,10,false)
+				end
+			end
+			task.wait(.5)
+		end
+	end)
+end
+
+-- The second press triggers an existing device, including the final charge.
+local function remoteDevice(c)
+	for _, it in items do
+		if it.triggerOwner == c then return it end
+	end
+end
+local function mount(op, plr, hit)
+	local id, n = op.Id, hit.Normal
+	local frame = CFrame.lookAt(hit.Position+n*.14,hit.Position,math.abs(n.Y)>.98 and V(0,0,1) or V(0,1,0))
+	local m = Instance.new("Model")
+	local mat = id=="Kiln"
+	local size = mat and V(2.8,3.9,.22) or id=="Dynamo" and V(1.1,.77,.25) or V(.44,.86,.26)
+	local function piece(name, offset, dimensions, color)
+		local p=Instance.new("Part")
+		p.Name,p.Size,p.Color=name,dimensions,color
+		p.CFrame=frame*CFrame.new(offset)
+		p.Anchored,p.CanCollide,p.CanTouch=true,false,false
+		p.Material=Enum.Material.Metal
+		p.Parent=m
+		return p
+	end
+	m.PrimaryPart=piece("Case",V(),size,Color3.fromRGB(43,48,51))
+	local accent=id=="Dynamo" and Color3.fromRGB(251,177,51) or id=="Fume" and Color3.fromRGB(153,192,67) or Color3.fromRGB(207,91,54)
+	for _,s in {-1,1} do
+		piece("Band",V(0,size.Y*.35*s,.13),V(size.X,.08,.05),accent)
+		if mat then piece("Rail",V(s*1.27,0,.13),V(.12,3.85,.1),accent) end
+	end
+	piece("Light",V(0,0,.16),V(.25,.12,.04),accent).Material=Enum.Material.Neon
+	local it=register(id,m,op.Side,plr,id)
+	it.surface,it.normal=hit.Position,n
+	it.onSteel=mat and D.ReinforcementAt(hit.Instance)
+	if id~="Dynamo" then
+		it.triggerOwner=plr.Character
+		it.triggerOwner:SetAttribute("RemoteReady",true)
+	end
+	task.spawn(function()
+		while items[m]==it do
+			local support=workspace:Raycast(it.surface+n*.55,-n*1.4,rayParams(folder))
+			if not support then remove(it,"broken"); break end
+			if id=="Dynamo" and working(it) then
+				sparks(it.pos(),3,Color3.fromRGB(103,183,255),5)
+				for _,other in table.clone(items) do
+					if other.side=="Attack" and (other.kind=="HardBreach" or other.kind=="Kiln" or other.kind=="Drone")
+						and (it.pos()-other.pos()).Magnitude<6 then remove(other,"broken") end
+				end
+				for _,enemy in foes("Defense") do
+					if (enemy:GetPivot().Position-it.pos()).Magnitude<3 then
+						Downed.hurt(enemy:FindFirstChildOfClass("Humanoid"),4,false)
+					end
+				end
+			end
+			task.wait(.35)
+		end
+	end)
+end
+
+local function stimShot(origin,target)
+	local dest=target:GetPivot().Position
+	local delta=dest-origin
+	if delta.Magnitude<.2 then return end
+	local dart=Instance.new("Part")
+	dart.Name="Stim"
+	dart.Size=V(.045,.045,.38)
+	dart.Material=Enum.Material.Neon
+	dart.Color=Color3.fromRGB(88,255,198)
+	dart.Anchored,dart.CanCollide,dart.CanTouch,dart.CanQuery=true,false,false,false
+	dart.CFrame=CFrame.lookAt(origin,dest)
+	dart.Parent=folder
+	local duration=math.clamp(delta.Magnitude/230,.06,.25)
+	game:GetService("TweenService"):Create(dart,TweenInfo.new(duration,Enum.EasingStyle.Linear),{CFrame=dart.CFrame+delta}):Play()
+	game:GetService("Debris"):AddItem(dart,duration)
+end
+
+local function medicalLink(plr,origin,dir)
+	local c=plr.Character
+	local target,best=c,.975
+	local function consider(ally)
+		if ally==c or not alive(ally) then return end
+		local delta=ally:GetPivot().Position-origin
+		local dot=delta.Unit:Dot(dir)
+		if dot>best then
+			local rp=RaycastParams.new()
+			rp.FilterDescendantsInstances={c}
+			local obstruction=workspace:Raycast(origin,delta,rp)
+			if not obstruction or obstruction.Instance:IsDescendantOf(ally) then target,best=ally,dot end
+		end
+	end
+	for _,p in Players:GetPlayers() do if sideOf(p)=="Defense" then consider(p.Character) end end
+	for _,ally in CS:GetTagged("MatchBot") do if ally:GetAttribute("Side")=="Defense" then consider(ally) end end
+	local h=target:FindFirstChildOfClass("Humanoid")
+	if Downed.is(target) then Downed.up(target)
+	elseif h.Health>=h.MaxHealth then return "Aim toward an injured ally" end
+	if target~=c then stimShot(origin,target) end
+	task.spawn(function()
+		for i=1,6 do
+			if not able(target) or plr.Character~=c then break end
+			h.Health=math.min(h.MaxHealth,h.Health+10)
+			task.wait(.75)
+		end
+	end)
+end
+
+local function softStrike(plr,hit,hammer)
+	local p=hit.Instance
+	if hammer and p:GetAttribute("BarricadePlank") then
+		plr.Character:SetAttribute("StrikeTime",workspace:GetServerTimeNow())
+		D.HitBarricade(p,hit.Position,"hammer",-hit.Normal)
+		return
+	end
+	if hammer and (p:GetAttribute("PropIndex") or p:GetAttribute("GadgetPart")) then
+		D.Damage(p,hit.Position,"melee",-hit.Normal,nil,plr)
+		return
+	end
+	if D.ReinforcementAt(p) or not (p:GetAttribute("SoftPanel") or p:GetAttribute("SoftFloor")
+		or p:GetAttribute("Hatch") or p:GetAttribute("BarricadePlank") or p:GetAttribute("Glass")
+		or p:GetAttribute("Plank")) then return "Aim at a soft surface" end
+	local c=plr.Character
+	c:SetAttribute("StrikeTime",workspace:GetServerTimeNow())
+	if not hammer then
+		local round=Instance.new("Part")
+		round.Name="BreachRound"
+		round.Size=V(.2,.2,.52)
+		round.Material=Enum.Material.Metal
+		round.Color=Color3.fromRGB(221,112,53)
+		round.Anchored,round.CanCollide,round.CanQuery=true,false,false
+		round.CFrame=CFrame.lookAt(hit.Position+hit.Normal*.19,hit.Position)
+		round.Parent=folder
+		game:GetService("Debris"):AddItem(round,.55)
+	end
+	task.delay(hammer and .16 or .55,function()
+		if not p:IsDescendantOf(workspace) or D.ReinforcementAt(p) then return end
+		D.Blast(hit.Position,hammer and 2.7 or 3.5,{normal=hit.Normal,noHurt=hammer,by=plr,gun=hammer and "Hammer" or "Breach round"})
+		Sfx.Play(hammer and "BarricadeMelee" or "HardBreachBlast",hit.Position)
+	end)
+end
+
+-- All origins, hit tests, charges and cooldowns belong to the server.
+local function activate(plr, op, dir, camera)
+	local id, side = op.Id, op.Side
+	local c = plr.Character
+	local origin = c.Head.Position
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = {c}
+	if id=="Flare" then
+		c:SetAttribute("GuardUntil",workspace:GetServerTimeNow()+4)
+		Sfx.Play("FlashBang",origin)
+		for _,enemy in foes(side) do
+			local head=enemy:FindFirstChild("Head")
+			local delta=head and head.Position-origin
+			if delta and delta.Magnitude<16 and delta.Unit:Dot(dir)>.55 and not workspace:Raycast(origin,delta,rayParams(folder)) then
+				local victim=Players:GetPlayerFromCharacter(enemy)
+				if victim then remotes.FlashBang:FireClient(victim,origin) end
+			end
+		end
+	elseif id=="Relay" then return medicalLink(plr,origin,dir)
+	elseif id=="Kestrel" or id=="Crag" then
+		if id=="Crag" then
+			local teamId=plr:GetAttribute("HUDTeam")
+			local function friendly(m)
+				local owner=Players:GetPlayerFromCharacter(m)
+				return (teamId and (owner or m):GetAttribute("HUDTeam")==teamId)
+					or (owner and sideOf(owner)==side) or m:GetAttribute("Side")==side
+			end
+			local h=Melee.Find(origin,dir,{c},friendly)
+			if h and not h.Parent:GetAttribute("Downed") and not friendly(h.Parent) then
+				c:SetAttribute("StrikeTime",workspace:GetServerTimeNow())
+				h:SetAttribute("LastHitBy",plr.UserId)
+				h:SetAttribute("LastHitGun","Melee")
+				h:SetAttribute("LastHitHead",false)
+				h:TakeDamage(h.Health+1)
+				Sfx.Play("BarricadeMelee",origin)
+				return
+			end
+		end
+		local hit=workspace:Raycast(origin,dir*(id=="Crag" and 6 or 145),rp)
+		if not hit then return "Aim at a soft surface" end
+		return softStrike(plr,hit,id=="Crag")
+	elseif id=="Kiln" or id=="Fume" or id=="Dynamo" then
+		local hit=workspace:Raycast(origin,dir*(id=="Fume" and 45 or 7),rp)
+		if not hit or not hit.Instance.Anchored or hit.Instance:GetAttribute("GadgetPart") then return "Aim at a solid surface" end
+		if id=="Dynamo" and not D.ReinforcementAt(hit.Instance) then return "Aim at a reinforcement" end
+		mount(op,plr,hit)
+	elseif id == "Titch" then
+		local drone = items[camera]
+		if not drone or not camera:GetAttribute("Laser") or drone.kind ~= "Drone" or drone.owner ~= plr or not drone.ready or drone.dead or not working(drone) then
+			return "Use your own laser drone"
+		end
+		local ammo=camera:GetAttribute("ZapAmmo") or 0
+		if ammo<=0 then return "Laser recharging" end
+		camera:SetAttribute("ZapAmmo",ammo-1)
+		if ammo==2 then
+			task.spawn(function()
+				while camera.Parent and (camera:GetAttribute("ZapAmmo") or 2)<2 do
+					camera:SetAttribute("ZapReady",workspace:GetServerTimeNow()+3)
+					task.wait(3)
+					if not camera.Parent then return end
+					camera:SetAttribute("ZapAmmo",camera:GetAttribute("ZapAmmo")+1)
+				end
+				if camera.Parent then camera:SetAttribute("ZapReady",nil) end
+			end)
+		end
+		origin = drone.pos()+V(0,.1,0)
+		rp:AddToFilter(camera)
+		local hit = workspace:Raycast(origin,dir*64,rp)
+		local m = hit and hit.Instance
+		while m and not items[m] do m = m.Parent end
+		local target = items[m]
+		local endpoint=hit and hit.Position or origin+dir*64
+		local beam = Instance.new("Part")
+		beam.Name="Laser"; beam.Anchored=true; beam.CanCollide=false; beam.CanTouch=false; beam.CanQuery=false
+		beam.Size=V(.035,.035,math.max(.01,(endpoint-origin).Magnitude)); beam.Material=Enum.Material.Neon; beam.Color=Color3.fromRGB(81,198,255)
+		beam.CFrame=CFrame.lookAt(origin,origin+dir)*CFrame.new(0,0,-beam.Size.Z/2)
+		beam.Parent=folder; game:GetService("Debris"):AddItem(beam,.12)
+		if hit then sparks(hit.Position,18,Color3.fromRGB(81,198,255),8) end
+		if target and target.electronic and not target.dead and target.side~=side then
+			D.GadgetHit(hit.Instance,hit.Position,"blast",dir)
+		end
+	elseif id == "Null" or id=="Static" or id == "Rookery" then
+		local floor = workspace:Raycast(origin,V(0,-8,0),rayParams(folder))
+		if not floor or floor.Normal.Y < .85 then return "Stand on a level surface" end
+		beacon(id,floor.Position,plr)
+	elseif id == "Trace" then
+		for _, enemy in foes(side) do
+			local root = enemy:FindFirstChild("HumanoidRootPart")
+			if root and (root.Position-origin).Magnitude < 65 and root.AssemblyLinearVelocity.Magnitude > 1 then mark(side,enemy) end
+		end
+	elseif id == "Patch" or id == "Bastion" then
+		local allies, changed = team(side), false
+		local hit = workspace:Raycast(origin,dir*35,rp)
+		if id == "Patch" then
+			local target = c
+			for _, ally in allies do if hit and hit.Instance:IsDescendantOf(ally) then target = ally end end
+			local h = target:FindFirstChildOfClass("Humanoid")
+			if h.Health >= h.MaxHealth then return "Aim at an injured teammate" end
+			if target~=c then stimShot(origin,target) end
+			h.Health = math.min(h.Health+40,h.MaxHealth)
+		else
+			for _, ally in allies do
+				if (ally:GetPivot().Position-origin).Magnitude <= 26 and not ally:GetAttribute("Plated") then
+					local h = ally:FindFirstChildOfClass("Humanoid")
+					ally:SetAttribute("Plated",true)
+					h.MaxHealth += 20
+					h.Health += 20
+					changed = true
+				end
+			end
+			if not changed then return "Already plated" end
+		end
+	else
+		local hit = workspace:Raycast(origin,dir*(id=="Forge" and 8 or 65),rp)
+		if not hit then return "Aim at a nearby surface" end
+		local at = hit.Position+hit.Normal*.25
+		if id == "Forge" then
+			for _,it in items do
+				if it.kind=="Dynamo" and working(it) and (it.pos()-at).Magnitude<6 then return "Electrified wall" end
+			end
+			if not D.HardBreach(hit.Position-hit.Normal*.1,hit.Normal,4) then return "Move closer to a reinforcement" end
+			Sfx.Play("HardBreachBlast",at)
+		elseif id == "Vega" then emp(at,side)
+		elseif id == "Hush" then smoke(at,plr)
+		elseif id == "Vapor" then gas(at,plr) end
+	end
+end
+local nextUse = setmetatable({}, {__mode="k"})
+ability.OnServerEvent:Connect(function(plr,dir,camera)
+	local now = workspace:GetServerTimeNow()
+	if now < (nextUse[plr] or 0) then return end
+	nextUse[plr] = now+.2
+	local c, op = plr.Character,L.ById[plr:GetAttribute("Operator")]
+	if not op or not able(c) or not c:FindFirstChild("Head") or c:GetAttribute("OperatorReady") ~= op.Id
+		or sideOf(plr) ~= op.Side or L.Role(plr) ~= op.Side or plr:GetAttribute("MatchFrozen")
+		or plr:GetAttribute("MatchBusy") or c:GetAttribute("GunFlip") or L.OnRope(plr)
+		or not finite(dir) or dir.Magnitude < .9 then return end
+	local phase = MS:GetAttribute("Phase")
+	if not training() and phase ~= "Action" and phase ~= "Planted" and not (phase=="Prep" and op.Side=="Defense") then return end
+	if op.Id=="Titch" then
+		if camera==nil then
+			throwDrone(plr,"Throw",c.Head.Position,dir,true)
+		else
+			local reason=activate(plr,op,dir.Unit,camera)
+			if reason then ability:FireClient(plr,reason) end
+		end
+		return
+	end
+	local device = remoteDevice(c)
+	if device then
+		if not working(device) then ability:FireClient(plr,"Signal jammed"); return end
+		local at,n = device.surface,device.normal
+		if op.Id=="Kiln" then
+			for _,it in items do
+				if working(it) and it.kind=="Static" and (it.pos()-at).Magnitude<10 then ability:FireClient(plr,"Signal jammed"); return end
+				if working(it) and it.kind=="Dynamo" and (it.pos()-at).Magnitude<6 then remove(device,"broken"); return end
+			end
+		end
+		remove(device)
+		if op.Id=="Kiln" then
+			local center=at-n*.1
+			if not device.onSteel or not D.HardBreach(center,n,4.6) then
+				D.Blast(center,4.6,{normal=n,square=true,noHurt=true,by=plr})
+			end
+			Sfx.Play("HardBreachBlast",at)
+		else gas(at+n*.4,plr) end
+		c:SetAttribute("AbilityNext",now+op.Cooldown)
+		return
+	end
+	local left = c:GetAttribute("AbilityUses") or 0
+	if left <= 0 or now < (c:GetAttribute("AbilityNext") or 0) then return end
+	local reason = activate(plr,op,dir.Unit,camera)
+	if reason then ability:FireClient(plr,reason); return end
+	c:SetAttribute("AbilityUses",left-1)
+	c:SetAttribute("AbilityNext",now+op.Cooldown)
+end)
+
 function api.reset()
 	for p in pairs(table.clone(inAir)) do api.airborne(p, nil) end
 	for _, it in pairs(table.clone(items)) do remove(it) end

@@ -6,7 +6,10 @@ Scripts: `FPControls`, `MechanicsServer`, `Guns/BodyMotion.lua`, `Operator.lua`,
 
 > These numbers and what depends on them sit in `FPControls`, `MechanicsServer`, `Operator`, `DownedClient`, `BodyMotion` and `Hitbox`. The bomb (`MatchProps`, `BombClient`), window sills and Umbra's furniture follow them. Change them together, or hits and heads stop lining up.
 
-**Speeds** (studs per second): walk 12, sprint 18, slow walk half, crouch 0.55, prone 0.25. Players can tune some of this in the P menu.
+**Speeds** over 15 m (48.75 studs), walking / sprinting before modifiers. Mark supplied these timings. Loadouts.SpeedTiers converts them to studs per second. Slow walk, crouch and prone use 0.5, 0.55 and 0.25 of tier walk speed.
+- 1 speed takes 5.5 / 3.6 seconds (walk time assumed).
+- 2 speed takes 5 / 3.3 seconds.
+- 3 speed takes 4.5 / 3 seconds.
 
 **Stances and lean**
 - Crouch-walk should feel like smooth, slower walking, with no view bobbing.
@@ -17,7 +20,7 @@ Scripts: `FPControls`, `MechanicsServer`, `Guns/BodyMotion.lua`, `Operator.lua`,
 
 **Melee:** a knife for people, timed from Mark's clip. The gun turns sideways for walls. That timing is our own.
 
-**Downed and revive** (bomb matches): 20 health, 30 s bleed out, half speed while holding the wound, 5 s to revive. Timings are estimates.
+**Downed and revive** (bomb matches): 20 health, immune to further combat damage while downed, no blood trail or impact spray, 30 s bleed out, half speed while holding the wound, 5 s to revive. Timings are estimates.
 
 **Deaths:** jointed ragdolls that drop their gun, block nobody and vanish after 5 s.
 

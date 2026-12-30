@@ -320,7 +320,7 @@ def part(p):
     if at:
         import struct,base64
         pr+='<BinaryString name="AttributesSerialize">'+base64.b64encode(struct.pack('<II',1,len(at))+at.encode()+b'\x03\x01').decode()+'</BinaryString>'
-    if cls=='Part':pr+=tk('shape',2 if p['shape']=='Cylinder' else 1)
+    if cls=='Part':pr+=tk('shape',{'Cylinder':2,'Ball':0}.get(p['shape'],1))
     if k.get('Reflectance'):pr+=fl('Reflectance',k['Reflectance'])
     kid=''
     if 'light' in k:q=k['light'];kid+=item('PointLight',st('Name','Fill')+c3('Color',q[0])+fl('Brightness',q[1])+fl('Range',q[2])+bo('Shadows',False))

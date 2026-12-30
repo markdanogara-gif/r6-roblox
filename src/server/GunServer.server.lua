@@ -107,7 +107,8 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 	params:AddToFilter(char)
 	local mult, travelled, from = 1, 0, origin
 	local endPos, hit, head = origin + dir * C.Shared.MaxRange, false, false
-	for _ = 1, C.Shared.MaxPenetrations + 1 do
+	local through = 0
+	while through <= C.Shared.MaxPenetrations do
 		local left = C.Shared.MaxRange - travelled
 		local res = workspace:Raycast(from, dir * left, params)
 		local body = Hitbox.Hit(from, dir, res and res.Distance or left, char)
@@ -148,6 +149,13 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 			break
 		end
 		endPos = res.Position
+		if res.Instance:GetAttribute("PropIndex") and not res.Instance:GetAttribute("Bookshelf") then -- a pot or picture breaks and the bullet goes straight on (a full bookshelf is cover)
+			D.Damage(res.Instance, res.Position, "bullet", dir, seed, plr)
+			params:AddToFilter(res.Instance)
+			from = res.Position
+			continue
+		end
+		through += 1
 		local bomb = res.Instance:FindFirstAncestorOfClass("Model")
 		if bomb and CS:HasTag(bomb, "BombChassis") then -- thin steel and gas bottles: a mark, and on through the whole of it
 			D.HardMark(res.Instance, res.Position, res.Normal, dir, seed)

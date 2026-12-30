@@ -2,7 +2,7 @@
 
 Remove a line when it's done. Put lasting outcomes in the matching note.
 
-- Public release blocked. Dec 30 2:53 PM publish confirmed. With blood None and defenseless targeting No, Continue still shows the Community Standards warning. Review realistic reactions before further changes. Verify Xbox joining and team voice.
+- Released publicly 30 Dec (16+, see [[Publishing]]). Not yet in the live game or seen in Studio: the view follows the plate again while reinforcing, and bullets go on through pots, pictures and other small props (bookshelves are still cover). Both are on `claude/project-thread-e1t90q`, which also holds the backup of the version 16 scripts. Verify Xbox joining and team voice.
 
 ## Reported by Mark, open
 

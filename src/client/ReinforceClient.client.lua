@@ -230,7 +230,7 @@ end
 local function risen(o, rest, f) return math.max(rest - o.h * (1 - f), rest * Plate.PACK) end
 local HOME = {[-1] = CF(-0.75, -1.9, -0.9), [1] = CF(0.75, -1.9, -0.9)}
 
-RunService:BindToRenderStep("ReinforceView", Enum.RenderPriority.Camera.Value - 1, function(dt)
+RunService:BindToRenderStep("ReinforceView", Enum.RenderPriority.Camera.Value - 2, function(dt) -- (before GunClient's LookStart)
 	local h = hold
 	local o = h and h.o
 	local cam = workspace.CurrentCamera

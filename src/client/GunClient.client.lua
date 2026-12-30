@@ -623,7 +623,8 @@ local function turnStick(stick, dt, gradual)
 	previousTurn = direction * math.min(stick.Magnitude, limit)
 	return previousTurn
 end
-RunService:BindToRenderStep("LookStart", Enum.RenderPriority.Camera.Value-2, function()
+-- Last thing before Roblox's camera: whatever turns the view for you (ReinforceView, Rappel) has to run earlier than this
+RunService:BindToRenderStep("LookStart", Enum.RenderPriority.Camera.Value-1, function()
 	startView = cam.CFrame
 end)
 RunService:BindToRenderStep("GunSensitivity", Enum.RenderPriority.Camera.Value+1, function(dt)

@@ -19,3 +19,5 @@ Checked 27 December 2026 against GitHub, the code and the notes. Replace lines h
 **The desktop clone was on that Codex branch** on 27 Dec, with four local merges of `main` that GitHub doesn't have. Rojo serves whichever branch is checked out, so Studio, and whatever was in it at the last publish, can include the operators. Switching the clone to `main` would take them out of Studio. Don't switch it or push from it without asking Mark. See [[Git and Rojo]].
 
 Next work: [[Tasks]].
+
+Controller support is on `codex/controller-binds` against main. The local `codex/controller-studio` branch combines it with the existing operator and Umbra changes for Rojo. See [[Controls]].

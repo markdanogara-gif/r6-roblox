@@ -1013,6 +1013,12 @@ local Binds = require(RS:WaitForChild("Binds"))
 local function applySetting(p, k, v)
 	local r = SETTING_RANGES[k]
 	if r and type(v) == "number" and v == v then p:SetAttribute(k, math.clamp(v, r[1], r[2])); return end
+	local pad = type(k) == "string" and k:match("^Pad_(%w+)$")
+	if pad and Binds.PadDefault[pad] then
+		if v == false then p:SetAttribute(k, nil)
+		elseif type(v) == "string" and Binds.PadButtons[v] then p:SetAttribute(k, v) end
+		return
+	end
 	-- key binds: "Bind_<Action>" = KeyCode / UserInputType name (or false to reset to default)
 	local action = type(k) == "string" and k:match("^Bind_(%w+)$")
 	if action and Binds.Default[action] then
@@ -1023,6 +1029,7 @@ end
 local function settingsData(p)
 	local data = {}
 	for k in pairs(SETTING_RANGES) do data[k] = p:GetAttribute(k) end
+	for id in pairs(Binds.PadDefault) do data["Pad_" .. id] = p:GetAttribute("Pad_" .. id) end
 	for action in pairs(Binds.Default) do data["Bind_" .. action] = p:GetAttribute("Bind_" .. action) end
 	return data
 end

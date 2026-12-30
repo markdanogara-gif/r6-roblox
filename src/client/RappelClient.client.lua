@@ -373,7 +373,7 @@ _G.RappelKey = function(down)
 	return true
 end
 UIS.InputBegan:Connect(function(i, gp)
-	if gp or not on or on.busy or _G.MechMenuOpen then return end
+	if Binds.blocked(i, gp) or not on or on.busy or _G.MechMenuOpen then return end
 	if Binds.is(i, "Crouch") then
 		on.wantInv = 1 - on.wantInv
 		Sfx.Play("RappelTurn", select(3, body()))
@@ -408,11 +408,13 @@ RunService:BindToRenderStep("Rappel", Enum.RenderPriority.Camera.Value - 2, func
 	if not _G.MechMenuOpen and not UIS:GetFocusedTextBox() then
 		x = (UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0)
 		y = (UIS:IsKeyDown(Enum.KeyCode.W) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.S) and 1 or 0)
+		local stick = Binds.stick()
+		if stick.Magnitude > 0 then x, y = stick.X, stick.Y end
 		if cam.CFrame.RightVector:Dot(w.t) < -0.3 then x = -x end -- looking away from the wall: D is still your right
 		if o.inv > 0.5 then y = -y end -- hanging upside down, W is up the picture, which is down the wall
 	end
 	-- (a hand on the trigger or the sights brings you down to a walk)
-	local fast = Binds.down("Sprint") and not Binds.down("Aim") and not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+	local fast = Binds.down("Sprint") and not Binds.down("Aim") and not Binds.down("Fire")
 	local rp = solid()
 	local low = V(0, -1.7, 0) -- the end of you that hangs down: legs, or head
 	local run = fast and x ~= 0 and o.inv < 0.5

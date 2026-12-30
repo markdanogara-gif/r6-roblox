@@ -191,7 +191,7 @@ RunService:BindToRenderStep("MatchSpectate", Enum.RenderPriority.Camera.Value + 
 end)
 UIS.InputBegan:Connect(function(i, gp)
 	if gp or not out or _G.MechMenuOpen then return end
-	if i.UserInputType == Enum.UserInputType.MouseButton1 then nextOne(1) elseif i.UserInputType == Enum.UserInputType.MouseButton2 then nextOne(-1) end
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or Binds.is(i, "NextView") then nextOne(1) elseif i.UserInputType == Enum.UserInputType.MouseButton2 or Binds.is(i, "PreviousView") then nextOne(-1) end
 end)
 plr.CharacterAdded:Connect(function(char)
 	workDone()
@@ -253,6 +253,10 @@ do
 		board.Size = UDim2.fromOffset(900, y + 6)
 	end
 	local function matchOn() return MS:GetAttribute("Mode") == "Match" end
+	Binds.Board.Event:Connect(function(held)
+		board.Visible = held and matchOn() and not _G.MainMenuOpen
+		if board.Visible then draw() end
+	end)
 	UIS.InputBegan:Connect(function(i) if i.KeyCode == Enum.KeyCode.Tab and matchOn() and not _G.MainMenuOpen then draw(); board.Visible = true end end)
 	UIS.InputEnded:Connect(function(i) if i.KeyCode == Enum.KeyCode.Tab then board.Visible = false end end)
 	task.spawn(function() while true do task.wait(0.5); if board.Visible then if matchOn() then draw() else board.Visible = false end end end end)

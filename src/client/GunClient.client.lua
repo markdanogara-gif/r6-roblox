@@ -542,20 +542,34 @@ end)
 -- ===== input =====
 UIS.InputBegan:Connect(function(i, gp)
 	if not cur then return end
-	if gp then return end
+	if Binds.blocked(i, gp) or (Binds.gamepad(i) and _G.CamsOpen) then return end
 	if flipT then return end
 	if Binds.is(i, "Fire") then
 		trigger, tapped = true, false
 		if _G.MechStopSprint and not cursorFree() then _G.MechStopSprint() end -- the gun comes up first, then it fires
 	elseif Binds.is(i, "Aim") then aiming = true; inspectT = nil
 	elseif Binds.is(i, "Inspect") then if not reloading and not aiming then inspectT = os.clock() end
-	elseif Binds.is(i, "Reload") then reload()
+	elseif Binds.is(i, "Reload") then
+		if Binds.gamepad(i) then
+			local gun = cur
+			Binds.tapHold(i, function() if cur == gun and not cursorFree() then reload() end end, function() end)
+		else reload() end
 	elseif Binds.is(i, "FireMode") and #g.Modes > 1 then
-		modeIdx[cur] = ((modeIdx[cur] or 1) % #g.Modes) + 1
-		named("Select", 0.4, 1.4)
-		showAmmo()
+		local gun = cur
+		local function switchMode()
+			if cur ~= gun then return end
+			modeIdx[cur] = ((modeIdx[cur] or 1) % #g.Modes) + 1
+			named("Select", 0.4, 1.4)
+			showAmmo()
+		end
+		if Binds.gamepad(i) then Binds.tapHold(i, switchMode, function() end) else switchMode() end
 	end
 end)
+local function releaseControls()
+	trigger, aiming, tapped = false, false, false
+end
+UIS.WindowFocusReleased:Connect(releaseControls)
+UIS.GamepadDisconnected:Connect(releaseControls)
 UIS.InputEnded:Connect(function(i)
 	if Binds.is(i, "Fire") then
 		tapped = trigger and sprintK > RAISED and not reloading

@@ -158,7 +158,7 @@ local function cancel()
 end
 
 UIS.InputBegan:Connect(function(i, gp)
-	if gp then return end
+	if Binds.blocked(i, gp) then return end
 	if holding and Binds.is(i, "Aim") then cancel(); return end
 	for _, g in ipairs(L.Kit(plr)) do
 		if KINDS[g] and Binds.is(i, L.BindFor(plr, g)) then start(g); return end

@@ -18,6 +18,10 @@ local MS = HUD:WaitForChild("MatchState")
 local GunCfg = require(RS:WaitForChild("Guns"):WaitForChild("Config"))
 local GunRemotes = RS.Guns:WaitForChild("Remotes")
 local Binds = require(RS:WaitForChild("Binds"))
+local function watchPad(draw)
+	game:GetService("UserInputService"):GetPropertyChangedSignal("PreferredInput"):Connect(draw)
+	plr.AttributeChanged:Connect(function(a) if a:sub(1, 4) == "Pad_" then draw() end end)
+end
 local PPS = game:GetService("ProximityPromptService")
 local Loadouts = require(RS:WaitForChild("Loadouts"))
 
@@ -745,7 +749,7 @@ local function actionIcon(xOff, iconFn, iw, ih, bind, attr, default)
 		key.Size = UDim2.fromOffset(w, BADGE)
 		Icons.keycap(key, l, w)
 	end
-	drawKey(); plr:GetAttributeChangedSignal("Bind_" .. bind):Connect(drawKey)
+	drawKey(); watchPad(drawKey); plr:GetAttributeChangedSignal("Bind_" .. bind):Connect(drawKey)
 	if attr then -- small count at the icon's top right
 		local t = text(root, "", 12, WHITE, FB, UDim2.new(0.5, xOff + iw / 2, 1, -(1080 - CY) + ACT_ICON_Y - ih / 2 - 7), UDim2.fromOffset(20, 12), Enum.TextXAlignment.Left)
 		t.TextStrokeTransparency = 0.6
@@ -827,14 +831,14 @@ local function rowKey(x, y, h, bind, mouseIcon)
 	local function draw()
 		local b = type(bind) == "function" and bind() or bind
 		for _, d in ipairs(k:GetChildren()) do d:Destroy() end
-		if mouseIcon and Binds.get(b) == "MouseButton3" then
+		if mouseIcon and not Binds.usingPad() and Binds.get(b) == "MouseButton3" then
 			k.Size = UDim2.fromOffset(16, 24); Icons.mouseMid(k)
 		else
 			local l = Binds.label(b); local w = badgeWidth(l)
 			k.Size = UDim2.fromOffset(w, BADGE); Icons.keycap(k, l, w)
 		end
 	end
-	draw()
+	draw(); watchPad(draw)
 	plr.AttributeChanged:Connect(function(a) if string.sub(a, 1, 5) == "Bind_" then draw() end end)
 	return k, draw
 end
@@ -906,7 +910,7 @@ local function drawReloadKey()
 	local total = w + 6 + 66
 	reloadUI.Size = UDim2.fromOffset(total, 22); reloadUI.Position = UDim2.new(0.5, -total / 2, 0.5, 64)
 end
-drawReloadKey(); plr:GetAttributeChangedSignal("Bind_Reload"):Connect(drawReloadKey)
+drawReloadKey(); watchPad(drawReloadKey); plr:GetAttributeChangedSignal("Bind_Reload"):Connect(drawReloadKey)
 reloadUI.Visible = false
 local RELOAD_BELOW = 5
 
@@ -1158,7 +1162,14 @@ end)
 -- PROMPTS: small clean indicator at the wall instead of the black box (prompts use Style Custom)
 -- ============================================================
 local promptUI = {}
+local function promptBind(pr)
+	pr.GamepadKeyCode = Binds.padCode("Interact")
+end
+plr:GetAttributeChangedSignal("Pad_Interact"):Connect(function()
+	for pr in pairs(promptUI) do promptBind(pr) end
+end)
 PPS.PromptShown:Connect(function(pr)
+	promptBind(pr)
 	local kc = Binds.keyCode("Interact"); if kc then pr.KeyboardKeyCode = kc end -- rebindable Interact
 	if pr.Style ~= Enum.ProximityPromptStyle.Custom or promptUI[pr] then return end
 	local bb = Instance.new("BillboardGui")

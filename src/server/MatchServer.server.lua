@@ -442,7 +442,7 @@ local function botOut(bot)
 end
 
 -- ===== spawning =====
-local function spawnPlayer(plr, cf, frozen)
+local function spawnPlayer(plr, cf, frozen, droneAt) -- droneAt: where their first drone starts (none: beside them)
 	plr:SetAttribute("MatchFrozen", frozen or nil)
 	plr:SetAttribute("MatchBusy", nil); plr:SetAttribute("HasDefuser", nil); plr:SetAttribute("Downed", nil)
 	plr:LoadCharacter()
@@ -461,16 +461,16 @@ local function spawnPlayer(plr, cf, frozen)
 	local room = MS:GetAttribute("Room")
 	if frozen and plr:GetAttribute("MatchRole") == "Attack" and (room == "Custom" or room == "Ranked")
 		and MS:GetAttribute("Phase") == "Prep" then
-		_G.Gadgets.prepDrone(plr, floor, cf.Rotation)
+		_G.Gadgets.prepDrone(plr, droneAt and droneAt.Position or floor, (droneAt or cf).Rotation)
 	end
 end
 local function spawnPlayers(list, spotOf, frozen) -- spotOf(player, number in the list) -> where they start
 	local left = 0
 	for i, p in ipairs(list) do
 		left += 1
-		local cf = spotOf(p, i)
+		local cf, droneAt = spotOf(p, i)
 		task.spawn(function()
-			local ok, err = pcall(spawnPlayer, p, cf, frozen)
+			local ok, err = pcall(spawnPlayer, p, cf, frozen, droneAt)
 			if not ok then warn("MatchServer: spawn failed: " .. tostring(err)) end
 			left -= 1
 		end)
@@ -725,7 +725,8 @@ local function playRound()
 	spawnPlayers(attackers, function(p)
 		local at = spawns[p:GetAttribute("PickSpawn") or 0] or main
 		used[at] = (used[at] or 0) + 1
-		return at.at[(used[at] - 1) % #at.at + 1]
+		local n = (used[at] - 1) % #at.at + 1
+		return at.at[n], at.drones and at.drones[n]
 	end, true)
 	spawnPlayers(defenders, function(_, i) return site.defend[(i - 1) % #site.defend + 1] end, false)
 	setPool(CFG.Reinforcements)

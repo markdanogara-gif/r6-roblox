@@ -283,6 +283,7 @@ UIS.InputBegan:Connect(function(input, gp)
 		else changeStance(Binds.is(input, "Crouch") and "Crouch" or "Prone") end
 		return
 	end
+	if plr:GetAttribute("MatchBusy") then return end -- both hands and eyes on the defuser, or on a teammate
 	local isL, isR = Binds.is(input, "LeanLeft"), Binds.is(input, "LeanRight")
 	if stance == "Prone" and (isL or isR) then return end
 	if sprinting and (isL or isR) then return end -- no leaning while sprinting
@@ -792,6 +793,12 @@ bindVault()
 plr:GetAttributeChangedSignal("Pad_Vault"):Connect(bindVault)
 plr:GetAttributeChangedSignal("Bind_Vault"):Connect(bindVault)
 
+-- nobody plants, smashes a defuser or revives while leaning: you straighten up as you start
+local function straighten() if lean ~= 0 then lean = 0; updateStatus(); remotes.Lean:FireServer(0) end end
+plr:GetAttributeChangedSignal("MatchBusy"):Connect(function() if plr:GetAttribute("MatchBusy") then straighten() end end)
+game:GetService("ProximityPromptService").PromptButtonHoldBegan:Connect(function(pr) -- (at once, without waiting for the server)
+	if pr.Name == "DefuserPlant" or pr.Name == "DefuserDisable" or pr.Name == "RevivePrompt" then straighten() end
+end)
 plr.CharacterAdded:Connect(function() lean = 0 -- respawn
 	slide.x, slide.v, tilt.x, tilt.v = 0, 0, 0, 0
 	body:Reset(); vault:Cancel(); hip = nil

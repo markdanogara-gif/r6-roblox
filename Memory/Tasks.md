@@ -10,7 +10,7 @@ Remove a line when it's done. Put lasting outcomes in the matching note.
 
 - [ ] Fresh Play check HUD at narrow aspect ratios, pot cracks, page effects and repeatable punch outlines.
 
-- [ ] Check wide door paint, Kiln placement and bomb lighting in fresh Play. Isolated tests covered paint spacing, three charges and vent construction.
+- [ ] Check wide door paint and Kiln placement in fresh Play. Isolated tests covered paint spacing, three charges and vent construction.
 
 - [ ] Fresh Play visual check of UmbraLandscape at all spawns and on the roof, including low graphics.
 
@@ -60,6 +60,8 @@ The project notes say Mark answered "dont fix them" about these two on 27 Dec. T
 
 - Verify teammate selection updates and a real two-player killcam through to spectating. Studio simulated Ready/edit, a bot spectator banner, and replay camera, gun, fall and cleanup passed separately.
 
+- Defuser smash with real players: the step up to the case, sounds and DESTROY marker (offline tests and rendered pictures only so far).
+- The planted defuser's beep will be replaced by a recording Mark is sending (`DefuserBeep` in `Sfx.lua`).
 - Verify scoreboard layout and points/assist updates in a live multiplayer match. Detached Studio checks passed for Custom, Ranked, side swaps, winner colour and Training exclusion.
 - After an approved publish, check the brief Umbra view before the menu on a cold join. Studio showed the saved eclipse view and loaded Umbra. Retest Clear House and a custom round without the test rig.
 - Headglitch cover anywhere but the Lobby desk, or from the opponent's side.

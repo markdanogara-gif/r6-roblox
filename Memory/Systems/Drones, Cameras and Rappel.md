@@ -4,7 +4,7 @@ Scripts: `CameraClient`, `GadgetServer`, `RappelClient`, `RappelServer`, `Guns/R
 
 **Drones** (attackers)
 - Titch has two extra laser drones, counted and picked up separately. Standard drones cannot zap. Left click, controller X or RT fires on your own laser feed. Each drone recharges up to two shots at one per three seconds.
-- Two standard drones a round. In Custom and Ranked prep, MatchServer deploys one at each attacker's chosen spawn through Gadgets.prepDrone. CameraClient opens the owner's feed, leaving one spare. Players can exit early and return to their operator automatically at Action. 6 throws one, 5 opens the screen. Training stays manual.
+- Two standard drones a round. In Custom and Ranked prep, MatchServer deploys one near the building, ahead of each attacker's chosen spawn, through Gadgets.prepDrone. CameraClient opens the owner's feed, leaving one spare. Players can exit early and return to their operator automatically at Action. 6 throws one, 5 opens the screen. Training stays manual.
 - Speed 13, or 20 with Shift. Space hops, every 1.5 s. The only published Siege figure found was 3 s, but Mark asked for shorter.
 - Hold X about a second to scan. It puts a red ping on every opponent in view for the whole side.
 - Stairs act as ramps. No bobbing when parked, no FOV change when sprinting. A fast drone breaks glass.

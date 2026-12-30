@@ -85,7 +85,11 @@ S.CUES = {
 	DefuserAerial = {fallback = {9119960999, 9119960755}, vol = 0.8, roll = MID, pv = 0.03},         -- pulled up
 	DefuserWork  = {synth = {"defuser-work"}, fallback = {9116149587}, vol = 0.9, roll = MID},       -- typing, stopped when they let go
 	DefuserShut  = {fallback = {9113590473, 9113590375}, vol = 0.9, roll = MID, pv = 0.04},          -- packed away again
-	DefuserHack  = {fallback = {9118139616, 9118139573, 9118131995}, vol = 0.9, roll = MID, pv = 0.06}, -- a defender's device clipped on
+	-- a gun's stock coming down on it: the blow, plastic and metal giving way, its electrics; the last one breaks it up
+	DefuserHit   = {fallback = {9120888261, 9120888161, 9119075617, 9119075623}, vol = 1.2, roll = {14, 150}, pv = 0.06},
+	DefuserCrack = {fallback = {9114016030, 9114016018}, vol = 0.8, roll = MID, pv = 0.08},
+	DefuserSpark = {fallback = {9114237705}, vol = 0.5, roll = MID, pv = 0.08},
+	DefuserBreak = {fallback = {9118201324}, vol = 1.2, roll = {14, 150}},
 	DefuserSet   = {synth = {"defuser-set"}, fallback = {9117060548}, vol = 1.0, roll = MID},        -- planted
 	DefuserBeep  = {synth = {"defuser-beep"}, fallback = {9114234404}, vol = 1.0, roll = {14, 150}}, -- once planted, quicker towards the end
 	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...). Until

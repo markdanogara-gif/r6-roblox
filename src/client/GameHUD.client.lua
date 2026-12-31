@@ -24,6 +24,7 @@ local function watchPad(draw)
 end
 local PPS = game:GetService("ProximityPromptService")
 local Loadouts = require(RS:WaitForChild("Loadouts"))
+local Look = require(RS:WaitForChild("Interface"))
 
 -- ===== palette / fonts =====
 local WHITE = Color3.fromRGB(245, 245, 240)
@@ -168,6 +169,12 @@ function Icons.M590A1(c, col)     -- pump shotgun: barrel over a tube
 	rect(c, 61, 3, 2, 3, col); rect(c, 18, 3, 4, 2, col)
 	rect(c, 19, 13, 7, 2, col); rect(c, 12, 11, 4, 7, col, 24, 1)
 end
+function Icons.ITA12(c, col)      -- short pump shotgun: pistol grip and no stock
+	rect(c, 14, 4, 20, 9, col, nil, 2); rect(c, 33, 4, 27, 3, col); rect(c, 33, 8, 23, 3, col, nil, 1)
+	rect(c, 38, 7, 13, 6, col, nil, 1); rect(c, 38, 11, 3, 5, col, 8)
+	rect(c, 17, 2, 14, 2, col); rect(c, 57, 1, 2, 3, col)
+	rect(c, 14, 11, 6, 11, col, 14, 2); rect(c, 21, 13, 7, 2, col)
+end
 function Icons.TCSG12(c, col)     -- rifle-shaped shotgun: fat handguard, deep straight magazine
 	rect(c, 0, 5, 3, 11, col, nil, 1); rect(c, 2, 6, 13, 6, col)
 	rect(c, 14, 5, 19, 8, col, nil, 1)
@@ -177,6 +184,8 @@ function Icons.TCSG12(c, col)     -- rifle-shaped shotgun: fat handguard, deep s
 	rect(c, 25, 12, 7, 10, col, 4, 1); rect(c, 14, 12, 4, 8, col, -18, 1)
 end
 Icons.P90 = Icons.smg
+Icons.L85, Icons.AUG, Icons.G36C, Icons.C416, Icons.SR25, Icons.M249 = Icons.F2, Icons.F2, Icons.R4C, Icons.R4C, Icons.M4, Icons.AK12 -- (the nearest shape)
+Icons.UMP, Icons.EVO, Icons.Vector = Icons.smg, Icons.smg, Icons.smg
 Icons.MP7, Icons.MP5, Icons.VSN = Icons.smg, Icons.smg, Icons.smg
 Icons.Ridgeback, Icons.Hornet, Icons.Warden = Icons.rifle, Icons.smg, Icons.pistol
 function Icons.camera(c)          -- 30 x 20, drone camera
@@ -338,6 +347,10 @@ local OPS = {
 	Orbit = {"orbit", Color3.fromRGB(225, 232, 240)}, Recruit = {"helmet", Color3.fromRGB(235, 236, 232)},
 }
 local function emblem(c, op, dim)
+	if Loadouts.ById[op] then
+		require(RS:WaitForChild("OperatorIcons")).Put(c, Loadouts.ById[op], 0, 0, 40).ImageTransparency = dim and 0.5 or 0
+		return
+	end
 	local e = OPS[op] or {"square", WHITE}
 	local col = e[2]
 	local s = e[1]
@@ -419,7 +432,21 @@ box(top, UDim2.fromOffset(1020, 0), UDim2.fromOffset(115, TB_H), ORG_TEAM_D, 0.0
 local orangeScore = text(top, "0", 46, WHITE, FNM, UDim2.fromOffset(1028, 0), UDim2.fromOffset(56, TB_H))
 local roleIconO = canvas(top, UDim2.fromOffset(1104, TB_H / 2), 40, 40)
 local baseO = box(top, UDim2.fromOffset(1135, 0), UDim2.fromOffset(SLOT_W * 5, TB_H), WHITE, 0, "EnemyBase")
-gradient(baseO, Color3.fromRGB(150, 74, 30), ORG_TEAM, 90)
+do -- the two teams' colours on the bar, as the player has them
+	local gradB, gradS, gradO = baseB.UIGradient, scoreB.UIGradient, gradient(baseO, Color3.fromRGB(150, 74, 30), ORG_TEAM, 90)
+	local scoreO = top.EnemyScore
+	local function deep(c, k) return c:Lerp(Color3.new(), k) end
+	local function paint()
+		local us, them = Look.Colour("TeamColour"), Look.Colour("EnemyColour")
+		if us then us = deep(us, .25) end -- (white portraits stand on it)
+		if them then them = deep(them, .25) end
+		gradB.Color = ColorSequence.new(us and deep(us, .25) or Color3.fromRGB(150, 28, 30), us or RED_TEAM)
+		gradS.Color = ColorSequence.new(us and deep(us, .5) or RED_TEAM_D, us and deep(us, .25) or Color3.fromRGB(150, 30, 32))
+		gradO.Color = ColorSequence.new(them and deep(them, .25) or Color3.fromRGB(150, 74, 30), them or ORG_TEAM)
+		scoreO.BackgroundColor3 = them and deep(them, .6) or ORG_TEAM_D
+	end
+	paint(); Look.Changed({"TeamColour", "EnemyColour"}, paint)
+end
 for i = 1, 5 do
 	local f = box(top, UDim2.fromOffset(1135 + (i - 1) * SLOT_W, 0), UDim2.fromOffset(SLOT_W, TB_H), WHITE, 1)
 	slotsOrange[i] = {bg = f}
@@ -541,7 +568,8 @@ local function refreshTimer()
 	timerBg.BackgroundColor3 = Color3.fromRGB(8, 8, 10); timerBg.BackgroundTransparency = 0.7
 	local t = math.ceil(MS:GetAttribute("TimeLeft") or 0)
 	timer.Text = string.format("%d:%02d", t // 60, t % 60)
-	timer.TextColor3 = MS:GetAttribute("Phase") == "Planted" and RED or WHITE
+	local phase = MS:GetAttribute("Phase")
+	timer.TextColor3 = (phase == "Planted" or phase == "Action" and t <= 15) and RED or WHITE
 end
 local function applyMode()
 	local tr = training()
@@ -731,7 +759,7 @@ end
 local compMarkers = {}
 
 -- action icons left of the compass, each with its keyboard key badge under it
-function Icons.swap(c)            -- 32 x 32: two operators with arrows round them (interact / team action)
+function Icons.swap(c)            -- 32 x 32: two operators with arrows round them (switch operator)
 	local function person(x, y)
 		local hd = rect(c, x + 3, y, 7, 7, WHITE); corner(hd)
 		rect(c, x, y + 8, 13, 8, WHITE, nil, 4)
@@ -761,7 +789,12 @@ local function actionIcon(xOff, iconFn, iw, ih, bind, attr, default)
 	end
 	return ic, key
 end
-actionIcon(-268, Icons.swap, 32, 32, "Interact")
+do -- switch operator: only where you can, in Clear House and the shooting range (TestMenu)
+	local ic, key = actionIcon(-268, Icons.swap, 32, 32, "TestMenu")
+	local function upd() local on = MS:GetAttribute("Mode") ~= "Match" and not MS:GetAttribute("Room"); ic.Visible = on; key.Visible = on end
+	for _, a in ipairs({"Mode", "Room"}) do MS:GetAttributeChangedSignal(a):Connect(upd) end
+	upd()
+end
 actionIcon(-210, Icons.camera, 30, 20, "Drone", "HUD_Cams", 0)
 actionIcon(-152, Icons.pin, 20, 28, "Ping", "HUD_Pings", 4)
 
@@ -871,15 +904,17 @@ do
 	local bar=box(root,UDim2.new(1,RC_X,1,Y_FLASH),UDim2.fromOffset(RC_W,H_FLASH),ROW_DARK,ROW_DARK_T,"AbilityRow")
 	local key=rowKey(RC_X,Y_FLASH,H_FLASH,"Ability",true)
 	local symbol=canvas(bar,UDim2.fromOffset(ICON_X,H_FLASH/2),26,24)
-	local meter=box(bar,UDim2.fromOffset(74,0),UDim2.fromOffset(RC_W-74,H_FLASH),ROW_DARK,.3,"ChargeMeter")
+	local Art=require(RS:WaitForChild("AbilityIcons"))
+	local left=text(bar,"",30,WHITE,FNS,UDim2.fromOffset(NUM_X,0),UDim2.fromOffset(40,H_FLASH),Enum.TextXAlignment.Left) -- how many you have, like the gadgets
+	local status=text(bar,"",16,WHITE,FX,UDim2.fromOffset(NUM_X+46,0),UDim2.fromOffset(RC_W-NUM_X-56,H_FLASH),Enum.TextXAlignment.Left)
+	local meter=box(bar,UDim2.fromOffset(74,0),UDim2.fromOffset(RC_W-74,H_FLASH),ROW_DARK,.3,"Wear") -- the hammer's: how much of it is left
 	local fill=box(meter,UDim2.fromScale(0,0),UDim2.fromScale(1,1),Color3.fromRGB(11,143,218),.08,"Available")
-	local status=text(meter,"",16,WHITE,FX,UDim2.fromScale(0,0),UDim2.fromScale(1,1),Enum.TextXAlignment.Center)
-	status.ZIndex=3
+	for i=1,9 do box(meter,UDim2.fromScale(i/10,.3),UDim2.new(0,1,.4,0),DARK,.2,"Divider").ZIndex=2 end
 	local drone=box(root,UDim2.new(1,LC_X,1,Y_CHARGE),UDim2.fromOffset(LC_W,H_SIDE),ROW_DARK,ROW_DARK_T,"DeployDrone")
 	local droneKey=rowKey(LC_X,Y_CHARGE,H_SIDE,"DroneThrow")
 	Icons.Drone(canvas(drone,UDim2.fromOffset(ICON_X,H_SIDE/2),26,24))
 	local count=text(drone,"",30,WHITE,FNS,UDim2.fromOffset(NUM_X,0),UDim2.fromOffset(60,H_SIDE),Enum.TextXAlignment.Left)
-	local last,nextUpdate=nil,0
+	local last,nextUpdate,faded=nil,0,nil
 	RunService.Heartbeat:Connect(function()
 		if os.clock()<nextUpdate then return end
 		nextUpdate=os.clock()+.1
@@ -888,25 +923,31 @@ do
 		local attack=(op and op.Side or plr:GetAttribute("TestSide"))=="Attack"
 		drone.Visible,droneKey.Visible=attack,attack
 		count.Text=tostring(plr:GetAttribute("HUD_Drones") or 2)
+		if op and not op.Ability then op=nil end -- (a Recruit has none)
 		bar.Visible,key.Visible=op~=nil,op~=nil
 		if not op then return end
 		if op~=last then
 			last=op
 			symbol:ClearAllChildren()
-			local draw=({Kiln=Icons.charge,Titch=Icons.Drone,Fume=Icons.Smoke,Static=Icons.Alarm,
-				Flare=Icons.Shield,Dynamo=Icons.C4,Kestrel=Icons.Impact,Rookery=Icons.Alarm})[op.Id] or Icons.ability
-			draw(symbol,WHITE)
-			for _,v in meter:GetChildren() do if v.Name=="Divider" then v:Destroy() end end
-			local segments=op.Id=="Titch" and 2 or math.min(10,op.Charges)
-			for i=1,segments-1 do
-				box(meter,UDim2.fromScale(i/segments,.3),UDim2.new(0,1,.4,0),DARK,.2,"Divider").ZIndex=2
-			end
+			Art.Draw(symbol,op.Id,WHITE)
+			meter.Visible=Art.Gauge[op.Id]==true
+			left.Visible,status.Visible=not meter.Visible,not meter.Visible
+			faded=nil
 		end
-		local left=c:GetAttribute("AbilityUses") or 0
-		if op.Id=="Titch" then left=2-(c:GetAttribute("LaserUsed") or 0) end
-		local delayLeft=math.ceil((c:GetAttribute("AbilityNext") or 0)-workspace:GetServerTimeNow())
-		fill.Size=UDim2.fromScale(math.clamp(left/(op.Id=="Titch" and 2 or math.max(1,op.Charges)),0,1),1)
-		status.Text=c:GetAttribute("RemoteReady") and "DETONATE" or delayLeft>0 and delayLeft.."s" or ""
+		local uses=c:GetAttribute("AbilityUses") or 0
+		if op.Id=="Titch" then uses=2-(c:GetAttribute("LaserUsed") or 0) end -- (drones: the laser's shots are on their feed)
+		fill.Size=UDim2.fromScale(math.clamp(uses/math.max(1,op.Charges),0,1),1)
+		left.Text=tostring(uses)
+		local ready=c:GetAttribute("RemoteReady")
+		local wait=op.Id~="Titch" and uses>0 and math.ceil((c:GetAttribute("AbilityNext") or 0)-workspace:GetServerTimeNow()) or 0
+		status.Text=ready and "DETONATE" or wait>0 and wait.."s" or ""
+		local tr=not ready and (uses<=0 and .55 or wait>0 and .3) or 0 -- none left, or not yet
+		if tr==faded then return end
+		faded=tr
+		left.TextTransparency=tr
+		for _,d in symbol:GetDescendants() do
+			if d:IsA("UIStroke") then d.Transparency=tr elseif d:IsA("Frame") and d.BackgroundColor3==WHITE and d.BackgroundTransparency<1 then d.BackgroundTransparency=tr end
+		end
 	end)
 end
 local gadgetRows = {}
@@ -1098,12 +1139,13 @@ local function nameBox(parent, name, color, order)
 	return b
 end
 HUD.KillFeed.OnClientEvent:Connect(function(e)
+	if not Look.On("ShowFeed") then return end
 	feedN += 1
 	local row = box(feed, UDim2.new(), UDim2.fromOffset(0, 23), WHITE, 1)
 	row.AutomaticSize = Enum.AutomaticSize.X; row.LayoutOrder = -feedN
 	local l = Instance.new("UIListLayout"); l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder
 	l.VerticalAlignment = Enum.VerticalAlignment.Center; l.Parent = row
-	local function col(team) return side(team) == "Orange" and FEED_O or FEED_B end
+	local function col(team) return side(team) == "Orange" and Look.Colour("EnemyColour", FEED_O) or Look.Colour("TeamColour", FEED_B) end
 	local function who(id, name) return id == plr.UserId and "YOU" or name end
 	if e.killer then nameBox(row, who(e.killerId, e.killer), col(e.killerTeam), 1) end
 	local mid = box(row, UDim2.new(), UDim2.fromOffset(e.head and 140 or 106, 23), Color3.fromRGB(0, 0, 0), 0.05)
@@ -1114,6 +1156,7 @@ HUD.KillFeed.OnClientEvent:Connect(function(e)
 		local s = ICON_SIZE[e.gun] or {26, 24}
 		local gc = canvas(gi, UDim2.fromOffset(32, 11), s[1], s[2]); Icons[e.gun](gc, WHITE)
 		local gs = Instance.new("UIScale"); gs.Scale = 0.8; gs.Parent = gc -- 24 px art in a 23 px row
+	elseif e.gun == "Fall" then text(gi, "FELL", 17, WHITE, FM, UDim2.fromOffset(12, 0), UDim2.fromOffset(40, 22))
 	else drawGun(gi, e.gun or "Ridgeback", WHITE) end
 	if e.head then local hs = canvas(mid, UDim2.fromOffset(120, 12), 24, 24); local s2 = Instance.new("UIScale"); s2.Scale = 0.85; s2.Parent = hs; Icons.headshot(hs) end
 	nameBox(row, who(e.victimId, e.victim or "?"), col(e.victimTeam), 3)
@@ -1170,6 +1213,7 @@ local function breakdown(batch)
 	end)
 end
 HUD.Score.OnClientEvent:Connect(function(points, label)
+	if not Look.On("ShowScore") then return end
 	-- Combine the separate events from one action (e.g. a kill and headshot).
 	if not pending or (pending.sum<0)~=(points<0) then
 		sequence += 1
@@ -1219,20 +1263,23 @@ RunService.RenderStepped:Connect(function(dt)
 	for part, d in pairs(compMarkers) do
 		-- match markers can be for one side only (attribute VisibleTo = "Attack" / "Defense")
 		local only = part:GetAttribute("VisibleTo")
-		local vis = only == nil or only == plr:GetAttribute("MatchRole")
+		local vis = (only == nil or only == plr:GetAttribute("MatchRole")) and not _G.KillcamOn
 		d.Visible = vis
 		local bb=worldMarkers[part]
 		if bb then
 			bb.Enabled=vis
 			local attack=plr:GetAttribute("MatchRole")=="Attack"
 			local hollow=attack and MS:GetAttribute("CaseDropped") and part:GetAttribute("Label")~="D"
-			local ink=hollow and OBJ or Color3.fromRGB(18,21,22)
+			local gold=Look.Colour("ObjectiveColour",OBJ)
+			local ink=hollow and gold or Color3.fromRGB(18,21,22)
+			d.BackgroundColor3,bb.Plate.BackgroundColor3=gold,gold
+			bb.Plate.UIStroke.Color=gold
 			d.BackgroundTransparency=hollow and 1 or 0
-			d.UIStroke.Color=hollow and OBJ or Color3.fromRGB(20,20,0)
+			d.UIStroke.Color=hollow and gold or Color3.fromRGB(20,20,0)
 			d.TextLabel.TextColor3=ink
 			bb.Plate.BackgroundTransparency=d.BackgroundTransparency
 			bb.Letter.TextColor3=ink
-			if bb:FindFirstChild("Action") then bb.Action.Text=attack and "PROTECT" or "DESTROY" end
+			if bb:FindFirstChild("Action") then bb.Action.Text=attack and "PROTECT" or "DESTROY"; bb.Action.TextColor3=gold end
 		end
 		local off = part.Position - here
 		local flat = Vector3.new(off.X, 0, off.Z)
@@ -1360,17 +1407,19 @@ task.spawn(function()
 		local a = Instance.new("Part"); a.Anchored = true; a.CanCollide = false; a.CanQuery = false; a.CanTouch = false
 		a.Transparency = 1; a.Size = Vector3.new(0.2, 0.2, 0.2); a.Parent = workspace.CurrentCamera
 		local bb = Instance.new("BillboardGui")
-		bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.Size = UDim2.fromOffset(34, 60); bb.Adornee = a
+		bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.Size = UDim2.fromOffset(34, 60); bb.ClipsDescendants = false; bb.Adornee = a
 		bb.SizeOffset = Vector2.new(0, 0.5); bb.ResetOnSpawn = false; bb.Parent = plr.PlayerGui
 		local d = box(bb, UDim2.fromOffset(17, 15), UDim2.fromOffset(22, 22), OBJ, 0)
 		d.AnchorPoint = Vector2.new(0.5, 0.5); d.Rotation = 45; stroke(d, Color3.fromRGB(30, 30, 0), 1.5, 0.2)
 		local t = text(bb, tostring(slot or 1), 17, DARK, FX, UDim2.fromOffset(0, 4), UDim2.fromOffset(34, 22)); t.ZIndex = 3
 		local stem = box(bb, UDim2.fromOffset(16, 30), UDim2.fromOffset(2, 16), OBJ, 0.1)
-		local dist = text(bb, "", 12, OBJ, FB, UDim2.fromOffset(-20, 44), UDim2.fromOffset(74, 14))
+		local dist = text(bb, "", 12, OBJ, FB, UDim2.fromOffset(-63, 44), UDim2.fromOffset(160, 14))
 		dist.TextStrokeTransparency = 0.5
 		local m = {part = a, bb = bb, label = t}
-		function m.look(slot, danger)
-			local col = danger and DANGER or OBJ
+		local word = ""
+		function m.look(slot, danger, what)
+			word = what and what .. "  " or "" -- what it's on, before how far
+			local col = danger and DANGER or Look.Colour("PingColour", OBJ)
 			d.BackgroundColor3, stem.BackgroundColor3, dist.TextColor3 = col, col, col
 			t.Text = danger and "!" or tostring(slot or 1)
 			t.TextColor3 = danger and Color3.new(1, 1, 1) or DARK; t.TextSize = danger and 21 or 17
@@ -1383,15 +1432,15 @@ task.spawn(function()
 				d.Size = UDim2.fromOffset(s, s)
 				if x >= 1 then m.popped = nil end
 			end
-			dist.Text = string.format("%dm", math.floor((cam.CFrame.Position - a.Position).Magnitude / 3.25 + 0.5))
+			dist.Text = word .. string.format("%dm", math.floor((cam.CFrame.Position - a.Position).Magnitude / 3.25 + 0.5))
 		end)
 		return m
 	end
-	pingRemote.OnClientEvent:Connect(function(pos, slot, who, danger)
+	pingRemote.OnClientEvent:Connect(function(pos, slot, who, danger, what)
 		local key = who or "?"
 		local m = pings[key]
 		if not m then m = makeMarker(slot); pings[key] = m end
-		m.part.Position = pos; m.look(slot, danger)
+		m.part.Position = pos; m.look(slot, danger, what)
 		local stamp = os.clock(); m.stamp = stamp
 		task.delay(PING_LIFE, function()
 			if pings[key] ~= m or m.stamp ~= stamp then return end -- moved since: that ping's own timer runs

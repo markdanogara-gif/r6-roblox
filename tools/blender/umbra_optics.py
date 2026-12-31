@@ -15,6 +15,7 @@ for big in (False,True):
  name='Bore25' if big else 'Bore15'
  col=bpy.data.collections.new(name);bpy.context.scene.collection.children.link(col)
  offset=.28 if big else -.28
+ aim=.091 if not big else .086 # radius of the opening you look through
  def mesh(label,v,f,shade):
   # Clear the whole rear aperture from the 2.5x ADS eye, including rail and fasteners.
   if big:
@@ -27,6 +28,15 @@ for big in (False,True):
      return (x+math.copysign(shift*.707,x),y+math.copysign(shift*.707,y-.212),z)
     if label in ('Ear','Inset'): return (x,y,z)
     scale=1+depth*1.62
+    return (x*scale,.212+(y-.212)*scale,z)
+   v=[flare(*pt) for pt in v]
+  else:
+   # The 1.5x sits close to the eye (.54) and opens forward with the view, so the ring you see has no tunnel behind it.
+   def flare(x,y,z):
+    depth=max(0,.043-z)
+    if label=='Riser': return (x,y-.2*depth if y>.05 else y,z)
+    if label in ('Rail shoe','Adjuster','Stem'): return (x,y,z)
+    scale=1+depth*1.92
     return (x*scale,.212+(y-.212)*scale,z)
    v=[flare(*pt) for pt in v]
   m=bpy.data.meshes.new(label);m.from_pydata(v,[],f);m.update()
@@ -42,14 +52,14 @@ for big in (False,True):
   mesh(label,vs,fs,shade)
  def block(label,x,y,z,w,h,d,shade='body'):
   mesh(label,[(x+a*w/2,y+b*h/2,z+c*d/2) for c in (-1,1) for a,b in [(-1,-1),(1,-1),(1,1),(-1,1)]],[(3,2,1,0),(4,5,6,7)]+[(i,(i+1)%4,4+(i+1)%4,4+i) for i in range(4)],shade)
- front=-.36 if big else -.21
- ring('Barrel',.091,.113,front,.021)
- ring('Eyecup',.086,.12,-.048,.036,'black')
- ring('Rim',.086,.095,.035,.043,'edge')
+ front=-.36 if big else -.13
+ ring('Barrel',.091 if big else .093,.113,front,.021)
+ ring('Eyecup',aim,.12,-.048,.036,'black')
+ ring('Rim',aim,aim+.009,.035,.043,'edge')
  ring('Objective',.093,.124,front-.025,front+.049)
- ring('Collar',.11,.126,-.114,-.081,'edge')
+ ring('Collar',.11,.126,*((-.114,-.081) if big else (-.078,-.052)),'edge')
  block('Rail shoe',0,.02,-.095,.175,.04,.28,'black')
- block('Riser',0,.069,-.095,.113,.079,.205)
+ block('Riser',0,.069,-.095 if big else -.06,.113,.079,.205 if big else .18)
  for j in range(4 if big else 3):
   a=(45+j*90 if big else 90+j*120)*pi/180
   x,y=.119*cos(a),.212+.119*sin(a)
@@ -60,8 +70,8 @@ for big in (False,True):
    block('Ear',.14*side,.212,-.04,.059,.063,.102)
    block('Inset',.145*side,.212,.014,.043,.034,.008,'black')
  else:
-  block('Adjuster',-.126,.108,-.086,.058,.054,.064,'edge')
-  block('Stem',-.085,.108,-.086,.055,.026,.029)
+  block('Adjuster',-.126,.085,-.086,.058,.054,.064,'edge')
+  block('Stem',-.085,.085,-.086,.055,.026,.029)
  pts=[];norm=[];uv=[];tri=[]
  for o in col.objects:
   m=o.data;m.calc_loop_triangles();idx={}
@@ -76,20 +86,20 @@ for big in (False,True):
      norm.append(q(a*.5+.5)+q(b*.5+.5));uv.append(''.join(map(q,dict(body=(.13,.46) if big else (.43,.04),black=(.85,.28),edge=(.04,.58))[o.active_material.name])))
     tri.append(pack(idx[k]))
  lo=Vector(map(min,zip(*pts)));hi=Vector(map(max,zip(*pts)));size=hi-lo
- if big:
+ if True:
   from mathutils.bvhtree import BVHTree
   ids=[alphabet.index(x)*base+alphabet.index(y) for x,y in tri]
   tree=BVHTree.FromPolygons(pts,[ids[i:i+3] for i in range(0,len(tri),3)],all_triangles=True)
-  eye=Vector((0,.212,.764))
+  eye=Vector((0,.212,.764 if big else .584))
   hits=0
   for j in range(360):
    a=math.radians(j)
    for k in range(1,41):
-    r=.085*k/40
-    if tree.ray_cast(eye,Vector((r*cos(a),r*sin(a),-.72)))[0] is not None: hits+=1
+    r=(.085 if big else .0895)*k/40
+    if tree.ray_cast(eye,Vector((r*cos(a),r*sin(a),-.72 if big else -.54)))[0] is not None: hits+=1
   print('Blocked ADS rays:',hits,'of 14400')
   assert hits==0
  print(name,len(pts),len(tri)//3)
  out.append('%s={size=%s,c=%s,verts="%s",uvs="%s",normals="%s",tris="%s"},'%(name,vec(size),vec((hi+lo)/2),''.join(q((p[j]-lo[j])/size[j]) for p in pts for j in range(3)),''.join(uv),''.join(norm),''.join(tri)))
 for i,d in enumerate(out[2:],5): (src/f'Skins/Attach_Mesh{i}.lua').write_text('\n'.join(out[:2]+[d,'}']))
-bpy.ops.wm.save_as_mainfile(filepath=str(root/'Umbra Optics v2.blend'))
+if '--blend' in sys.argv: bpy.ops.wm.save_as_mainfile(filepath=str(root/'Umbra Optics v2.blend'))

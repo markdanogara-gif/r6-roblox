@@ -29,10 +29,12 @@ B.List = { -- action, label, default (shown in Settings in this order)
 	{"SlowWalk", "Slow walk (hold)", "LeftAlt"},
 	{"Vault", "Vault / rappel (hold) / drone hop", "Space"},
 	{"Ping", "Ping", "Z"},
+	{"Message", "Quick messages (hold)", "H"},
+	{"DropDefuser", "Put the defuser down", "Eight"},
 	{"Drone", "Cameras / drones", "Five"},
 	{"DroneThrow", "Throw a drone (attackers)", "Six"},
 	{"Cursor", "Free cursor", "M"},
-	{"TestMenu", "Side / loadout menu (testing ground)", "L"},
+	{"TestMenu", "Switch operator (Clear House, Shooting Range, attackers' preparation)", "Seven"},
 	{"TargetPing", "Show / hide target markers (testing ground)", "Tab"},
 	{"Settings", "Settings menu", "P"},
 }
@@ -50,7 +52,7 @@ end
 B.PadList = {
 	{"Fire", "Fire", "ButtonR2"},
 	{"Aim", "Aim down sights", "ButtonL2"},
-	{"Ability", B.Default.Ability and "Operator ability" or "Second gadget", "ButtonR1"},
+	{"Ability", "Operator ability / Recruit's second gadget", "ButtonR1"},
 	{"Gadget", "Secondary gadget / detonate", "ButtonL1"},
 	{"Swap", "Switch weapon / scan on cameras", "ButtonY"},
 	{"Interact", "Tap reload / hold interact or place gadget", "ButtonX"},
@@ -73,11 +75,9 @@ local aliases = {Place="Interact", Reload="Interact", LeanLeft="Sprint", LeanRig
 	Scan="Swap", PreviousView="FireMode", NextView="DroneThrow", ExitView="Crouch"}
 local function slot(action)
 	if action == "Grenade" or action == "Flash" or action == "Breach" then
-		if not B.Default.Ability then
-			local L = require(script.Parent.Loadouts)
-			local kit = L.Kit(plr())
-			if kit[2] and L.Keys(kit)[kit[2]] == action then return "Ability" end
-		end
+		local L = require(script.Parent.Loadouts) -- a Recruit's second gadget is where the others have their ability
+		local kit = L.Kit(plr())
+		if kit[2] and L.Keys(kit)[kit[2]] == action then return "Ability" end
 		return "Gadget"
 	end
 	return aliases[action] or action
@@ -248,6 +248,12 @@ B.LookOptions.PadObservation = {1,100,20}
 B.LookOptions.PadDeadZone = {0,50,15}
 B.LookOptions.PadCurve = {0,1,1}
 B.LookOptions.MouseScroll = {0,1,1}
+-- volumes, in percent: lowest, highest, default (Settings, MenuAudio; saved with the rest)
+B.Volumes = {MasterVolume = {0,100,100}, MenuMusic = {0,100,60}, MenuSfx = {0,100,70}}
+-- the crosshair's colour (Settings > Game, GunClient): {name, colour}, the first is the default
+B.Crosshairs = {{"White", Color3.new(1, 1, 1)}, {"Green", Color3.fromRGB(96, 240, 120)}, {"Cyan", Color3.fromRGB(80, 226, 255)}, {"Yellow", Color3.fromRGB(255, 226, 74)}, {"Orange", Color3.fromRGB(255, 150, 50)}, {"Pink", Color3.fromRGB(255, 110, 200)}}
+-- what a ping can say it's on: the client works out which, the server only passes these on
+B.PingWords = {"DRONE", "CAMERA", "GADGET", "REINFORCED", "BARRICADE", "HATCH", "SOFT WALL", "BOMB"}
 local legacy = {MouseX={"SensX",6},MouseY={"SensY",6},MouseADS={"AdsSens",100}}
 function B.look(key)
 	local p = plr()

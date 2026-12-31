@@ -41,3 +41,8 @@ Settings > Controller Remapping swaps occupied buttons and resets separately fro
 - LB uses the equipped gadget. RB toggles operator equipment. Left click or controller X uses the equipped ability. Drone look sensitivity has independent MouseDrone and PadDrone sliders.
 - D-pad up pings, right throws a drone, down opens observation, left cycles fire mode. Holding up for scoreboard and left for Settings are Roblox adaptations. The 0.32 s hold threshold is an estimate.
 - In observation, left and right cycle views, Y scans, A hops, LS boosts and B exits.
+- `GunSensitivity` (GunClient) turns the view by our sensitivity after Roblox's camera has turned by its own, quicker one. The eye has to be placed again round `cam.Focus`, or it slides sideways in fast turns and the room seems to move.
+
+## Owner's cheats
+
+- F2 wallhack (enemies outlined through walls), F3 soft aim (a gentle pull onto an enemy in plain sight while aiming or firing). `DevTools` on both sides. Only for the game's owner (`game.CreatorId`), only in ranked and Custom Games, and in Studio for testing. Off at every join. Its strength (7 degree cone, 7 per second) is a guess. Mark asked for it on 31 December.

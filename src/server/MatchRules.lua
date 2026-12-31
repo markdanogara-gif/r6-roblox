@@ -9,12 +9,14 @@ M.CFG = {
 	Defuser = 45,                     -- planted defuser needs this long to finish
 	Plant = 7, Disable = 7,           -- hold times
 	RoundEnd = 7, MatchEnd = 8,
+	RoundEndBanner = 2.6,             -- with a last kill to show: the result this long, then the killcam (HUDServer) instead of RoundEnd
 	Rounds = 6,                       -- before overtime: more than half of them wins
 	SwapEvery = "Half",               -- rounds before the teams change sides ("Half" = once, half way). Overtime swaps every round
 	Overtime = true,                  -- level after the last round: first to two more than half (5 of 6: 5-3 or 5-4). Off = a draw
 	Reinforcements = 10,              -- shared by the defending team each round
 	FriendlyFire = 1,                 -- how much of the damage a teammate takes (none in the preparation phase)
 	Site = "Vote",
+	Bans = true, Ban = 15, BansPerHalf = 3, -- before each round both teams ban one operator the other side can't play until the sides change (Siege X); the time is an estimate
 	Bots = "Empty",                   -- "Empty" = BotsEmpty stand-ins for a team with no players, or a number to fill both teams to
 	BotsEmpty = 3,
 	BotSetOff = {4, 16},              -- bot attackers leave their spawn this long after prep; the defuser goes last
@@ -91,6 +93,7 @@ end
 function M.pickTeam(blue, orange) return orange < blue and "Orange" or "Blue" end
 
 function M.status(phase, blueScore, orangeScore)
+	if phase == "Ban" then return "OPERATOR BANS" end
 	if phase == "Pick" then return "CHOOSE YOUR LOADOUT" end
 	if phase == "Prep" then return "PREPARATION PHASE" end
 	if phase == "Planted" then return "DEFUSER PLANTED" end

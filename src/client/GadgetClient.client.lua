@@ -398,6 +398,43 @@ local function own(d) -- pick up prompts: only for whoever put it there
 end
 for _, d in ipairs(gadgets:GetDescendants()) do own(d) end
 gadgets.DescendantAdded:Connect(own)
+-- Other people's drones. The server sends where one is some 15 times a second, unevenly, so it used to hop about; here it's drawn a
+-- moment late, gliding from one place to the next by the time it was there (the attribute At). Your own is moved by CameraClient
+local LATE = 0.08 -- seconds behind the slowest message: a little more than the gap between two
+local glide = {} -- drone -> {list = {{time, cframe}}, lag, wrote = what we put it at last}
+RunService:BindToRenderStep("DroneGlide", Enum.RenderPriority.Camera.Value - 1, function()
+	local now = workspace:GetServerTimeNow()
+	for _, m in ipairs(gadgets:GetChildren()) do
+		local body = m.Name == "Drone" and m.PrimaryPart
+		if not body then continue end
+		local s, cf = glide[m], body.CFrame
+		if m:GetAttribute("Owner") == plr.UserId and CS:HasTag(m, "ObsCam") then -- yours to drive (until it has landed it's like any other)
+			if s then
+				if cf == s.wrote then body.CFrame = s.list[#s.list][2] end
+				glide[m] = nil
+			end
+			continue
+		end
+		if not s then s = {list = {{m:GetAttribute("At") or now, cf}}, lag = 0.1, wrote = cf}; glide[m] = s; continue end
+		local list = s.list
+		if cf ~= s.wrote then -- the server has moved it
+			local last = list[#list]
+			local at = math.max(m:GetAttribute("At") or now, last[1] + 0.001)
+			local late = math.clamp(now - at, -0.5, 0.6)
+			s.lag = late > s.lag and late or s.lag + (late - s.lag) * 0.03
+			local far = (cf.Position - last[2].Position).Magnitude > 8
+			if far or at - last[1] > 0.2 then table.insert(list, {far and at - 0.0005 or at - 0.07, last[2]}) end -- it stood still until now; or it's a cut
+			table.insert(list, {at, cf})
+		end
+		local t = now - s.lag - LATE
+		while list[2] and list[2][1] <= t do table.remove(list, 1) end
+		local a, b = list[1], list[2]
+		local to = b and t > a[1] and a[2]:Lerp(b[2], (t - a[1]) / (b[1] - a[1])) or a[2]
+		if cf ~= to then body.CFrame = to end
+		s.wrote = body.CFrame
+	end
+	for m in pairs(glide) do if not m.Parent then glide[m] = nil end end
+end)
 local rolling = {} -- drone -> last place and wheel angle
 RunService.RenderStepped:Connect(function(dt)
 	for _, m in ipairs(gadgets:GetChildren()) do

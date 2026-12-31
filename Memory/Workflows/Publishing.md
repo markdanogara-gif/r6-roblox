@@ -2,7 +2,7 @@
 
 **Never publish without Mark's yes.** Each publish now reaches real players.
 
-**The game:** "SiegeBlox: Operation Eclipse" (called "Siegeblox Beta" until 27 December), public since 30 December for age-checked players 16 and over, on the Roblox account signed in to Studio on the desktop. Studio still lists its place as "loganmclaughlin123's Place: 12262026_1".
+**The game:** "Defuse or Die" since 31 December (before that "SiegeBlox: Operation Eclipse", and "Siegeblox Beta" until 27 December), public since 30 December for age-checked players 16 and over, on the Roblox account signed in to Studio on the desktop. Studio still lists its place as "loganmclaughlin123's Place: 12262026_1".
 
 **Getting a change to players**
 1. Merge with Mark's yes, pull, and let Rojo sync into that place. See [[Git and Rojo]].

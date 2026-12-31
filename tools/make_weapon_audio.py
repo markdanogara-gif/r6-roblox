@@ -119,6 +119,17 @@ GUNS = {
     # 5.45: duller and rounder, with a loose heavy action
     "fire-ak12":      dict(ms=0.70, thump=(122, 52, 0.24, 0.85), body=(120, 950, 0.20, 1.05), snap=(1300, 6200, 0.048, 0.60), crack=0.4, action=(0.034, 0.080, 1350, 0.20), sec=0.70, drive=2.7),
     # bullpup, very fast: short and barky
+    # 31 December's guns
+    "fire-l85":       dict(ms=0.62, thump=(132, 56, 0.21, 0.72), body=(140, 1150, 0.18, 1.00), snap=(1500, 7000, 0.050, 0.68), crack=0.45, action=(0.036, 0.082, 1500, 0.17), sec=0.68, drive=2.7),
+    "fire-aug":       dict(ms=0.55, thump=(155, 66, 0.17, 0.66), body=(210, 1650, 0.14, 1.00), snap=(1900, 8600, 0.048, 0.78), crack=0.5, action=(0.031, 0.070, 2300, 0.09), sec=0.60, drive=2.7),
+    "fire-g36c":      dict(ms=0.48, thump=(165, 68, 0.17, 0.70), body=(200, 1750, 0.14, 0.98), snap=(2000, 10200, 0.058, 0.95), crack=0.55, action=(0.029, 0.066, 1900, 0.15), sec=0.60, drive=2.8),
+    "fire-c416":      dict(ms=0.44, thump=(178, 74, 0.16, 0.78), body=(250, 2050, 0.12, 1.00), snap=(2300, 11000, 0.060, 1.00), crack=0.55, action=(0.028, 0.063, 2250, 0.13), sec=0.56, drive=3.0),
+    "fire-sr25":      dict(ms=0.95, thump=(112, 46, 0.30, 0.95), body=(110, 950, 0.25, 1.15), snap=(1300, 7800, 0.070, 0.90), crack=0.75, action=(0.040, 0.092, 1450, 0.13), sec=0.95, drive=2.9),
+    "fire-m249":      dict(ms=0.66, thump=(128, 54, 0.20, 0.78), body=(150, 1300, 0.17, 1.02), snap=(1500, 7200, 0.046, 0.70), crack=0.45, action=(0.030, 0.074, 1150, 0.30), sec=0.64, drive=2.9),
+    "fire-ump":       dict(ms=0.58, thump=(160, 68, 0.15, 0.90), body=(190, 1300, 0.13, 1.05), snap=(1500, 6200, 0.036, 0.52), crack=0.0, action=(0.028, 0.070, 1700, 0.24), sec=0.50, drive=2.3),
+    "fire-evo":       dict(ms=0.38, thump=(205, 92, 0.10, 0.72), body=(340, 2500, 0.085, 1.0), snap=(2300, 9400, 0.036, 0.72), crack=0.15, action=(0.017, 0.040, 2600, 0.22), sec=0.40, drive=2.5),
+    "fire-vector":    dict(ms=0.50, thump=(175, 74, 0.12, 0.88), body=(240, 1700, 0.10, 1.05), snap=(1800, 7400, 0.034, 0.58), crack=0.0, action=(0.016, 0.037, 2050, 0.26), sec=0.42, drive=2.5),
+    "fire-ita12":     dict(ms=1.45, thump=(112, 47, 0.36, 1.0), body=(100, 1150, 0.28, 1.45), snap=(1200, 6200, 0.080, 0.92), crack=0.0, action=None, sec=1.00, drive=2.7),
     "fire-f2":        dict(ms=0.42, thump=(185, 82, 0.13, 0.8), body=(300, 2300, 0.105, 1.05), snap=(2000, 9800, 0.042, 0.85), crack=0.5, action=(0.022, 0.050, 2900, 0.15), sec=0.50, drive=3.0),
     # 12 gauge: the longest push of them all, mostly low
     "fire-m590a1":    dict(ms=1.60, thump=(105, 44, 0.42, 1.0), body=(90, 1000, 0.32, 1.45), snap=(1100, 5600, 0.085, 0.85), crack=0.0, action=None, sec=1.10, drive=2.6),
@@ -335,32 +346,50 @@ def _(rng):  # 1.6 s: the length of the burn in the game (Gadgets INFO.HardBreac
     return drive(y * np.clip(t / 0.03, 0, 1) * np.clip((1.85 - t) / 0.25, 0, 1), 1.6)
 
 
-@file("defuser-beep", -8.0)
-def _(rng):  # a short pip from a small speaker in a case
-    n = int(0.11 * SR); t = np.arange(n) / SR
-    e = np.clip(t / 0.002, 0, 1) * np.clip((0.075 - t) / 0.006, 0, 1)
-    y = (np.sin(2 * np.pi * 1760 * t) + 0.22 * np.sin(2 * np.pi * 5280 * t)) * e
-    return y + 0.35 * band(np.roll(y, int(0.004 * SR)), 300, 2500)
+# The planting and the alarm follow the rhythm of a clip Mark sent on Dec 30: quick key ticks with a high pip every second, then a
+# hard buzzing alarm about four times a second. The rhythm only: the sounds here are made from scratch.
+def pip(freq, long):
+    t = t_(long + 0.02)
+    e = np.clip(t / 0.003, 0, 1) * np.clip((long - t) / 0.012, 0, 1)
+    return (np.sin(2 * np.pi * freq * t) + 0.12 * np.sin(2 * np.pi * freq * 2 * t)) * e
 
 
 @file("defuser-work", -7.0)
-def _(rng):  # hands on the case for the 7 s hold: keys, a latch, a cable
-    y = np.zeros(int(7.0 * SR)); at = 0.12
-    put(y, clack(rng, 1300, 0.05, 0.7), 0.05, 0.9)
-    while at < 6.7:
-        kind = rng.random(); at += rng.uniform(0.16, 0.42)
-        if kind < 0.66: put(y, clack(rng, rng.uniform(2300, 3000), 0.016, 0.3, 0.7), at, rng.uniform(0.35, 0.6))
-        elif kind < 0.86: put(y, scrape(rng, rng.uniform(0.1, 0.24), 500, 3800, 40), at, 0.16)
-        else: put(y, clack(rng, 1500, 0.04, 0.6), at, 0.7)
+def _(rng):  # from the moment the lid is up (1.95 s in) to the end of the 7 s hold
+    y = np.zeros(int(5.05 * SR)); t = t_(5.05)
+    y += 0.012 * (np.sin(2 * np.pi * 118 * t) + 0.5 * np.sin(2 * np.pi * 236 * t)) * np.clip(t / 0.4, 0, 1)  # the case's own hum
+    at = 0.10
+    while at < 4.75:  # keys: runs of quick ones with short stops
+        for _ in range(rng.integers(3, 8)):
+            if at < 4.75: put(y, clack(rng, rng.uniform(2300, 3300), 0.014, 0.3, 0.7), at, rng.uniform(0.28, 0.6))
+            at += rng.uniform(0.09, 0.15)
+        at += rng.uniform(0.05, 0.22)
+    for k in range(5): put(y, pip(3150, 0.075), 0.45 + k, 0.34)
+    put(y, clack(rng, 1500, 0.05, 0.9), 4.90, 1.0)  # the last key
     return y
 
 
 @file("defuser-set", -3.0)
-def _(rng):  # clamps shut, then two pips
-    y = np.zeros(int(0.85 * SR))
+def _(rng):  # it arms: a heavy clamp with a low thump under it
+    y = np.zeros(int(0.9 * SR)); t = t_(0.7)
     put(y, clack(rng, 900, 0.08, 1.4, 0.88), 0, 1.0); put(y, clack(rng, 1900, 0.05, 0.5), 0.09, 0.6)
-    for at in (0.38, 0.52): put(y, FILES["defuser-beep"][0](rng), at, 0.32)
+    put(y, np.sin(2 * np.pi * (52 * t + 9 * (1 - np.exp(-t * 14)) / 14 * 4)) * np.exp(-t * 7) * np.clip(t / 0.004, 0, 1), 0.02, 1.1)
     return y
+
+
+PULSE = 0.23  # seconds from one alarm pulse to the next
+def alarm():  # one pulse: a buzzer in a small case, strongest between 2.5 and 6 kHz
+    n = int(PULSE * SR); t = np.arange(n) / SR
+    y = sum(np.sin(2 * np.pi * 520 * h * t + h * h * 0.7) * np.exp(-((h - 6.5) / 3.2) ** 2) for h in range(1, 16))
+    return y * np.clip(t / 0.004, 0, 1) * np.clip((0.185 - t) / 0.010, 0, 1)
+
+
+@file("defuser-beep", -8.0)
+def _(rng): return alarm()  # a single pulse
+
+
+@file("defuser-alarm", -8.0, loop=True)
+def _(rng): return np.tile(alarm(), 8)
 
 
 # ===== out =====

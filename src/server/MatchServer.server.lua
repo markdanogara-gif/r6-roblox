@@ -11,7 +11,7 @@
 --     RoundEnd / MatchEnd), Round, TimeLeft, Status, BlueScore, OrangeScore, BlueRole, WinScore, TeamReinforcements, FriendlyFire,
 --     Sites and Spawns (names to choose from, "|" between them), and one Slot1-5 per team (Alive, Down, Empty, UserId)
 --   Pick is the loadout menu before every round (TestMenu): players choose what they carry (TestGround), defenders vote for a site
---     and attackers choose where they start (remote MatchPick; attributes PickSite / PickSpawn / Ready)
+--     and attackers choose where they start (remote MatchPick; attributes PickSite / PickSpawn / PickPage / Ready)
 --   player attributes  HUDTeam, MatchRole, HasDefuser, MatchFrozen (attackers during prep: can't move or use
 --     anything but drones), MatchBusy (planting / disabling / reviving, or down: can't move or use anything), Downed (see Downed.lua)
 --   player attributes  MatchKills, MatchDeaths (HUDServer counts them)
@@ -28,8 +28,10 @@ local Maps = require(script.Parent:WaitForChild("MatchMap"))
 local Props = require(script.Parent:WaitForChild("MatchProps"))
 local Bots = require(script.Parent:WaitForChild("MatchBots"))
 local Downed = require(script.Parent:WaitForChild("Downed"))
+local Fair = require(script.Parent:WaitForChild("Fair")) -- friendly fire
 local Reach = require(RS:WaitForChild("Guns"):WaitForChild("Hitbox")).Reach
 local Sfx = require(RS:WaitForChild("Sfx"))
+local Loadouts = require(RS:WaitForChild("Loadouts"))
 local CFG = Rules.CFG
 local MS = RS:WaitForChild("HUD"):WaitForChild("MatchState")
 local Score = RS.HUD:WaitForChild("Score")
@@ -244,8 +246,7 @@ local function defuserPlanted(bomb, at, by)
 		base:SetAttribute("VisibleTo",nil)
 		hold = {plr = plr, t0 = os.clock(), char = plr.Character}
 		working(hold.char, "Disable", facing(m, plr.Character))
-		plr:SetAttribute("MatchBusy", true)
-		event:FireAllClients("Disabling")
+		plr:SetAttribute("MatchBusy", true) -- (nobody is told: the attackers have to hear it or see it)
 	end)
 	pr.PromptButtonHoldEnded:Connect(function(plr) -- Triggered can arrive just after
 		local h = hold
@@ -261,13 +262,6 @@ local function defuserPlanted(bomb, at, by)
 		award(plr, 100, "Defuser Disabled")
 	end)
 	r.stopDisable = stop
-
-	task.spawn(function() -- beeps quicken as it gets close
-		while round == r and not r.over do
-			Sfx.Play("DefuserBeep", base)
-			task.wait(math.clamp((r.deadline - os.clock()) / CFG.Defuser, 0.2, 1))
-		end
-	end)
 end
 
 local function buildBombs(site)
@@ -442,8 +436,23 @@ local function botOut(bot)
 end
 
 -- ===== spawning =====
+-- Attackers scout with their drones first: until the last seconds of the preparation their bodies wait far below the map, where nobody
+-- can see or hit them, and they can't leave the drone's view (the player attribute DroneLock, CameraClient)
+local DEPLOY = 5 -- seconds before the action phase that the attackers appear at their spawns (an estimate)
+local BELOW = Vector3.new(0, -120, 0)
+local function reserve(char, plr)
+	round.reserve[char] = {at = char:GetPivot(), plr = plr}
+	char:SetAttribute("Reserve", true) -- (NameTags)
+	char:PivotTo(char:GetPivot() + BELOW)
+end
+local function deploy(r)
+	for char, w in pairs(r.reserve) do
+		r.reserve[char] = nil
+		if char.Parent then char:PivotTo(w.at); char:SetAttribute("Reserve", nil) end
+	end
+end
 local function spawnPlayer(plr, cf, frozen, droneAt) -- droneAt: where their first drone starts (none: beside them)
-	plr:SetAttribute("MatchFrozen", frozen or nil)
+	plr:SetAttribute("MatchFrozen", frozen or nil); plr:SetAttribute("DroneLock", nil)
 	plr:SetAttribute("MatchBusy", nil); plr:SetAttribute("HasDefuser", nil); plr:SetAttribute("Downed", nil)
 	plr:LoadCharacter()
 	local char = plr.Character
@@ -461,7 +470,10 @@ local function spawnPlayer(plr, cf, frozen, droneAt) -- droneAt: where their fir
 	local room = MS:GetAttribute("Room")
 	if frozen and plr:GetAttribute("MatchRole") == "Attack" and (room == "Custom" or room == "Ranked")
 		and MS:GetAttribute("Phase") == "Prep" then
-		_G.Gadgets.prepDrone(plr, droneAt and droneAt.Position or floor, (droneAt or cf).Rotation)
+		reserve(char, plr)
+		plr:SetAttribute("DroneLock", true)
+		local drone = _G.Gadgets.prepDrone(plr, droneAt and droneAt.Position or floor, (droneAt or cf).Rotation)
+		if drone then plr.ReplicationFocus = drone end -- (the map streams in round the drone, not round a body under the ground)
 	end
 end
 local function spawnPlayers(list, spotOf, frozen) -- spotOf(player, number in the list) -> where they start
@@ -488,6 +500,7 @@ local function spawnBots(role, count, spots, from) -- from: how many players alr
 		bot:PivotTo(CFrame.new(groundAt(cf.Position) + Vector3.new(0, 3, 0)) * cf.Rotation)
 		bot.Parent = round.folder
 		Bots.add(bot, role)
+		if role == "Attack" then reserve(bot) end
 		table.insert(round.bots, bot); table.insert(round.sideBots[role], bot)
 		humOf(bot).Died:Connect(function()
 			botOut(bot)
@@ -619,7 +632,6 @@ local function botDefenders(r)
 					r.botDisable = {bot = b, t0 = now}
 					working(b, "Disable", facing(r.device, b))
 					Bots.busy(b, true, device)
-					event:FireAllClients("Disabling")
 				end
 			else
 				if now >= r.botMove[b] then
@@ -654,6 +666,38 @@ local function clearBodies() -- nobody stands around while loadouts are picked
 		if c then c:Destroy() end
 	end
 end
+-- Before each round both teams vote, at the same time, for one operator the other side can't play until the teams change sides
+local function banRound(r)
+	local side = MS:GetAttribute("BlueRole")
+	if match.banSide ~= side then match.banSide, match.banned = side, {}; MS:SetAttribute("Banned", nil) end
+	for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("PickBan", nil) end
+	MS:SetAttribute("NewBans", nil)
+	local count = 0
+	for _, team in ipairs(TEAMS) do count = math.max(count, #(match.banned[team] or {})) end
+	if not CFG.Bans or count >= CFG.BansPerHalf then return end
+	setPhase("Ban", CFG.Ban)
+	setPool(0); publishRosters()
+	local all
+	runClock(r, CFG.Ban, function(left)
+		local waiting = false
+		for _, p in ipairs(Players:GetPlayers()) do if p:GetAttribute("MatchRole") and not p:GetAttribute("PickBan") then waiting = true end end
+		all = not waiting and (all or os.clock()) or nil
+		return left <= 0 or all ~= nil and os.clock() - all > 2
+	end)
+	local new = {}
+	for _, team in ipairs(TEAMS) do
+		local votes, best, most = {}, {}, 0
+		for _, p in ipairs(teamPlayers(team)) do local id = p:GetAttribute("PickBan"); if id and id ~= "None" then votes[id] = (votes[id] or 0) + 1; most = math.max(most, votes[id]) end end
+		for id, n in pairs(votes) do if n == most then table.insert(best, id) end end
+		match.banned[team] = match.banned[team] or {}
+		if #best > 0 then local id = best[math.random(#best)]; table.insert(match.banned[team], id); table.insert(new, id) end
+	end
+	if match.stop or #new == 0 then return end
+	local list = {}
+	for _, team in ipairs(TEAMS) do for _, id in ipairs(match.banned[team]) do table.insert(list, id) end end
+	MS:SetAttribute("NewBans", table.concat(new, ",")); MS:SetAttribute("Banned", table.concat(list, ","))
+	runClock(r, 3, function(left) return left <= 0 end) -- long enough to read who's out
+end
 local function names(list) local t = {}; for i, e in ipairs(list) do t[i] = e.name end return table.concat(t, "|") end
 -- the site most defenders asked for. Nobody asked: the next one in turn
 local function chooseSite()
@@ -681,14 +725,17 @@ local function playRound()
 	for _, p in ipairs(Players:GetPlayers()) do
 		local team = p:GetAttribute("HUDTeam")
 		p:SetAttribute("MatchRole", team and roleOf(team) or nil)
-		for _, a in ipairs({"PickSite", "PickSpawn", "Ready"}) do p:SetAttribute(a, nil) end
+		for _, a in ipairs({"PickSite", "PickSpawn", "PickPage", "Ready"}) do p:SetAttribute(a, nil) end
 	end
 	local folder = Instance.new("Folder"); folder.Name = "MatchRound"; folder.Parent = workspace
-	round = {folder = folder, living = {}, bots = {}, sideBots = {Attack = {}, Defense = {}}, bombs = {}, attackSpot = match.map.attack[1].Position, stopPlant = function() end}
+	round = {folder = folder, living = {}, reserve = {}, bots = {}, sideBots = {Attack = {}, Defense = {}}, bombs = {}, attackSpot = match.map.attack[1].Position, stopPlant = function() end}
 	local r = round
+	if _G.FinalKillcam then _G.FinalKillcam.reset() end
 	clearBodies()
 	_G.MechRange.reset(false) -- walls, windows, barricades, gadgets and wall cameras back to new; no practice dummies
 
+	banRound(r)
+	if match.stop then return end
 	-- choosing loadouts, a spawn or a site
 	setPhase("Pick", CFG.Pick)
 	setPool(0)
@@ -696,13 +743,14 @@ local function playRound()
 	local allReadyAt
 	runClock(r, CFG.Pick, function(left)
 		if left <= 0 then return true end
+		for _, role in ipairs({"Attack", "Defense"}) do MS:SetAttribute("PickBots" .. role, Rules.botsFor(#teamPlayers(teamOf(role)))) end -- for the loading screen
 		local waiting, playing = false, false
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p:GetAttribute("MatchRole") then playing = true; waiting = waiting or not p:GetAttribute("Ready") end
 		end
 		if not playing or waiting then allReadyAt = nil; return false end
 		allReadyAt = allReadyAt or os.clock()
-		return os.clock() - allReadyAt >= 2 -- let the last player see the lineup within the pick clock
+		return os.clock() - allReadyAt >= 4 -- let the last player see the loading screen (Lineup) within the pick clock
 	end)
 	if match.stop then return end
 
@@ -750,17 +798,26 @@ local function playRound()
 		if os.clock()-lastLook < .2 then return end
 		lastLook=os.clock()
 		local function check(part,eye,source)
-			if not part:GetAttribute("VisibleTo") then return end
+			if not part:GetAttribute("VisibleTo") then return false end
 			local delta=part.Position-eye.Position
-			if delta.Magnitude>65 or (delta.Magnitude>6 and eye.LookVector:Dot(delta.Unit)<.35) then return end
+			if delta.Magnitude>65 or (delta.Magnitude>6 and eye.LookVector:Dot(delta.Unit)<.35) then return false end
 			local params=RaycastParams.new()
 			params.FilterDescendantsInstances={source}
 			local hit=workspace:Raycast(eye.Position,delta,params)
-			if not hit or hit.Instance:IsDescendantOf(part.Parent) then part:SetAttribute("VisibleTo",nil) end
+			if hit and not hit.Instance:IsDescendantOf(part.Parent) then return false end
+			part:SetAttribute("VisibleTo",nil)
+			return true
 		end
 		local function look(cf,source)
 			if r.device then check(r.device.PrimaryPart,cf,source)
-			else for _,bomb in ipairs(r.bombs) do check(bomb.core,cf,source) end end
+			else
+				for _,bomb in ipairs(r.bombs) do
+					if check(bomb.core,cf,source) then -- one found gives away the site: both are marked for the whole team
+						for _,b in ipairs(r.bombs) do b.core:SetAttribute("VisibleTo",nil) end
+						return
+					end
+				end
+			end
 		end
 		local role=r.device and "Defense" or "Attack"
 		for p in pairs(r.living) do
@@ -775,11 +832,14 @@ local function playRound()
 	end
 	runClock(r, CFG.Prep, function(left)
 		discover()
+		if left <= DEPLOY then deploy(r) end
 		return left <= 0 or countAlive("Attack") == 0 or countAlive("Defense") == 0
 	end)
 	if match.stop then return end
 
+	deploy(r)
 	for _, p in ipairs(Players:GetPlayers()) do
+		p:SetAttribute("DroneLock", nil); p.ReplicationFocus = nil
 		if p:GetAttribute("MatchFrozen") then
 			local root = rootOf(p.Character)
 			if root then root.Anchored = false end
@@ -825,12 +885,34 @@ local function playRound()
 		event:FireAllClients("BombExploded", at)
 	end
 	event:FireAllClients("RoundEnd", winTeam, reason)
-	task.wait(CFG.RoundEnd)
+	local last = _G.FinalKillcam
+	if not last or not last.ready() then task.wait(CFG.RoundEnd); return end
+	-- the result first, then the round's last kill on every screen. Nobody moves or shoots meanwhile
+	task.wait(CFG.RoundEndBanner)
+	while not last.settled() do task.wait(0.1) end
+	if match.stop then return end
+	local held = {}
+	for p in pairs(r.living) do
+		local root, hum = rootOf(p.Character), humOf(p.Character)
+		if root and hum and hum.Health > 0 then
+			hum:UnequipTools(); root.Anchored = true
+			p:SetAttribute("MatchFrozen", true)
+			held[p] = root
+		end
+	end
+	last.play()
+	task.wait(last.LENGTH)
+	for p, root in pairs(held) do
+		if root.Parent then root.Anchored = false end
+		p:SetAttribute("MatchFrozen", nil)
+	end
+	task.wait(0.4)
 end
 
 local function endRound()
 	if not round then return end
 	round.over = true
+	for _, p in ipairs(Players:GetPlayers()) do p:SetAttribute("DroneLock", nil); p.ReplicationFocus = nil end
 	Downed.clear()
 	round.folder:Destroy()
 	Bots.clear()
@@ -839,7 +921,7 @@ end
 
 -- ===== a match =====
 local placeholders = {} -- the map's own HUDObjective markers, hidden while real bombs are out
-local PLAYER = {"HUDTeam", "MatchRole", "HasDefuser", "PlantAt", "MatchFrozen", "MatchBusy", "Downed", "PickSite", "PickSpawn", "Ready"}
+local PLAYER = {"HUDTeam", "MatchRole", "HasDefuser", "PlantAt", "MatchFrozen", "DroneLock", "MatchBusy", "Downed", "PickSite", "PickSpawn", "PickPage", "PickBan", "Ready"}
 local function playing() return #teamPlayers("Blue") + #teamPlayers("Orange") end
 local function watchTeams(m) -- everybody gone: over. Ranked: a team that stays away loses
 	local gone = {Blue = 0, Orange = 0}
@@ -860,6 +942,7 @@ local function runMatch(settings, options)
 	match = {round = 0, score = {Blue = 0, Orange = 0}, map = Maps.load(), options = options, participants = {}}
 	local m = match
 	Players.CharacterAutoLoads = false -- one life per round
+	Fair.reset() -- nobody starts with reverse friendly fire
 	placeholders = CS:GetTagged("HUDObjective")
 	for _, p in ipairs(placeholders) do CS:RemoveTag(p, "HUDObjective") end
 	for _, p in ipairs(Players:GetPlayers()) do
@@ -876,7 +959,8 @@ local function runMatch(settings, options)
 	MS:SetAttribute("FriendlyFire", CFG.FriendlyFire)
 	MS:SetAttribute("Sites", CFG.Site == "Vote" and names(m.map.sites) or nil)
 	MS:SetAttribute("Spawns", names(m.map.spawns))
-	setPhase("Pick", CFG.Pick)
+	MS:SetAttribute("Banned", nil)
+	setPhase(CFG.Bans and "Ban" or "Pick", CFG.Bans and CFG.Ban or CFG.Pick)
 	MS:SetAttribute("Mode", "Match")
 	task.spawn(watchTeams, m)
 
@@ -892,6 +976,15 @@ local function runMatch(settings, options)
 		MS:SetAttribute("WinScore", nil)
 		setPhase("MatchEnd", 0)
 		event:FireAllClients("MatchEnd", winner, m.score.Blue, m.score.Orange, m.forfeit ~= nil)
+		local best, most -- the match's best player: the winners' highest score (everybody's after a draw)
+		for _, p in ipairs(Players:GetPlayers()) do
+			local points = p:GetAttribute("MatchPoints") or 0
+			if p:GetAttribute("HUDTeam") and (winner == "Draw" or p:GetAttribute("HUDTeam") == winner) and points > 0 and (not most or points > most) then best, most = p, points end
+		end
+		if best then
+			event:FireAllClients("MVP", {name = best.DisplayName, id = best.UserId, side = best:GetAttribute("MatchRole"), op = best:GetAttribute("Operator"), gun = best:GetAttribute("TestPrimary"),
+				points = most, kills = best:GetAttribute("MatchKills") or 0, deaths = best:GetAttribute("MatchDeaths") or 0, assists = best:GetAttribute("MatchAssists") or 0})
+		end
 		task.wait(CFG.MatchEnd)
 	end
 	return {winner = winner, blue = m.score.Blue, orange = m.score.Orange, forfeit = m.forfeit ~= nil}
@@ -932,11 +1025,22 @@ function _G.StopMatch() if match then match.stop = true end end
 do
 	local pick = Instance.new("RemoteEvent"); pick.Name = "MatchPick"; pick.Parent = remotes
 	pick.OnServerEvent:Connect(function(plr, what, n)
-		if not match or MS:GetAttribute("Phase") ~= "Pick" then return end
+		if not match then return end
 		local role = plr:GetAttribute("MatchRole")
+		if what == "Drop" then -- the defuser put down for somebody else to take
+			local root = rootOf(plr.Character)
+			if round and round.carrier == plr and root and isUp(plr.Character) and MS:GetAttribute("Phase") == "Action" and not plr:GetAttribute("MatchBusy") then dropDefuser(root.Position) end
+			return
+		elseif what == "Ban" and MS:GetAttribute("Phase") == "Ban" and role then
+			local op = type(n) == "string" and Loadouts.ById[n]
+			if n == "None" or op and op.Ability and op.Side ~= role and not Loadouts.Banned(n) then plr:SetAttribute("PickBan", n) end
+			return
+		end
+		if MS:GetAttribute("Phase") ~= "Pick" then return end
 		if what == "Site" and role == "Defense" and CFG.Site == "Vote" and match.map.sites[n] then plr:SetAttribute("PickSite", n)
 		elseif what == "Spawn" and role == "Attack" and match.map.spawns[n] then plr:SetAttribute("PickSpawn", n)
 		elseif what == "Ready" and role then plr:SetAttribute("Ready", true)
+		elseif what == "Page" and role and table.find({"LOCATIONS", "OPERATORS", "LOADOUT"}, n) then plr:SetAttribute("PickPage", n) -- what your team sees you doing
 		elseif what == "Wait" then plr:SetAttribute("Ready", nil) end
 	end)
 end

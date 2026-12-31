@@ -105,7 +105,7 @@ local function addRemovePrompt(m)
 		return root and (root.Position - centre):Dot(tW) > 0
 	end
 	pr.PromptButtonHoldBegan:Connect(function(plr)
-		if pend or not m.Parent or not builderSide(plr) or Loadouts.OnRope(plr) then return end
+		if pend or not m.Parent or not builderSide(plr) or not Loadouts.CanFortify(plr) then return end -- defenders only, like putting one up
 		local crow = D.BarricadeRemoveStart(m)
 		local snd = Sfx.Play("BarricadeRemove", centre)
 		local t0 = os.clock()
@@ -340,7 +340,7 @@ local function makeDummy()
 	part("Left Leg", V(.75,2.5,.8), CF(-.42, 1.25, 0)); part("Right Leg", V(.75,2.5,.8), CF(.42, 1.25, 0))
 	part("Left Arm", V(.42,1.8,.42), CF(-.2, 4.0, -1.1) * A(rad(84), 0, rad(-26))); part("Right Arm", V(.42,1.3,.42), CF(.62, 3.95, -.4) * A(rad(75), 0, rad(8)))
 	local h = Instance.new("Humanoid"); h.RequiresNeck = false; h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOn
-	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer; h.Parent = m
+	h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Subject; h.NameDisplayDistance = 0; h.HealthDisplayDistance = 100; h.Parent = m -- a health bar, no name
 	m.PrimaryPart = root
 	return m
 end
@@ -536,6 +536,10 @@ remotes.Melee.OnServerEvent:Connect(function(plr, origin, dir)
 		if Sfx.CUES.KnifeHit and torso then Sfx.Play("KnifeHit", torso.Position) end
 		return
 	end
+	if not (res and res.Instance:GetAttribute("BarricadePlank")) then
+		local slat, spot = D.BarricadeAcross(origin, dir.Unit, res and res.Distance or Melee.REACH)
+		if slat then D.Damage(slat, spot, "melee", dir.Unit, nil, plr); return end
+	end
 	if not res then return end
 	local m = res.Instance:FindFirstAncestorOfClass("Model")
 	if m and m:FindFirstChildOfClass("Humanoid") then return end -- already dead
@@ -712,7 +716,6 @@ local function setStance(plr, name)
 	hum:SetAttribute("BaseHipHeight", baseHip)
 	hum.HipHeight = math.max(MIN_HIP, baseHip - st.drop)
 	char:SetAttribute("Stance", name); plr:SetAttribute("Stance", name)
-	if name == "Prone" then char:SetAttribute("Lean", 0) end
 	local root = char:FindFirstChild("HumanoidRootPart")
 	if root then root.CanQuery = name ~= "Prone" end -- the invisible middle block stays upright: no hits on it above someone lying down
 	applyPose(char)
@@ -780,8 +783,8 @@ local function explode(pos, thrower)
 				local armor = h:GetAttribute("Armor") or (owner and owner:GetAttribute("Armor")) or 1
 				local full = Grenade.FRAG_DAMAGE[math.clamp(math.floor(armor), 1, #Grenade.FRAG_DAMAGE)]
 				local x = math.clamp((d - Grenade.FRAG_FULL * Grenade.METRE) / ((Grenade.FRAG_MAX - Grenade.FRAG_FULL) * Grenade.METRE), 0, 1)
-				local dmg = full * (1 - x) ^ 2 * Fair.share(thrower, ch)
-				if dmg >= 1 and not ch:GetAttribute("Downed") then
+				local dmg = ch:GetAttribute("Downed") and 0 or Fair.deal(thrower, ch, full * (1 - x) ^ 2, "Frag")
+				if dmg >= 1 then
 					if thrower then h:SetAttribute("LastHitBy", thrower.UserId); h:SetAttribute("LastHitGun", "Frag"); h:SetAttribute("LastHitHead", false) end
 					h:TakeDamage(dmg)
 				end
@@ -953,8 +956,11 @@ local SETTING_RANGES = {
 }
 local Binds = require(RS:WaitForChild("Binds"))
 for name, bounds in pairs(Binds.LookOptions) do SETTING_RANGES[name] = bounds end
+for name, bounds in pairs(Binds.Volumes) do SETTING_RANGES[name] = bounds end
 local function applySetting(p, k, v)
-	if (k == "Graphics" or Binds.LookOptions[k]) and type(v)=="number" then v=math.round(v) end
+	local look = type(v) == "number" and v == v and require(RS.Interface).Range(k)
+	if look then p:SetAttribute(k, math.clamp(math.round(v / look[3]) * look[3], look[1], look[2])); return true end
+	if (k == "Graphics" or Binds.LookOptions[k] or Binds.Volumes[k]) and type(v)=="number" then v=math.round(v) end
 	local r = SETTING_RANGES[k]
 	if r and type(v) == "number" and v == v then p:SetAttribute(k, math.clamp(v, r[1], r[2])); return true end
 	local pad = type(k) == "string" and k:match("^Pad_(%w+)$")
@@ -974,7 +980,7 @@ local function applySetting(p, k, v)
 	end
 end
 local pendingSave, saving, loading = {}, {}, {}
-local function loadSettings(p)
+local function loadSaved(p)
 	if not okStore then return end
 	local changed = {}
 	loading[p] = changed
@@ -1002,6 +1008,10 @@ local function loadSettings(p)
 			end
 		end
 	end
+end
+local function loadSettings(p)
+	loadSaved(p)
+	p:SetAttribute("SettingsLoaded", true) -- the menu music waits for this, so somebody who turned it off never hears it
 end
 local function flushSettings(p)
 	while saving[p] do task.wait() end
@@ -1050,18 +1060,19 @@ for _, p in ipairs(Players:GetPlayers()) do task.spawn(loadSettings, p) end
 local pingRemote = remotes:FindFirstChild("Ping")
 if not pingRemote then pingRemote = Instance.new("RemoteEvent"); pingRemote.Name = "Ping"; pingRemote.Parent = remotes end
 local lastPing = {}
-pingRemote.OnServerEvent:Connect(function(p, pos)
+pingRemote.OnServerEvent:Connect(function(p, pos, what)
 	local last = lastPing[p]
 	local danger = pos == "Danger"
 	if danger then
 		if not last or last.danger or os.clock() - last.t > 1.5 then return end
-		last.danger = true; pos = last.pos
+		last.danger = true; pos, what = last.pos, last.what
 	else
 		if typeof(pos) ~= "Vector3" or not (pos.Magnitude < 1e5) then return end
 		if last and os.clock() - last.t < 0.5 then return end
-		lastPing[p] = {t = os.clock(), pos = pos}
+		what = table.find(Binds.PingWords, what) and what or nil
+		lastPing[p] = {t = os.clock(), pos = pos, what = what}
 	end
 	local team = p:GetAttribute("HUDTeam") -- clients keep one marker per player (a new ping moves it)
-	for _, other in ipairs(Players:GetPlayers()) do if other:GetAttribute("HUDTeam") == team then pingRemote:FireClient(other, pos, 1, p, danger) end end
+	for _, other in ipairs(Players:GetPlayers()) do if other:GetAttribute("HUDTeam") == team then pingRemote:FireClient(other, pos, 1, p, danger, what) end end
 end)
 Players.PlayerRemoving:Connect(function(p) lastPing[p] = nil end)

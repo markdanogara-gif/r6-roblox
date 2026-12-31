@@ -94,9 +94,10 @@ function N.Press(dt, view, muzzle)
 end
 function N.Pressed() return k end
 function N.Clear() k = 0 end
--- drawn in to the chest with the barrel tipped up; down the sights it only comes back a little, so they stay lined up
-function N.Back(ads)
+-- drawn straight back towards the shoulder, the barrel still pointing where you look (Mark: it mustn't lift up). Shrink is what keeps it
+-- out of the wall; this only shows that something's in the way. Down the sights it comes back less, so they stay lined up
+function N.Back(ads, eye) -- eye: how far the sight is from it when aiming
 	local h = k * (1 - ads)
-	return CFrame.new(-0.05 * h, -0.02 * h, 0.5 * h + 0.18 * k * ads) * CFrame.Angles(math.rad(24) * h, math.rad(7) * h, math.rad(-7) * h)
+	return CFrame.new(0, 0, 0.32 * h + math.min(0.18, eye - 0.4) * k * ads)
 end
 return N

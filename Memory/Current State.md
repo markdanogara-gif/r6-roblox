@@ -6,7 +6,7 @@ Checked 27 December 2026 against GitHub, the code and the notes. Replace lines h
 
 | Part | State |
 |---|---|
-| Release | SiegeBlox: Operation Eclipse published Dec 30 at 2:53 PM (blood removed and downed players protected) from local codex/controller-studio including Umbra. Console enabled. Public since Dec 30, 16+. See [[Publishing]] |
+| Release | "Defuse or Die" (renamed Dec 31), version 18 published Dec 31 at 12:14 AM from local codex/controller-studio including Umbra. Console enabled. Public since Dec 30, 16+. See [[Publishing]] |
 | `main` | Pull requests 1 to 68 merged |
 | Modes | Ranked, Clear House, Custom Games and Career. Custom and Ranked attackers start on drones. Career has a separate Custom friends leaderboard. Tried only alone or with bots, never with a second real player. See [[Modes and Ranked]] |
 | Mechanics | Mark's 26 Dec lists are built and merged, including downed and revive |

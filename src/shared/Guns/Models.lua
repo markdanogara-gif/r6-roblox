@@ -192,6 +192,21 @@ M.Specs = {
 	},
 }
 
+M.Specs.ITA12 = { -- a short pump shotgun with no stock (tools/blender/ita12.py)
+	parts = {
+		{"Receiver", V(.19,.27,.98), V(0,.2,-.36), 0, "metal", MET}, {"Barrel", V(.13,.13,1.24), V(0,.275,-1.42), 0, "metal", MET},
+		{"Tube", V(.11,.11,1.1), V(0,.135,-1.33), 0, "metal", MET}, {"Pump", V(.19,.2,.56), V(0,.12,-1.27), 0, "poly", PLA},
+		{"Grip", V(.15,.5,.22), V(0,-.17,.1), -14, "poly", PLA}, {"Rail", V(.12,.04,.72), V(0,.365,-.4), 0, "metal", MET},
+		{"RearSight", V(.07,.02,.03), V(0,.40,-.09), 0, "metal", MET}, {"FrontSight", V(.018,.1,.03), V(0,.39,-1.945), 0, "metal", MET},
+		{"Shell", V(.09,.09,.28), V(0,0,0), 0, "dot", PLA},
+	},
+	Sight = V(0,.437,-.09), Muzzle = V(0,.275,-2.06), LeftPose = "Support", LeftHand = CFrame.new(-.02,-.02,-1.25),
+	Moves = {Bolt = {d = V(0,0,.26)}, Pump = {d = V(0,0,.32)}, Trigger = {pivot = V(0,.06,-.17), turn = 14}},
+	Port = V(.1,.27,-.47), Feed = CFrame.new(0,.03,-.52) * CFrame.Angles(math.rad(8),0,0), FeedPush = .28, FeedHand = CFrame.new(-.03,.0,.02) * CFrame.Angles(math.rad(-38),0,math.rad(12)),
+	Mounts = {Rail = {.386, -.05, -.75}},
+	Present = CFrame.new(-.05, .14, -.06) * CFrame.Angles(math.rad(14), math.rad(6), math.rad(-26)),
+	PresentPort = CFrame.new(-.05, .12, -.10) * CFrame.Angles(math.rad(18), math.rad(3), math.rad(12)),
+}
 for id, tip in pairs({P90=-.969,MP7=-1.27,MP5=-1.85,VSN=-2.03}) do
 	local short=id=="MP7" or id=="P90"
 	local mag=short and .06 or -.61
@@ -221,6 +236,35 @@ for id, tip in pairs({P90=-.969,MP7=-1.27,MP5=-1.85,VSN=-2.03}) do
 		spec.Finish.hand=CFrame.new(-.16,.21,-.64)
 		spec.TopFeed=true
 	end
+end
+
+-- the guns of tools/models/arsenal.py, measured off the meshes. tip = the muzzle {height, z}, rail = {top of its teeth, back, front},
+-- mag = {y, z, how long}, left = where the other hand holds it, charge = the handle's {x, y, z}, grip = {y, z, lean}, trigger = its pivot {y, z},
+-- port = {y, z}, bolt = how far the bolt runs, sight = where the eye point sits along the rail; the bolt is pulled at the end of a reload from empty
+for id, d in pairs({
+	L85 = {tip={.355,-1.467}, rail={.527,.58,-.31}, mag={-.23,.50,.63}, left=CFrame.new(0,.13,-.86), charge=V(.13,.45,.43), grip={-.06,0,-19}, trigger={.19,-.27}, port={.374,.66}, back=1.42, sight=.1},
+	AUG = {tip={.36,-1.745}, rail={.587,.11,-.58}, mag={-.15,.42,.64}, left=CFrame.new(0,.2,-.95), charge=V(-.15,.38,-.68), grip={-.09,0,-17}, trigger={.19,-.25}, port={.394,.53}, back=1.3, sight=-.12},
+	G36C = {tip={.265,-1.783}, rail={.587,-.04,-1.09}, mag={-.29,-.57,.66}, left=CFrame.new(0,.08,-1.25), charge=V(-.14,.41,-.36), grip={-.15,.12,-27}, trigger={.04,-.12}, port={.286,-.48}, back=1.26, sight=-.36},
+	C416 = {tip={.322,-1.511}, rail={.489,.144,-1.37}, mag={-.26,-.52,.62}, left=CFrame.new(0,.16,-1.0), charge=V(-.11,.425,.15), grip={-.12,.14,-15}, trigger={.11,-.16}, port={.35,-.43}, back=1.2, sight=-.36},
+	SR25 = {tip={.322,-2.411}, rail={.489,.15,-2.03}, mag={-.13,-.52,.36}, left=CFrame.new(0,.16,-1.2), charge=V(-.11,.425,.17), grip={-.06,0,-21}, trigger={.11,-.17}, port={.35,-.47}, back=1.13, sight=-.36},
+	M249 = {tip={.365,-2.316}, rail={.52,.12,-.54}, mag={-.05,-.48,.42}, left=CFrame.new(0,.02,-1.02), charge=V(.17,.235,-.42), grip={-.08,.08,-22}, trigger={.11,-.13}, port={.285,-.48}, back=1.1, sight=-.18},
+	UMP = {tip={.302,-1.729}, rail={.543,-.34,-.95}, mag={-.35,-.8,.86}, left=CFrame.new(0,.12,-1.2), charge=V(-.16,.433,-.89), grip={-.11,0,-22}, trigger={.09,-.25}, port={.316,-.63}, back=1.28, sight=-.5},
+	EVO = {tip={.316,-2.058}, rail={.535,.13,-1.23}, mag={-.13,-.58,.62}, left=CFrame.new(0,.15,-1.1), charge=V(-.14,.446,-.86), grip={0,.04,-28}, trigger={.17,-.2}, port={.374,-.37}, back=1.15, sight=-.36},
+	Vector = {tip={.245,-1.592}, rail={.525,.17,-1.44}, mag={-.5,-.63,.85}, left=CFrame.new(0,.11,-1.15), charge=V(-.13,.224,-.87), grip={.085,-.01,-17}, trigger={.31,-.25}, port={.365,-.9}, back=1.15, sight=-.36},
+}) do
+	local tip = V(0, d.tip[1], d.tip[2])
+	M.Specs[id] = {
+		parts = {
+			{"Receiver", V(.22,.33,.9), V(0,.24,-.12), 0, "metal", MET}, {"Barrel", V(.12,.12,-.5-d.tip[2]), V(0,d.tip[1],(d.tip[2]-.5)/2), 0, "metal", MET},
+			{"Grip", V(.16,.55,.21), V(0,d.grip[1],d.grip[2]), d.grip[3], "poly", PLA}, {"Mag", V(id=="M249" and .3 or .13,d.mag[3],id=="M249" and .54 or .2), V(0,d.mag[1],d.mag[2]), id=="M249" and 0 or 8, "steel", MET},
+			{"Stock", V(.15,.2,d.back-.3), V(0,.2,(d.back+.3)/2), 0, "poly", PLA}, {"Butt", V(.2,.5,.1), V(0,.08,d.back), 0, "poly", PLA},
+		},
+		Sight = V(0,d.rail[1]+.125,d.sight+.4), Muzzle = tip, Port = V(.13,d.port[1],d.port[2]),
+		LeftPose = d.hold and "Grip" or "Support", LeftHand = d.left, Mag = "Mag", Moves = {Bolt = {d = V(0,0,.24), lock = true}, Charge = {d = V(0,0,.24)}, Trigger = {pivot = V(0,d.trigger[1],d.trigger[2]), turn = 14}},
+		Finish = {how = "Pull", part = "Charge", pose = "Hold", hand = CFrame.new(d.charge)},
+		Present = d.mag[2] > 0 and CFrame.new(-.08,.36,-.62) * CFrame.Angles(math.rad(22),math.rad(9),math.rad(-26)) or CFrame.new(-.05,.13,-.06) * CFrame.Angles(.26,.08,-.3),
+		Mounts = {Rail = d.rail, Thread = tip},
+	}
 end
 
 -- Where things bolt on, measured off the meshes: Rail = {height of the top of its teeth, back end, front end} of the top rail,
@@ -275,9 +319,11 @@ function M.Build(id, anchored, polished, kit) -- kit = its attachments (Guns/Att
 	local spec = M.Specs[id]
 	local model = Instance.new("Model"); model.Name = id
 	local list = {}
-	local skin = RunService:IsClient() and Skin.Get(id, polished)
-	model:SetAttribute("Skinned", skin ~= nil and skin ~= false)
-	model:SetAttribute("Polished", polished and skin and skin == Skin.Polished(id) or false)
+	local look = Skin.Name(id, kit and kit.Skin) -- its skin; while that's being painted, the plain gun
+	local skin = RunService:IsClient() and (Skin.Get(look, polished) or look ~= id and Skin.Get(id, polished))
+	model:SetAttribute("Look", look)
+	model:SetAttribute("Skinned", RunService:IsClient() and Skin.Get(look) ~= nil)
+	model:SetAttribute("Polished", polished and skin and skin == Skin.Polished(look) or false)
 	for name, e in pairs(skin or {}) do
 		local p = e.part:Clone()
 		p.Anchored = anchored; p.CastShadow = not anchored

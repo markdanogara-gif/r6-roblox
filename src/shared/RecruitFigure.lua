@@ -1,5 +1,5 @@
 -- The operator standing on the menus (TestMenu and MainMenu): the same one as in the game (Guns/Operator), rifle in hand.
--- F.New() -> ViewportFrame, tint(side): the caller places it; tint shows the "Attack" or the "Defense" operator.
+-- F.New() -> ViewportFrame, tint(side, operator id, gun, kit): the caller places it; tint shows that side's operator, with the gun he's given.
 local Guns = game:GetService("ReplicatedStorage"):WaitForChild("Guns")
 local Skin = require(Guns:WaitForChild("Skin"))
 local Operator = require(Guns:WaitForChild("Operator"))
@@ -10,17 +10,27 @@ function F.New()
 	figure.Ambient = Color3.fromRGB(150, 156, 168); figure.LightColor = Color3.fromRGB(255, 244, 230); figure.LightDirection = Vector3.new(0.7, -1, 1)
 	local cam = Instance.new("Camera"); cam.FieldOfView = 24; cam.Parent = figure; figure.CurrentCamera = cam
 	cam.CFrame = CFrame.lookAt(Vector3.new(-4.6, 4.2, -13), Vector3.new(0, 2.85, 0))
-	local side, o = "Attack", nil
+	local side, o, op, gun, kit = "Attack", nil, nil, "Ridgeback", nil
+	local heard = {}
+	local draw
+	local function listen(name) if not heard[name] then heard[name] = true; Skin.OnReady(name, function() draw() end) end end
 	local disposed = false
 	figure.Destroying:Connect(function() disposed = true end)
-	local function draw()
+	function draw()
 		if disposed then return end
 		if o then Operator.Remove(o) end
-		o = Operator.New(LOOK[side], figure, "Ridgeback")
-		if o then Operator.Pose(o, CFrame.Angles(0, 0.12, 0), {move = Vector3.zero, phase = 0, aim = -0.12}) end
+		o = Operator.New(LOOK[side], figure, gun, kit)
+		if o then Operator.Kit(o, op); Operator.Pose(o, CFrame.Angles(0, 0.12, 0), {move = Vector3.zero, phase = 0, aim = -0.12}) end
 	end
-	for _, name in ipairs({"Hands", "Ridgeback", "Attacker", "Defender"}) do Skin.OnReady(name, draw) end
-	return figure, function(s) if s ~= side then side = s; draw() end end
+	for _, name in ipairs({"Hands", "Ridgeback", "Attacker", "Defender"}) do listen(name) end
+	return figure, function(s, who, weapon, on)
+		weapon = weapon or "Ridgeback"
+		if s == side and who == op and weapon == gun and on == kit then return end
+		side, op, gun, kit = s, who, weapon, on
+		draw()
+		if who and Skin.Suits[who] then listen("Kit" .. who) end
+		listen(weapon); if on and on.Skin then listen(Skin.Name(weapon, on.Skin)) end -- again once its mesh or its skin is there
+	end
 end
 -- Shared 304 x 556 banner. The spectator view scales this same artwork down.
 local L = require(Guns.Parent:WaitForChild("Loadouts"))
@@ -29,7 +39,7 @@ local palette = {rgb(30,125,171),rgb(174,88,37),rgb(48,140,125),rgb(101,86,160),
 local font = Font.new("rbxasset://fonts/families/Oswald.json",Enum.FontWeight.SemiBold)
 function F.Banner(parent, side, id, name, accent, status)
 	local op = L.ById[id]
-	local index = table.find(L.Operators[side] or {},op) or 1
+	local index = ((table.find(L.Operators[side] or {},op) or 1)-1) % #palette + 1
 	local dark = rgb(13,19,28)
 	local card = Instance.new("Frame")
 	card.Name = "OperatorBanner"
@@ -68,8 +78,8 @@ function F.Banner(parent, side, id, name, accent, status)
 		local fog = Instance.new("UIGradient",fade)
 		fog.Rotation = 90
 		fog.Transparency = NumberSequence.new(1,0)
-		line(14,407,48,48,string.format("%02d",index),24,palette[index])
-		line(74,400,224,62,op.Name,38).TextXAlignment = Enum.TextXAlignment.Left
+		require(Guns.Parent:WaitForChild("OperatorIcons")).Put(card,op,14,402,56)
+		line(80,400,218,62,op.Name,38).TextXAlignment = Enum.TextXAlignment.Left
 	else
 		line(0,195,304,80,id=="Bot" and "BOT" or "SELECTING",30)
 	end

@@ -5,7 +5,7 @@ Newest first. Only choices that would be costly to undo or easy to repeat by mis
 | Date | Decision | Why |
 |---|---|---|
 | 27 Dec | Shared memory lives in `Memory/`. The handoff is archived | One 74 KB file cost too much to load |
-| 27 Dec | Name is "SiegeBlox: Operation Eclipse", private and invite only | Mark's pick. Earlier they wanted a name with "r6" or "siege" so people find it, and had turned down names about the map |
+| 30 Dec | Name is "Defuse or Die", replacing "SiegeBlox: Operation Eclipse" | Mark's pick. Another game called SiegeBlox fills the search results. |
 | 27 Dec | Low furniture is 2.35 studs, just under a crouched eye | Mark wants headglitch cover |
 | 27 Dec | Own eye height went back to 4.7. Others keep their bulk and are drawn slightly taller | Raising everyone only made doorways feel low |
 | 27 Dec | Clear House is played in Umbra, and door nameplates are gone | Mark asked |

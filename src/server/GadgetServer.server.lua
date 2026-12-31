@@ -121,12 +121,21 @@ local function penalize(it,shooter)
 	if MS:GetAttribute("Mode")=="Match" then
 		shooter:SetAttribute("MatchPoints",(shooter:GetAttribute("MatchPoints") or 0)-10)
 	end
-	RS.HUD.Score:FireClient(shooter,-10,"Friendly Gadget Destroyed")
+	RS.HUD.Score:FireClient(shooter,-10,it.kind=="Drone" and "Team Gadget" or "Friendly Gadget Destroyed")
+end
+local function reward(it,shooter) -- something of the other side's
+	if not shooter or not shooter:IsA("Player") or not shooter.Parent then return end
+	local side = sideOf(shooter)
+	if not side or side==it.side or it.owner==shooter then return end
+	if MS:GetAttribute("Mode")=="Match" then
+		shooter:SetAttribute("MatchPoints",(shooter:GetAttribute("MatchPoints") or 0)+10)
+	end
+	RS.HUD.Score:FireClient(shooter,10,it.kind=="Drone" and "Drone Destroyed" or "Gadget Destroyed")
 end
 local function remove(it, how, shooter) -- how: "pickup", "broken" or nil (just gone)
 	if items[it.model] ~= it then return end
 	items[it.model] = nil
-	if how=="broken" then penalize(it,shooter) end
+	if how=="broken" then penalize(it,shooter); reward(it,shooter) end
 	if it.triggerOwner then it.triggerOwner:SetAttribute("RemoteReady",nil) end
 	if it.lasers then it.lasers:Destroy() end
 	if how == "broken" then
@@ -137,7 +146,8 @@ local function remove(it, how, shooter) -- how: "pickup", "broken" or nil (just 
 	refreshOwner(it.owner)
 end
 local devices = { Static={electronic=true,keep=4}, Dynamo={electronic=true,keep=4},
-	Kiln={electronic=true,keep=1}, Fume={electronic=true,keep=1}, Null = {electronic=true,keep=3}, Rookery = {electronic=true,keep=2} }
+	Kiln={electronic=true,keep=1}, Fume={electronic=true,keep=1}, Null = {electronic=true,keep=3}, Rookery = {electronic=true,keep=2},
+	Wren={electronic=true,keep=2}, Bracken={keep=3}, Cobalt={electronic=true,keep=3} }
 local function register(kind, model, side, owner, label)
 	local laser = model:GetAttribute("Laser")==true
 	order += 1
@@ -158,7 +168,7 @@ local function register(kind, model, side, owner, label)
 	if (INFO[kind] or devices[kind]).pickup and owner then
 		local att = Instance.new("Attachment"); att.Name = "PromptAtt"; att.Parent = model.PrimaryPart
 		local pr = Instance.new("ProximityPrompt"); pr.Name = "GadgetPickup"; pr.ActionText = "Pick up"; pr.ObjectText = ""; pr.HoldDuration = 0.5
-		pr.KeyboardKeyCode = Enum.KeyCode.F; pr.MaxActivationDistance = 5; pr.RequiresLineOfSight = false; pr.Style = Enum.ProximityPromptStyle.Custom
+		pr.KeyboardKeyCode = Enum.KeyCode.F; pr.MaxActivationDistance = kind == "Wire" and 7 or 5; pr.RequiresLineOfSight = false; pr.Style = Enum.ProximityPromptStyle.Custom
 		pr:SetAttribute("Owner", owner.UserId); pr.Parent = att -- (GadgetClient hides it from everyone else)
 		pr.Triggered:Connect(function(plr)
 			if plr ~= owner or items[model] ~= it then return end
@@ -303,6 +313,9 @@ function api.slow(pos, side) -- share of their walking speed left: 1, or less in
 		if it.kind == "Wire" and it.side ~= side then
 			local p = it.model:GetPivot():PointToObjectSpace(pos)
 			if p.Y > -1 and p.Y < 5.5 and V(p.X, 0, p.Z).Magnitude < INFO.Wire.Radius + 0.4 then return INFO.Wire.Slow end
+		elseif it.kind == "Bracken" and it.side ~= side then
+			local d = pos - it.pos()
+			if d.Y > -1.5 and d.Y < 5.5 and V(d.X, 0, d.Z).Magnitude < 5 then return .65 end
 		end
 	end
 	return 1
@@ -675,7 +688,7 @@ RunService.Heartbeat:Connect(function(dt)
 			local at = it.pos()
 			if not workspace:Raycast(at, V(0, -1.1, 0), solid) then -- (it bridges the steps of a stair)
 				local hit = workspace:Raycast(at, V(0, -60, 0), solid)
-				if hit then it.model.PrimaryPart.CFrame += V(0, hit.Position.Y + INFO.Drone.Size - at.Y, 0); Sfx.Play("DroneLand", hit.Position) else remove(it) end
+				if hit then it.place(it.model.PrimaryPart.CFrame + V(0, hit.Position.Y + INFO.Drone.Size - at.Y, 0)); Sfx.Play("DroneLand", hit.Position) else remove(it) end
 			end
 		end
 		if trap then claymore(it, solid, foesOf) elseif it.kind == "Alarm" then alarm(it, now, foesOf) end
@@ -747,6 +760,43 @@ local function clearWay(from, to, people)
 	end
 	return false
 end
+-- Where a drone is now, and when it was there: a part that a script moves arrives on other screens in uneven jumps, so they play its
+-- path back smoothly by this time (GadgetClient). The last bit of the path is kept for shotDrone
+local TRAIL = 0.8
+local function place(it, cf, at)
+	local now = workspace:GetServerTimeNow()
+	it.stamp = math.clamp(at or now, math.max(now - 0.5, it.stamp or 0), math.max(now, it.stamp or 0)) -- (the driver's own clock, within reason)
+	it.model:SetAttribute("At", it.stamp)
+	it.model.PrimaryPart.CFrame = cf
+	it.trail = it.trail or {}
+	table.insert(it.trail, {now, cf.Position})
+	while it.trail[2] and it.trail[2][1] < now - TRAIL do table.remove(it.trail, 1) end
+end
+-- Somebody's bullet met a drone on their own screen, where it's a moment behind. It counts if the drone really was on that line just
+-- now, with nothing in between. dirs: the bullet, or each pellet
+function api.shotDrone(plr, model, origin, dirs)
+	local it = items[model]
+	if not it or it.kind ~= "Drone" or it.owner == plr then return end
+	local now, spots = workspace:GetServerTimeNow(), {it.pos()}
+	for i, s in ipairs(it.trail or {}) do
+		local after = it.trail[i + 1]
+		if not after or after[1] > now - TRAIL then
+			table.insert(spots, s[2])
+			if after and (after[2] - s[2]).Magnitude < 4 then table.insert(spots, s[2]:Lerp(after[2], 0.5)) end
+		end
+	end
+	local rp = rayParams(folder); rp.RespectCanCollide = true
+	for _, dir in ipairs(dirs) do
+		for _, at in ipairs(spots) do
+			local along = (at - origin):Dot(dir)
+			local on = origin + dir * along
+			if along > 0 and (at - on).Magnitude < 0.9 and not workspace:Raycast(origin, dir * math.max(0, along - 0.4), rp) then
+				D.GadgetHit(model.PrimaryPart, at, "bullet", dir, plr)
+				return true
+			end
+		end
+	end
+end
 local function readyDrone(it)
 	it.ready = true; it.driven = os.clock(); it.budget = 26
 	it.model:SetAttribute("Turn", 0)
@@ -762,10 +812,12 @@ function api.prepDrone(plr, floor, facing)
 	dronesUsed[plr] = 1
 	local it = register("Drone", model, "Attack", plr, "DRONE")
 	it.pos = function() return body.Position end
+	it.place = function(cf, at) place(it, cf, at) end
 	readyDrone(it)
+	return body
 end
 local lastDrone = {}
-local function throwDrone(plr, what, a, b, laser)
+local function throwDrone(plr, what, a, b, laser, at)
 	local I = INFO.Drone
 	if what == "Throw" then
 		local char = plr.Character
@@ -789,6 +841,7 @@ local function throwDrone(plr, what, a, b, laser)
 		local it = register("Drone", model, "Attack", plr, laser and "LASER DRONE" or "DRONE")
 		body.Anchored = true
 		it.pos = function() return body.Position end
+		it.place = function(cf, at) place(it, cf, at) end
 		local t0, steps, spin, lastHit = os.clock(), 0, 0, 0
 		local c; c = RunService.Heartbeat:Connect(function()
 			if items[model] ~= it then c:Disconnect(); return end
@@ -802,11 +855,11 @@ local function throwDrone(plr, what, a, b, laser)
 				if contact and vel.Magnitude < 1.5 then still = true end
 				if contact then spin *= 0.8 else spin += Grenade.DT * 9 end
 			end
-			body.CFrame = CFrame.new(pos) * yaw * CFrame.Angles(-spin, 0, 0)
+			it.place(CFrame.new(pos) * yaw * CFrame.Angles(-spin, 0, 0))
 			if still or os.clock() - t0 > 5 then
 				c:Disconnect()
 				if pos.Y < -50 then remove(it); return end
-				body.CFrame = CFrame.new(pos) * yaw
+				it.place(CFrame.new(pos) * yaw)
 				readyDrone(it)
 			end
 		end)
@@ -835,11 +888,11 @@ local function throwDrone(plr, what, a, b, laser)
 			return
 		end
 		it.budget = math.max(0, it.budget - cost)
-		body.CFrame = b
+		it.place(b, at)
 	end
 end
-droneRemote.OnServerEvent:Connect(function(plr,what,a,b)
-	throwDrone(plr,what,a,b,false)
+droneRemote.OnServerEvent:Connect(function(plr,what,a,b,at)
+	throwDrone(plr,what,a,b,false,type(at)=="number" and at==at and math.abs(at)<math.huge and at or nil)
 end)
 
 -- ===== scanning from a camera: marks the enemies in view for everyone on your side =====
@@ -866,6 +919,7 @@ local function seenBy(side, target) -- a working camera or drone of theirs has a
 	return false
 end
 local lastScan = {}
+local counted = {} -- plr -> {target = when it last earned them points}
 scan.OnServerEvent:Connect(function(plr, targets)
 	local side = sideOf(plr)
 	if not side or not alive(plr.Character) or type(targets) ~= "table" then return end
@@ -876,6 +930,12 @@ scan.OnServerEvent:Connect(function(plr, targets)
 		local target = targets[i]
 		if typeof(target) == "Instance" and not done[target] and table.find(all, target) and alive(target) and seenBy(side, target) then
 			done[target] = true
+			counted[plr] = counted[plr] or setmetatable({}, {__mode = "k"})
+			if MS:GetAttribute("Mode") == "Match" and os.clock() - (counted[plr][target] or -99) > 15 then
+				counted[plr][target] = os.clock()
+				plr:SetAttribute("MatchPoints", (plr:GetAttribute("MatchPoints") or 0) + 10)
+				RS.HUD.Score:FireClient(plr, 10, "Enemy Scanned")
+			end
 			for _, p in ipairs(Players:GetPlayers()) do if sideOf(p) == side then scan:FireClient(p, target, 5) end end
 		end
 	end
@@ -935,6 +995,65 @@ local function beacon(id, pos, owner)
 				end
 			end
 			task.wait(jammer and .25 or 1.5)
+		end
+	end)
+end
+
+-- Wren's, Bracken's and Cobalt's floor devices. Each is broken by a hit like any other gadget, and Wren's and Cobalt's are electronic.
+local function sentry(id, pos, owner)
+	local m = Instance.new("Model")
+	local function piece(name, offset, size, color, mat, turn)
+		local p = Instance.new("Part")
+		p.Name, p.Size, p.Color, p.Material = name, size, color, mat or Enum.Material.Metal
+		p.Anchored, p.CanCollide, p.CanTouch, p.CFrame = true, false, false, CFrame.new(pos + offset) * (turn or CFrame.new())
+		p.Parent = m
+		return p
+	end
+	local dark, NEON = Color3.fromRGB(41, 44, 47), Enum.Material.Neon
+	if id == "Wren" then -- a tripod with an open ear on it
+		m.PrimaryPart = piece("Base", V(0, .55, 0), V(.3, .34, .3), dark)
+		for i = 0, 2 do local a = CFrame.Angles(0, i * math.pi * 2 / 3, 0); piece("Leg", a * V(0, .24, .26), V(.07, .6, .07), dark, nil, a * CFrame.Angles(-.75, 0, 0)) end
+		for i = 0, 5 do local a = CFrame.Angles(0, i * math.pi / 3, 0); piece("Dish", a * V(0, .92, .24), V(.27, .36, .04), Color3.fromRGB(176, 150, 98), nil, a * CFrame.Angles(.5, 0, 0)) end
+		piece("Light", V(0, .82, 0), V(.12, .2, .12), Color3.fromRGB(255, 196, 92), NEON)
+	elseif id == "Bracken" then -- a ring of sprung hoops with bells hung on them
+		m.PrimaryPart = piece("Base", V(0, .1, 0), V(.5, .2, .5), dark)
+		for i = 0, 9 do
+			local a = CFrame.Angles(0, i * math.pi / 5, 0)
+			piece("Hoop", a * V(0, .3, i % 2 == 0 and 2.2 or 3.6), V(1.5, .06, .06), Color3.fromRGB(98, 84, 60), nil, a * CFrame.Angles(0, 0, i % 2 == 0 and .2 or -.2))
+			if i % 2 == 0 then piece("Bell", a * V(0, .2, 2.9), V(.16, .18, .16), Color3.fromRGB(196, 146, 62), nil, a) end
+		end
+	else -- Cobalt: a flat puck with a lens
+		m.PrimaryPart = piece("Base", V(0, .09, 0), V(.8, .18, .8), dark)
+		piece("Rim", V(0, .2, 0), V(.62, .06, .62), Color3.fromRGB(60, 92, 178)); piece("Light", V(0, .25, 0), V(.26, .06, .26), Color3.fromRGB(110, 160, 255), NEON)
+	end
+	local it = register(id, m, "Defense", owner, id)
+	local rung = {}
+	task.spawn(function()
+		task.wait(id == "Cobalt" and 1 or .3) -- a moment to arm
+		while items[m] == it do
+			if not workspace:Raycast(pos + V(0, .2, 0), V(0, -.55, 0), rayParams(folder)) then remove(it); break end
+			if working(it) then
+				local eye = pos + V(0, 1, 0)
+				for _, c in foes("Defense") do
+					local root = c:FindFirstChild("HumanoidRootPart")
+					local delta = root and root.Position - eye
+					local far = delta and delta.Magnitude or 1e9
+					if id == "Wren" then -- crouching past goes unheard
+						local v = root and root.AssemblyLinearVelocity or V()
+						if far <= 22 and V(v.X, 0, v.Z).Magnitude > 7 and not workspace:Raycast(eye, delta, rayParams(folder)) then mark("Defense", c) end
+					elseif id == "Bracken" then
+						if far <= 5.5 and os.clock() - (rung[c] or -9) > 2.5 then rung[c] = os.clock(); Sfx.Play("AlarmBeep", pos); mark("Defense", c) end
+					elseif far <= 7 and not it.dead and not workspace:Raycast(eye, delta, rayParams(folder)) then
+						Sfx.Play("FlashBang", eye); sparks(eye, 40, Color3.fromRGB(150, 190, 255), 14)
+						for _, near in foes("Defense") do
+							local p, r = Players:GetPlayerFromCharacter(near), near:FindFirstChild("HumanoidRootPart")
+							if p and r and (r.Position - eye).Magnitude < 14 and not workspace:Raycast(eye, r.Position - eye, rayParams(folder)) then remotes.FlashBang:FireClient(p, eye) end
+						end
+						remove(it, "broken"); return
+					end
+				end
+			end
+			task.wait(id == "Wren" and 1.2 or .2)
 		end
 	end)
 end
@@ -1190,12 +1309,58 @@ local function activate(plr, op, dir, camera)
 		local floor = workspace:Raycast(origin,V(0,-8,0),rayParams(folder))
 		if not floor or floor.Normal.Y < .85 then return "Stand on a level surface" end
 		beacon(id,floor.Position,plr)
+	elseif id == "Wren" or id == "Bracken" or id == "Cobalt" then
+		local floor = workspace:Raycast(origin + V(dir.X, 0, dir.Z) * 2.2, V(0,-8,0), rayParams(folder))
+		if not floor or floor.Normal.Y < .85 then return "Stand on a level surface" end
+		sentry(id, floor.Position, plr)
+	elseif id == "Morrow" then -- three cans, one after the other, stopping at the first wall
+		local flat = V(dir.X, 0, dir.Z)
+		if flat.Magnitude < .2 then return "Aim ahead of you" end
+		flat = flat.Unit
+		local wall = workspace:Raycast(origin, flat * 30, rayParams(folder))
+		local reach = wall and wall.Distance - 1.5 or 30
+		if reach < 6 then return "Too close to a wall" end
+		for i = 1, 3 do
+			local far = 7 + (i - 1) * 10
+			if far <= reach or i == 1 then
+				task.delay((i - 1) * .35, function()
+					local down = workspace:Raycast(origin + flat * math.min(far, reach), V(0, -14, 0), rayParams(folder))
+					if down then smoke(down.Position + V(0, .2, 0), plr) end
+				end)
+			end
+		end
+	elseif id == "Tern" then
+		local hit = workspace:Raycast(origin, dir * 7, rp)
+		if not hit or not hit.Instance.Anchored then return "Get close to a surface" end
+		c:SetAttribute("StrikeTime", workspace:GetServerTimeNow()); Sfx.Play("AlarmStick", hit.Position)
+		for i = 0, 2 do
+			task.delay(i * .7, function() -- listens for a moment: standing still or crawling isn't heard
+				for _, enemy in foes(side) do
+					local root = enemy:FindFirstChild("HumanoidRootPart")
+					local delta = root and root.Position - hit.Position
+					if delta and delta.Magnitude < 28 and delta:Dot(-hit.Normal) > 0 and root.AssemblyLinearVelocity.Magnitude > 4 then mark(side, enemy) end
+				end
+			end)
+		end
+	elseif id == "Quarry" then
+		local hit = workspace:Raycast(origin, dir * 7, rp)
+		if not hit or math.abs(hit.Normal.Y) > .3 or D.ReinforcementAt(hit.Instance) or not (hit.Instance:GetAttribute("SoftPanel") or hit.Instance:GetAttribute("BarricadePlank")) then return "Aim at a soft wall" end
+		local n, at = hit.Normal, hit.Position
+		local ground = workspace:Raycast(origin, V(0, -9, 0), rayParams(folder))
+		local low = ground and ground.Position.Y or origin.Y - 4.7
+		c:SetAttribute("StrikeTime", workspace:GetServerTimeNow())
+		for i = 1, 3 do
+			task.delay(.5 + i * .16, function()
+				local p = V(at.X, low + i * 1.75, at.Z)
+				D.Blast(p, 1.9, {normal = n, by = plr, gun = "Seam charge"}); Sfx.Play("HardBreachBlast", p)
+			end)
+		end
 	elseif id == "Trace" then
 		for _, enemy in foes(side) do
 			local root = enemy:FindFirstChild("HumanoidRootPart")
 			if root and (root.Position-origin).Magnitude < 65 and root.AssemblyLinearVelocity.Magnitude > 1 then mark(side,enemy) end
 		end
-	elseif id == "Patch" or id == "Bastion" then
+	elseif id == "Patch" or id == "Bastion" or id == "Holt" then
 		local allies, changed = team(side), false
 		local hit = workspace:Raycast(origin,dir*35,rp)
 		if id == "Patch" then
@@ -1227,7 +1392,7 @@ local function activate(plr, op, dir, camera)
 			end
 			if not D.HardBreach(hit.Position-hit.Normal*.1,hit.Normal,4) then return "Move closer to a reinforcement" end
 			Sfx.Play("HardBreachBlast",at)
-		elseif id == "Vega" then emp(at,side)
+		elseif id == "Vega" or id == "Ferrous" then emp(at,side)
 		elseif id == "Hush" then smoke(at,plr)
 		elseif id == "Vapor" then gas(at,plr) end
 	end
@@ -1238,7 +1403,7 @@ ability.OnServerEvent:Connect(function(plr,dir,camera)
 	if now < (nextUse[plr] or 0) then return end
 	nextUse[plr] = now+.2
 	local c, op = plr.Character,L.ById[plr:GetAttribute("Operator")]
-	if not op or not able(c) or not c:FindFirstChild("Head") or c:GetAttribute("OperatorReady") ~= op.Id
+	if not op or not op.Ability or not able(c) or not c:FindFirstChild("Head") or c:GetAttribute("OperatorReady") ~= op.Id
 		or sideOf(plr) ~= op.Side or L.Role(plr) ~= op.Side or plr:GetAttribute("MatchFrozen")
 		or plr:GetAttribute("MatchBusy") or c:GetAttribute("GunFlip") or L.OnRope(plr)
 		or not finite(dir) or dir.Magnitude < .9 then return end
@@ -1291,7 +1456,7 @@ function api.reset()
 end
 Players.PlayerRemoving:Connect(function(plr)
 	for _, it in pairs(table.clone(items)) do if it.owner == plr then it.owner = nil; remove(it) end end
-	lastPlace[plr], lastDrone[plr], lastScan[plr], lastSet[plr], dronesUsed[plr] = nil, nil, nil, nil, nil
+	lastPlace[plr], lastDrone[plr], lastScan[plr], lastSet[plr], dronesUsed[plr], counted[plr] = nil, nil, nil, nil, nil, nil
 end)
 local function hook(p) refreshOwner(p); p.CharacterAdded:Connect(function() refreshOwner(p) end) end
 Players.PlayerAdded:Connect(hook)

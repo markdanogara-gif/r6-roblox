@@ -91,7 +91,9 @@ S.CUES = {
 	DefuserSpark = {fallback = {9114237705}, vol = 0.5, roll = MID, pv = 0.08},
 	DefuserBreak = {fallback = {9118201324}, vol = 1.2, roll = {14, 150}},
 	DefuserSet   = {synth = {"defuser-set"}, fallback = {9117060548}, vol = 1.0, roll = MID},        -- planted
-	DefuserBeep  = {synth = {"defuser-beep"}, fallback = {9114234404}, vol = 1.0, roll = {14, 150}}, -- once planted, quicker towards the end
+	-- once planted, until it's destroyed or the time is up (DefuserClient): the loop, or single beeps while that isn't imported yet
+	DefuserAlarm = {synth = {"defuser-alarm"}, vol = 1.0, roll = {14, 150}},
+	DefuserBeep  = {synth = {"defuser-beep"}, fallback = {9114234404}, vol = 0.9, roll = {14, 150}},
 	-- ===== gadgets. Smoke, hard breach, claymore and drone use Mark's recordings once they're imported (files = ...). Until
 	-- then, and for the rest, sounds of the real thing from Roblox's own library (ProSoundEffects). Never the frag's, flashbang's
 	-- or breach charge's own sounds (Mark, Dec 26), except the impact grenade's bang and the hard breach's =====
@@ -150,6 +152,19 @@ S.CUES = {
 	RappelStep = {vol = 0.45, roll = {8, 90}, client = true, pv = 0.08, fallback = {9114523161, 9114523345, 9114523358, 9114523629, 9114523636, 9114523612}},
 	RappelKick = {vol = 0.9, roll = MID, client = true, pv = 0.05, pitch = 0.9, fallback = {9114523351, 9114523358}}, RappelLand = {vol = 1.0, roll = MID, client = true, pv = 0.05, pitch = 0.8, fallback = {9114523161, 9114523629}},
 	GunSlam = {vol = 0.8, roll = NEAR, pv = 0.08, fallback = {9113523399, 9113524237}}, -- the F2 trial: the gun wrenched round out of the left hand
+	-- ===== other people moving (SfxClient works out when; you never hear these from yourself). Loud on purpose: they give a
+	-- player away. Boots from Roblox's own library; clothing sounds there that have no zip in them (Mark, Dec 26). =====
+	Step = {vol = 1, most = 14, pv = 0.07, fallback = {9114523161, 9114523345, 9114523351, 9114523358, 9114523612, 9114523629, 9114523636}},
+	StepMetal = {vol = 0.16, most = 8, pitch = 0.7, pv = 0.1, fallback = {9119072660, 9119072674}},   -- on top of Step
+	StepDirt = {vol = 0.5, most = 8, pv = 0.1, fallback = {9118687058, 9118687230}},                  -- on top of Step
+	GearTurn = {vol = 0.7, roll = {9, 48}, pv = 0.08, fallback = {9113822732, 9113823112}},
+	GearCrouch = {vol = 0.9, roll = {10, 58}, pv = 0.06, fallback = {9113531981, 9113531986, 9113531800, 9113531819}},
+	GearProne = {vol = 1.1, roll = {11, 68}, pv = 0.05, fallback = {9120880314, 9120880067}},
+	-- told to the others by the player's own game, which plays its own sound for it or none (S.Tell)
+	GearAim = {vol = 0.85, roll = {9, 52}, client = true, pitch = 1.15, pv = 0.06, fallback = {9113823112, 9113822732}},
+	HeardMagOut = {vol = 0.6, roll = {9, 62}, client = true, pv = 0.03, fallback = {73101374043473}},
+	HeardMagIn = {vol = 0.6, roll = {9, 62}, client = true, pv = 0.03, fallback = {137782748730401}},
+	HeardBolt = {vol = 0.6, roll = {9, 62}, client = true, pv = 0.03, fallback = {129779485177363}},
 	MeleeSwing = {synth = {"melee-swing"}, vol = 0.5, roll = NEAR, client = true, pv = 0.05, -- the swoosh
 		fallback = {9120972321, 9120972323, 9120972444}},
 	KnifeHit = {synth = {"knife-hit"}, vol = 0.9, roll = MID, pv = 0.05, fallback = {9116197520, 9116197517, 9116197790}},
@@ -174,11 +189,15 @@ S.IDS = {
 
 -- file name -> uploaded id, for everything imported from now on
 S.FILE_IDS = {
+	["defuser-work"] = 103584538536124, ["defuser-set"] = 107312494091733, ["defuser-alarm"] = 120748786090994, -- imported Dec 30
+	["menu-theme"] = 98654308445788, ["menu-hover"] = 137561912684173, ["menu-click"] = 70825383329048, ["menu-back"] = 132833204795287, -- imported Dec 31
+	["fire-l85"] = 97247516596057, ["fire-aug"] = 138331737661554, ["fire-g36c"] = 76849448979273, ["fire-c416"] = 130686208021997, ["fire-sr25"] = 107104610843783, ["fire-m249"] = 118703533667442, ["fire-ump"] = 110773200730926, ["fire-evo"] = 112079852139339, ["fire-vector"] = 128202542488646, ["fire-ita12"] = 125325381594908,
 }
 
 -- Measured from the files (tools/measure_audio.py). START = quiet run-up to skip so a sound lands on its event; GAIN = how
 -- much to raise the handling sounds, which were recorded with the bangs and so sit 15 to 25 dB under them.
 S.START = {
+	[73101374043473] = 0.1, [129779485177363] = 0.04, -- (as Config.SoundStart)
 	[81580232018657] = 0.027, [125152248226078] = 0.04, [116680105100332] = 0.03, [114635677930807] = 0.03, [72861469229007] = 0.028,
 	[94132381437254] = 0.055, [81604939900257] = 0.03, [128580210727523] = 0.022,
 	[72015519820107] = 0.065, [112764747709601] = 0.028,
@@ -286,7 +305,10 @@ local me = Players.LocalPlayer
 
 -- Everything the game plays runs through one group, World (SfxClient turns it down behind the menus). The flashbang's Hearing
 -- group (GrenadeClient) sits inside it, and guns (Guns/GunSound) inside that, so deafening reaches them all.
-local world = Instance.new("SoundGroup"); world.Name = "World"; world.Volume = 1; world.Parent = SoundService
+-- Around it all is Master (the Master Volume setting), with the menus' own music and sounds beside World (MenuAudio).
+local master = Instance.new("SoundGroup"); master.Name = "Master"; master.Volume = 1; master.Parent = SoundService
+S.Master = master
+local world = Instance.new("SoundGroup"); world.Name = "World"; world.Volume = 1; world.Parent = master
 S.World = world
 local hearing
 local inside = {} -- groups that belong in Hearing once it exists
@@ -337,7 +359,81 @@ RunService.Heartbeat:Connect(function()
 		else h.WorldPosition = w:IsA("Attachment") and w.WorldPosition or w.Position end
 	end
 end)
-local function play(name, where, vol, key, spot)
+-- What's in the way: a wall takes the edge off a sound and some of its loudness, but you still hear where it is. Each further wall
+-- or floor (up to three) takes the same again. Bodies, and the surface a sound sits on, don't count. (All estimates.)
+local WALLS, PER_WALL = 3, {vol = 0.76, mid = -3, high = -8}
+local inWay = RaycastParams.new()
+inWay.FilterType = Enum.RaycastFilterType.Exclude; inWay.RespectCanCollide = true
+local bodiesAt = -1
+function S.Walls(at)
+	local cam = workspace.CurrentCamera
+	local ear = cam.CFrame.Position
+	local d = at - ear
+	if d.Magnitude < 3 then return 0 end
+	if os.clock() - bodiesAt > 0.5 then
+		bodiesAt = os.clock()
+		local out = {cam}
+		for _, p in ipairs(Players:GetPlayers()) do if p.Character then table.insert(out, p.Character) end end
+		for _, b in ipairs(game:GetService("CollectionService"):GetTagged("MatchBot")) do table.insert(out, b) end
+		inWay.FilterDescendantsInstances = out
+	end
+	local dir, left, from, n = d.Unit, d.Magnitude - 1, ear, 0
+	while left > 0 and n < WALLS do
+		local hit = workspace:Raycast(from, dir * left, inWay)
+		if not hit then break end
+		n += 1
+		local on = (hit.Position - from).Magnitude + 1.2 -- out of the far side of it
+		from += dir * on; left -= on
+	end
+	return n
+end
+-- Round a corner instead of through the wall, as in Siege: with something in the way, look for a spot both you and the sound can see
+-- (a doorway, a window, a hole that's been blown) and hear it from there, as far off as the way round is long. Returns where it seems
+-- to come from, and how many walls to dull it by. No way round within reach: straight through, as before. (Reach and loss: estimates)
+local AROUND = {}
+for i = 0, 11 do local a = i / 12 * math.pi * 2; table.insert(AROUND, Vector3.new(math.cos(a), 0, math.sin(a))) end
+for _, up in ipairs({1, -1}) do for i = 0, 3 do local a = (i + 0.5) / 4 * math.pi * 2; table.insert(AROUND, Vector3.new(math.cos(a), up * 0.9, math.sin(a)).Unit) end end
+local routes = {} -- square of the map -> {t, corner, walls}: footsteps ask again and again from nearly the same spot
+function S.Route(at)
+	local walls = S.Walls(at)
+	if walls == 0 then return at, 0 end
+	local ear = workspace.CurrentCamera.CFrame.Position
+	local straight = (at - ear).Magnitude
+	if straight > 90 then return at, walls end
+	local key = string.format("%d,%d,%d", at.X // 3, at.Y // 3, at.Z // 3)
+	local known = routes[key]
+	if not known or os.clock() - known.t > 0.3 then
+		if next(routes) and known == nil then for k, r in pairs(routes) do if os.clock() - r.t > 2 then routes[k] = nil end end end
+		known = {t = os.clock()}
+		routes[key] = known
+		local best = straight * 1.7 + 12
+		for _, dir in ipairs(AROUND) do
+			local hit = workspace:Raycast(ear, dir * 45, inWay)
+			local far = hit and (hit.Position - ear).Magnitude - 0.8 or 45
+			for _, part in ipairs({0.35, 0.7, 1}) do
+				local spot = ear + dir * far * part
+				local long = far * part + (at - spot).Magnitude
+				if far > 1 and long < best then
+					local left = at - spot
+					local block = workspace:Raycast(spot, left.Unit * math.max(0, left.Magnitude - 1), inWay)
+					if not block then best = long; known.corner = spot; known.long = long end
+				end
+			end
+		end
+	end
+	if not known.corner then return at, walls end
+	local dir = known.corner - ear
+	if dir.Magnitude < 0.5 then dir = at - ear end
+	return ear + dir.Unit * known.long, math.min(walls, 0.5) -- round the corner costs half a wall
+end
+local function dull(s, walls)
+	if walls <= 0 then return end
+	s.Volume *= PER_WALL.vol ^ walls
+	local eq = Instance.new("EqualizerSoundEffect")
+	eq.LowGain, eq.MidGain, eq.HighGain = 0, PER_WALL.mid * walls, PER_WALL.high * walls
+	eq.Parent = s
+end
+local function play(name, where, vol, key, spot, o) -- o: S.At's
 	if where == nil then where = spot end
 	if name == STOP then
 		local s = byKey[where]
@@ -368,16 +464,24 @@ local function play(name, where, vol, key, spot)
 	s.Volume = (c.vol or 1) * (vol or 1) * (file and S.FILE_GAIN[file] or S.GAIN[id] or 1)
 	-- pitch is for the borrowed sounds. A recording of the cue's own never plays faster than it was recorded, only a hair slower
 	local pv = c.pv or 0
-	s.PlaybackSpeed = own and 1 - math.random() * pv or (c.pitch or 1) * (1 + (math.random() * 2 - 1) * pv)
+	s.PlaybackSpeed = own and 1 - math.random() * pv or (c.pitch or 1) * (1 + (math.random() * 2 - 1) * pv) * (o and o.pitch or 1)
 	if not c.loud then s.SoundGroup = hearing or world end
-	local roll = c.roll or MID
+	local roll = o and o.roll or c.roll or MID
 	s.RollOffMinDistance, s.RollOffMaxDistance = roll[1], roll[2]
 	local holder
 	if at then
 		holder = Instance.new("Attachment"); holder.Name = "Sfx_" .. name
 		holder.Parent = workspace.Terrain; holder.WorldPosition = at
 		s.Parent = holder
-		if typeof(where) == "Instance" then following[holder] = where end
+		if c.loud and S.Loud then S.Loud(name, at) end -- (MatchExtras: the view shakes)
+		local heard = at
+		if (at - workspace.CurrentCamera.CFrame.Position).Magnitude < roll[2] then
+			local walls = o and o.walls
+			if not walls then heard, walls = S.Route(at) end
+			dull(s, walls)
+			holder.WorldPosition = heard
+		end
+		if typeof(where) == "Instance" and heard == at then following[holder] = where end -- (round a corner it stays at the corner)
 	else
 		s.Parent = SoundService -- your own hands: not from a point next to one ear
 	end
@@ -387,7 +491,7 @@ local function play(name, where, vol, key, spot)
 	if key then byKey[key] = s end
 	local rec = {s = s, t = now, at = at}
 	table.insert(list, rec)
-	if #list > MOST then list[1].quiet = true; list[1].s:Stop() end
+	if #list > (c.most or MOST) then list[1].quiet = true; list[1].s:Stop() end
 	if segs then
 		-- play the listed pieces back to back: jump the playhead over each gap, stop after the last piece
 		task.spawn(function()
@@ -419,7 +523,9 @@ local function play(name, where, vol, key, spot)
 	task.delay(math.max(s.TimeLength, 8) / s.PlaybackSpeed + 1, done)
 	return s, rec
 end
-remote.OnClientEvent:Connect(play)
+remote.OnClientEvent:Connect(function(name, where, vol, key, spot) play(name, where, vol, key, spot) end)
+-- here only, for sounds this client works out for itself: o = {roll = {min, max}, pitch = , walls = (S.Walls, if already known)}
+function S.At(name, where, vol, o) return (play(name, where, vol, nil, nil, o)) end
 
 local told = 0
 function S.Play(name, where, vol)
@@ -432,6 +538,12 @@ function S.Play(name, where, vol)
 		remote:FireServer(name, where, vol or 1, told)
 	end
 	return s
+end
+-- the others hear it, you don't (your own version is already playing, or there is none)
+function S.Tell(name, vol)
+	local char = me.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then remote:FireServer(name, root, vol or 1) end
 end
 function S.Stop(s) if typeof(s) == "Instance" and s:IsA("Sound") then s:Stop() end end
 return S

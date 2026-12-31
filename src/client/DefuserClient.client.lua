@@ -31,6 +31,28 @@ local function armedAt(at) -- the planted one, if it's there
 	end
 end
 local wrecked = {} -- device model -> {done = how far gone it is (0 to 1), t0 = when it was last hit}, on this screen
+-- the armed one sounds its alarm without a break until it's destroyed or the round is over
+local PULSE = 0.23 -- between single beeps, when the loop isn't there (tools/make_weapon_audio.py has the same)
+local alarms = {} -- device model -> {sound, next}
+local function silence(m) local a = alarms[m]; if a then alarms[m] = nil; if a.sound then a.sound:Stop(); a.sound:Destroy() end end end
+local function alarm(m)
+	if m:GetAttribute("State") ~= "Armed" or MS:GetAttribute("Phase") ~= "Planted" then silence(m); return end
+	local a, base = alarms[m], m.PrimaryPart
+	if not base then return end
+	if not a then a = {next = 0}; alarms[m] = a end
+	local id, own = Sfx.idsOf("DefuserAlarm")
+	if own and id[1] then
+		if not a.sound then
+			local c = Sfx.CUES.DefuserAlarm
+			local s = Instance.new("Sound"); s.Name = "DefuserAlarm"; s.SoundId = Sfx.url(id[1]); s.Looped = true; s.Volume = c.vol; s.SoundGroup = Sfx.World
+			s.RollOffMode = Enum.RollOffMode.InverseTapered; s.RollOffMinDistance = c.roll[1]; s.RollOffMaxDistance = c.roll[2]
+			s:SetAttribute("SfxOwn", true); s.Parent = base; s:Play(); a.sound = s
+		end
+	elseif os.clock() >= a.next then
+		a.next = math.max(a.next + PULSE, os.clock() + PULSE * 0.5)
+		Sfx.Play("DefuserBeep", base)
+	end
+end
 local function device(m)
 	local base, state = m:GetAttribute("Base"), m:GetAttribute("State")
 	local k = looks[m]
@@ -242,7 +264,8 @@ RunService:BindToRenderStep("DefuserLooks", Enum.RenderPriority.Last.Value, func
 	for _, m in ipairs(CS:GetTagged("MatchBot")) do each(m) end
 	for char in pairs(jobs) do if char ~= plr.Character and not seen[char] or not char.Parent then finish(char) end end
 	for m, k in pairs(looks) do if not m:IsDescendantOf(workspace) then Kit.Remove(k); looks[m] = nil; wrecked[m] = nil end end
-	for _, m in ipairs(CS:GetTagged("DefuserCase")) do if m:IsDescendantOf(workspace) then device(m) end end
+	for m in pairs(alarms) do if not m:IsDescendantOf(workspace) then silence(m) end end
+	for _, m in ipairs(CS:GetTagged("DefuserCase")) do if m:IsDescendantOf(workspace) then device(m); alarm(m) end end
 	for i = #shutting, 1, -1 do
 		local s = shutting[i]; local x = (os.clock() - s.t0) / 0.35
 		if x >= 1 then Kit.Remove(s.kit); table.remove(shutting, i)

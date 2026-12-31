@@ -38,11 +38,17 @@ local HOLD = { -- where the grip is from the chest, and how far along the gun th
 	AK12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.15, -1.18), pose = "Support"},
 	F2 = {at = V(0.32, 0.84, -1.30), left = CF(-0.02, 0.13, -0.72), pose = "Support"},
 	M590A1 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.08, -1.18), pose = "Support", right = CF(0, 0.02, 0.18) * ANG(math.rad(-8), 0, 0)},
+	ITA12 = {at = V(0.32, 0.88, -1.15), left = CF(-0.02, 0.08, -1.06), pose = "Support"},
 	TCSG12 = {at = V(0.34, 0.86, -1.02), left = CF(-0.02, 0.12, -1.18), pose = "Support"},
 	P90 = {at=V(.32,.84,-1.05),left=CF(0,-.1,-.66),pose="Hold"},
 	MP7 = {at=V(.32,.84,-1.05),left=CF(0,-.06,-.82),pose="Hold"},
 	MP5 = {at=V(.32,.84,-1.12),left=CF(0,.095,-1.14),pose="Support"},
 	VSN = {at=V(.32,.84,-1.12),left=CF(0,.095,-1.14),pose="Support"},
+	L85 = {at=V(.33,.86,-1.18),left=CF(-.02,.06,-.86),pose="Support"}, AUG = {at=V(.33,.86,-1.18),left=CF(-.02,-.03,-.93),pose="Hold"},
+	G36C = {at=V(.34,.86,-1.05),left=CF(-.02,.08,-.86),pose="Support"}, C416 = {at=V(.34,.86,-1.05),left=CF(-.02,.12,-.9),pose="Support"},
+	SR25 = {at=V(.34,.86,-1.02),left=CF(-.02,.12,-1.14),pose="Support"}, M249 = {at=V(.34,.8,-1.02),left=CF(-.02,.02,-1.1),pose="Support"},
+	UMP = {at=V(.32,.84,-1.08),left=CF(-.02,.06,-.82),pose="Support"}, EVO = {at=V(.32,.84,-1.08),left=CF(-.02,.08,-.86),pose="Support"},
+	Vector = {at=V(.32,.84,-1.08),left=CF(-.02,.0,-.84),pose="Support"},
 	Hornet = {at = V(0.32, 0.88, -1.0), left = CF(-0.02, 0.05, -0.62), pose = "Support"},
 	Warden = {at = V(0.12, 0.98, -1.42), pose = "Hold"},
 }
@@ -65,7 +71,7 @@ function O.New(who, parent, gunId, kit)
 	return o
 end
 function O.SetGun(o, id, kit) -- kit = its attachments
-	if o.gunId == id and o.kit == kit and (not o.gun or o.gun:GetAttribute("Skinned") or not Skin.Get(id)) then return end
+	if o.gunId == id and o.kit == kit and (not o.gun or o.gun:GetAttribute("Skinned") or not Skin.Get(o.gun:GetAttribute("Look") or id)) then return end
 	if o.gun then o.gun:Destroy(); o.gun = nil end
 	o.gunId = id; o.kit = kit; o.gunList = {}
 	if not id or not Models.Specs[id] then return end
@@ -91,7 +97,7 @@ function O.BareGun(o, id, kit)
 	o.spec = o.gun and Models.Attach.SpecOf(id, kit) or nil
 end
 function O.Fade(o, x)
-	for _, p in ipairs(o.parts) do p.Transparency = x end
+	for _, p in ipairs(o.parts) do p.Transparency = if p.Name == "Glass" then math.max(x, 0.62) else x end
 	for _, e in ipairs(o.gunList) do e[1].Transparency = x end
 end
 
@@ -114,6 +120,7 @@ local function putAll(o, key, cf)
 		for _,piece in o.gear do
 			if piece[2]==key then o.cfs[piece[4]]=cf*piece[3] end
 		end
+		if key=="Head" then cf=nil end -- his kit has a head of its own
 	end
 	put(o, key, cf)
 	for i = 2, 4 do put(o, key .. i, cf) end
@@ -238,15 +245,28 @@ function O.EdgeHand(edge, n) -- where the left hand goes on it
 	local at = edge - (-n):Cross(Vector3.yAxis) * 0.95 - n * 0.2 + V(0, 0.14, 0)
 	return CFrame.lookAt(at, at - n) * ANG(math.rad(-12), 0, 0)
 end
-function O.Stand(o, a, char, held)
-	local id=char:GetAttribute("OperatorReady")
-	if id and not o.gear and not o.legsOnly then
-		o.gear=fieldGear(o.model,id)
-		for _,piece in o.gear do
-			table.insert(o.parts,piece[1])
-			piece[4]=#o.parts
-		end
+function O.Kit(o, id) -- what that operator wears on top of his side's outfit
+	if not id or not o.who or o.gear or o.legsOnly then return end -- (no who: only the pose, which is what the server aims its hits at)
+	local look = Skin.Suits[id] and o.who .. "@" .. id
+	if look and not o.suited then -- his own uniform, once it's painted
+		o.suited = true
+		Skin.OnReady(look, function()
+			for key, e in Skin.Get(look) or {} do
+				local at = o.at[key]
+				if at and o.parts[at.i] then o.parts[at.i].TextureContent = e.part.TextureContent end
+			end
+		end)
 	end
+	local gear = fieldGear(o.model, id, THICK)
+	if not gear then return end -- still being built: asked again the next time he's drawn
+	o.gear = gear
+	for _, piece in gear do
+		table.insert(o.parts, piece[1])
+		piece[4] = #o.parts
+	end
+end
+-- everything Pose needs for how he is this moment -> where his feet are, the pose (replays keep these: OperatorClient)
+function O.State(a, char, held)
 	VaultMotion = VaultMotion or require(script.Parent:WaitForChild("VaultMotion"))
 	local at, low = VaultMotion.Body(char, a.ground, a.crouch)
 	local rope
@@ -255,7 +275,12 @@ function O.Stand(o, a, char, held)
 	if a.land and a.land > 0 then low = math.max(low, 0.6 * math.sin(math.pi * math.min(1, a.land * 1.15))) end
 	local bow = ss(a.work or 0); low = math.max(low, bow)
 	local flip = char:GetAttribute("GunFlip")
-	O.Pose(o, at, {flip = flip and Config.FlipPhase(Config.Guns.F2, workspace:GetServerTimeNow()-flip) or 0, rise = char:GetAttribute("GunRise") or 0, hurt = a.hurt, press = char:GetAttribute("Reviving") and bow or 0, bow = bow, move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope})
+	return at, {flip = flip and Config.FlipPhase(Config.Guns.F2, workspace:GetServerTimeNow()-flip) or 0, rise = char:GetAttribute("GunRise") or 0, hurt = a.hurt, press = char:GetAttribute("Reviving") and bow or 0, bow = bow, move = a.move, phase = a.phase, crouch = low, prone = a.prone, lean = a.lean.x, held = held, rope = rope}
+end
+function O.Stand(o, a, char, held)
+	O.Kit(o, char:GetAttribute("OperatorReady"))
+	local at, s = O.State(a, char, held)
+	O.Pose(o, at, s)
 	return at
 end
 
@@ -264,6 +289,8 @@ end
 -- s.hurt = 0 to 1, lying wounded: the left hand goes to the belly and he rolls onto that side,
 -- s.flip = 0 to 1, his gun turning right round in his hand until it points at his face (the F2's trial),
 -- s.press = 0 to 1, both hands down on somebody lying in front of him,
+-- s.carry = CFrame, how the gun is held from the middle of the chest instead of ready to fire; s.free = CFrame, where the left hand
+-- goes from the chest when it isn't on the gun (both: the match loading screen, Lineup),
 -- s.bow = 0 to 1, bent right over something on the floor, s.lean = -1 to 1, s.aim = look up/down in radians
 function O.Pose(o, ground, s)
 	local speed = V(s.move.X, 0, s.move.Z).Magnitude
@@ -401,6 +428,7 @@ function O.Pose(o, ground, s)
 		-- it's held by moving shoulders: it sinks and rolls a little with every step, and crawling it's pulled along from elbow to elbow
 		if sneak > 0 then g = g * CF(-0.03 * cos * sneak, (-0.05 - 0.035 * (0.5 - cos * cos)) * sneak, 0.03 * sin * sneak) * ANG((-0.05 + 0.02 * math.sin(2 * s.phase)) * sneak, 0.035 * sin * sneak, 0.05 * cos * sneak) end
 		if crawl > 0 then g = g * CF(-0.05 * sin * crawl, 0.03 * cos * cos * crawl, 0.16 * sin * ahead * crawl) * ANG(-0.03 * crawl, -0.2 * sin * crawl, (0.3 + 0.16 * cos) * crawl) end
+		if s.carry then g = base * s.carry end
 		local neutral = g
 		local turned = s.flip or 0
 		local rise = s.rise or 0
@@ -437,6 +465,7 @@ function O.Pose(o, ground, s)
 			hands[side] = {"Hold", at}
 		end
 	end
+	if s.free then hands[-1] = {"Hold", chest * s.free} end
 	if rope and rope.heel then -- the left hand off the gun and onto the edge, pushing
 		local w = ss((rope.heel - 0.12) / 0.2) * (1 - ss((rope.heel - 0.72) / 0.16))
 		if w > 0 then hands[-1] = {"Hold", hands[-1][2]:Lerp(O.EdgeHand(rope.edge, rope.n), w)} end

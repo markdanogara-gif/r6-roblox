@@ -19,6 +19,56 @@
   "peak_db": -1.0,
   "loop": false
  },
+ "fire-l85": {
+  "len": 0.68,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-aug": {
+  "len": 0.6,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-g36c": {
+  "len": 0.6,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-c416": {
+  "len": 0.56,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-sr25": {
+  "len": 0.95,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-m249": {
+  "len": 0.64,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-ump": {
+  "len": 0.5,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-evo": {
+  "len": 0.4,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-vector": {
+  "len": 0.42,
+  "peak_db": -1.0,
+  "loop": false
+ },
+ "fire-ita12": {
+  "len": 1.0,
+  "peak_db": -1.0,
+  "loop": false
+ },
  "fire-f2": {
   "len": 0.5,
   "peak_db": -1.0,
@@ -164,19 +214,24 @@
   "peak_db": -3.0,
   "loop": false
  },
- "defuser-beep": {
-  "len": 0.11,
-  "peak_db": -8.0,
-  "loop": false
- },
  "defuser-work": {
-  "len": 6.95,
+  "len": 4.95,
   "peak_db": -7.0,
   "loop": false
  },
  "defuser-set": {
-  "len": 0.85,
+  "len": 0.9,
   "peak_db": -3.0,
   "loop": false
+ },
+ "defuser-beep": {
+  "len": 0.23,
+  "peak_db": -8.0,
+  "loop": false
+ },
+ "defuser-alarm": {
+  "len": 1.84,
+  "peak_db": -8.0,
+  "loop": true
  }
 }

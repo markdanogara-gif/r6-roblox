@@ -11,11 +11,13 @@ local Skin = require(RS.Guns:WaitForChild("Skin"))
 local Arms = require(RS.Guns:WaitForChild("Arms"))
 local Melee = require(RS.Guns:WaitForChild("Melee"))
 local shotReticle = require(RS.Guns:WaitForChild("ShotReticle")) -- shotguns' crosshair
+local Gait = require(RS.Guns:WaitForChild("Gait")) -- how the gun goes along with your steps
 local Near = require(RS.Guns:WaitForChild("Near")) -- keeps the gun out of walls
 local Reload = require(RS.Guns:WaitForChild("Reload")) -- what a reload looks like
 local Fx = require(RS.Guns:WaitForChild("ShotFx")) -- tracers, flashes, cases, dust
 local Binds = require(RS:WaitForChild("Binds"))
 local GunSound = require(RS.Guns:WaitForChild("GunSound"))
+local Sfx = require(RS:WaitForChild("Sfx"))
 local R = RS.Guns:WaitForChild("Remotes")
 local mech = RS:WaitForChild("MechRemotes")
 local plr = Players.LocalPlayer
@@ -32,10 +34,11 @@ local vm, vmParts, arms, magAt, magSize -- viewmodel, its arms, where its magazi
 local rl                               -- the reload's pose this frame (Guns/Reload), nil when not reloading
 local equipT, reloading, reloadT0, reloadDur, reloadEmpty = 0, false, 0, 0, false
 local trigger, aiming, adsK = false, false, 0
+local raised, raisedT = 0, 0 -- the sights as the others last heard them move
 local tapped = false -- fire was tapped while the gun was still coming up from a sprint: that shot still goes off
 local nextShot, lastShot, shotIdx = 0, 0, 0
 local pendP, pendY, recoverPool = 0, 0, 0
-local kick, swayX, swayY, bobT = 0, 0, 0, 0
+local kick, swayX, swayY, swayR, lagged = 0, 0, 0, 0, Vector3.zero
 local vmAt -- where the gun was drawn last frame
 _G.ReplayWeapon = function()
 	if vm and vm.Parent and vmAt then return cur, vmAt end
@@ -52,13 +55,10 @@ local sprintK = 0
 local walkK = 0  -- smoothed "how much we're walking" (0..1), so the walk sway fades in and out instead of freezing
 -- Pose tuning (studs / radians, in camera space). Idle = from the idle reference: gun low right, muzzle angled
 -- a little in toward the crosshair, slight roll. Sprint = gun swung across the chest, muzzle to the left and
--- tipped down (Mark), rolled over, pulled in close to the body.
+-- nearly flat, swinging from side to side with your steps (Guns/Gait, measured in Siege footage).
 local POSE = {
 	IdleYaw = 0.06, IdleRoll = -0.05, IdlePitch = 0.0,
-	WalkDip = 0.025, WalkIn = 0.03, WalkSwayX = 0.014, WalkSwayY = 0.011,
-	-- sprint: muzzle tipped steeply down-left and dropped low so only the top of the sight shows at the bottom
-	SprintPos = Vector3.new(-0.3, -0.34, 0.38), SprintRot = Vector3.new(-0.95, 1.0, 0.75), -- pitch (negative = barrel down), yaw, roll
-	SprintBob = 0.02, SprintBobRate = 2.5, -- vertical bob: size, speed (x walk cadence)
+	WalkDip = 0.025, WalkIn = 0.03, -- (the swing of a run and the sway of a walk are in Guns/Gait)
 }
 local RAISED = 0.12 -- how much of the sprint pose may be left before the gun can fire
 local lastSprintT = 0 -- when we were last sprinting (ADS is slower right after a sprint)
@@ -157,7 +157,7 @@ local function vmRoot()
 	local hip = CFrame.new(ho[1], ho[2], ho[3])
 	local s = spec.Sight
 	local ads = CFrame.new(-s.X, -s.Y, -g.EyeDist - s.Z)
-	local off = hip:Lerp(ads, ease(adsK)) * Near.Back(ease(adsK)) -- drawn in when there's a wall in the way
+	local off = hip:Lerp(ads, ease(adsK)) * Near.Back(ease(adsK), g.EyeDist) -- drawn in when there's a wall in the way
 	-- equip: swing up from below
 	local e = 1 - ease((os.clock() - equipT) / g.Equip)
 	if e > 0 then off = off * CFrame.new(0, -1.1 * e, 0.3 * e) * CFrame.Angles(-0.9 * e, 0, 0) end
@@ -192,19 +192,11 @@ local function vmRoot()
 	-- Fades out completely while aiming. GunBob (Settings -> Dev tuning) scales the sway, 1 = default.
 	local a = (1 - adsK) ^ 2
 	local amt = (plr:GetAttribute("GunBob") or 1) * a
-	local sk = ease(sprintK)
-	local wk = walkK * (1 - sk)
-	off = off * CFrame.new(math.sin(bobT) * POSE.WalkSwayX * amt * wk,
-		-math.abs(math.cos(bobT)) * POSE.WalkSwayY * amt * wk - POSE.WalkDip * wk * a, POSE.WalkIn * wk * a)
-	if sk > 0.001 then
-		local tk = sk * a
-		local bk = sk * amt
-		local P, Rr = POSE.SprintPos, POSE.SprintRot
-		off = off * CFrame.new(P.X * tk, P.Y * tk + math.sin(bobT * POSE.SprintBobRate) * POSE.SprintBob * bk, P.Z * tk)
-			* CFrame.Angles(Rr.X * tk, Rr.Y * tk, Rr.Z * tk + math.sin(bobT) * 0.015 * bk)
-	end
-	a = 1 - 0.85 * adsK -- mouse sway below keeps its old strength
-	off = off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a)
+	local sk = ease(sprintK) * a
+	off = off * CFrame.new(0, -POSE.WalkDip * walkK * a * (1 - sk), POSE.WalkIn * walkK * a * (1 - sk)) * Gait.Stroll(walkK * amt * (1 - sk))
+	if sk > 0.001 then off = off:Lerp(Gait.Run(spec.Sight, g.Class == "Pistol" or g.Class == "Machine pistol", plr:GetAttribute("GunBob") or 1), sk) end
+	a = 1 - 0.85 * adsK -- the gun's own weight (Guns/Gait): turning keeps its old strength
+	off = CFrame.new(lagged * a) * off * CFrame.Angles(swayY * a, swayX * a, swayX * 0.6 * a + swayR * a)
 	off = off * CFrame.new(0, 0, kick * g.KickBack) * CFrame.Angles(math.rad(kick * g.KickRot * (1 - 0.6 * adsK)), 0, 0)
 	-- melee: swung about where the hand is
 	local swing = Melee.Gun()
@@ -295,8 +287,9 @@ local function equip(tool)
 	nextShot = os.clock() + g.Equip
 	GunSound.Warm(id)
 	buildViewmodel(id)
-	if not vm:GetAttribute("Skinned") then Skin.OnReady(id, function() if cur == id then buildViewmodel(id) end end) end
-	if not vm:GetAttribute("Polished") then Skin.OnReady(id, function() if cur == id then buildViewmodel(id) end end, true) end
+	local look = vm:GetAttribute("Look") or id -- the gun with its skin on (Guns/Skin)
+	if not vm:GetAttribute("Skinned") then Skin.OnReady(look, function() if cur == id then buildViewmodel(id) end end) end
+	if not vm:GetAttribute("Polished") then Skin.OnReady(look, function() if cur == id then buildViewmodel(id) end end, true) end
 	showAmmo()
 end
 local function hookChar(char)
@@ -317,7 +310,8 @@ end
 local function warm()
 	for _, a in ipairs({"TestSecondary", "TestPrimary"}) do
 		local id = plr:GetAttribute(a)
-		if id and C.Guns[id] then Skin.Get(id, true) end
+		local kit = id and C.Guns[id] and M.Attach.Kit(plr, id)
+		if id and C.Guns[id] then Skin.Get(Skin.Name(id, kit and kit.Skin), true) end
 	end
 end
 for _, a in ipairs({"TestPrimary", "TestSecondary"}) do plr:GetAttributeChangedSignal(a):Connect(warm) end
@@ -364,10 +358,12 @@ if plr.Character then hookChar(plr.Character) end
 
 -- ===== reload =====
 -- the finer sounds are GunSound's; without it the old three stand in
+local HEARD = {MagOut = "HeardMagOut", MagIn = "HeardMagIn", ShellIn = "HeardMagIn", Chamber = "HeardBolt", BoltBack = "HeardBolt", Slide = "HeardBolt", Pump = "HeardBolt", PumpBack = "HeardBolt"} -- what enemies nearby hear of it
 local OLD = {BoltBack = "Chamber", Slide = "Chamber", PumpBack = "Chamber", ShellIn = "MagIn", BoltHome = false, PumpHome = false}
 local function handle(key, vol)
 	if OLD[key] ~= nil and not RS.Guns:FindFirstChild("GunSound") then key = OLD[key] end
 	if key then named(key, vol) end
+	if HEARD[key] then Sfx.Tell(HEARD[key], 1) end
 end
 local function rack(case) -- work the pump; case = there's a spent one to throw out
 	pumpT = os.clock()
@@ -445,6 +441,20 @@ local function coneDeg() return g.Pellets and C.Cone(g, ease(adsK), moveFrac()) 
 local function flashSize(gg, on)
 	return (gg.Class:find("hotgun") and 1.15 or gg.Class == "Pistol" and 0.6 or gg.Class == "Machine pistol" and 0.65 or 0.85) * (on and on:GetAttribute("FlashScale") or 1)
 end
+-- a drone that this shot meets on your screen (GunServer checks it: to the server it's a little further on by then)
+local droneParams = RaycastParams.new(); droneParams.FilterType = Enum.RaycastFilterType.Exclude
+local function droneOn(from, dirs)
+	local gadgets = workspace:FindFirstChild("Gadgets")
+	if not gadgets or not gadgets:FindFirstChild("Drone") then return nil end
+	droneParams.FilterDescendantsInstances = {plr.Character, cam}
+	if _G.OperatorChars then droneParams:AddToFilter(_G.OperatorChars()) end
+	for _, d in ipairs(dirs) do
+		local res = workspace:Raycast(from, d * C.Shared.MaxRange, droneParams)
+		local m = res and res.Instance:FindFirstAncestorOfClass("Model")
+		if m and m.Name == "Drone" and m:IsDescendantOf(gadgets) and not (_G.OperatorHit and _G.OperatorHit(from, d, res.Distance, plr.Character)) then return m end
+	end
+	return nil
+end
 local function muzzleNow() return vm and vmAt and spec and vmAt * CFrame.new(spec.Muzzle) end
 
 local function shoot()
@@ -465,7 +475,7 @@ local function shoot()
 	local dir = (cf * CFrame.Angles(math.sin(ang) * r, math.cos(ang) * r, 0)).LookVector
 	local seed = math.random(1, 2 ^ 30)
 	local cone = coneDeg()
-	R.Fire:FireServer(cur, cf.Position, dir, seed, cone, g.Flip and cf.LookVector)
+	R.Fire:FireServer(cur, cf.Position, dir, seed, cone, g.Flip and cf.LookVector, droneOn(cf.Position, g.Pellets and C.Pellets(g, dir, seed, cone) or {dir}))
 	if g.Flip then
 		climb.k = C.Loss(climb, g, cf.LookVector, now)
 		if mode() ~= "Auto" then
@@ -638,7 +648,13 @@ RunService:BindToRenderStep("GunSensitivity", Enum.RenderPriority.Camera.Value+1
 	local stick = turnStick(Binds.lookStick(),dt,Binds.look("PadCurve")==1)
 	local dx,dy = Binds.lookDelta(UIS:GetMouseDelta(),stick,dt,ease(adsK),scope,g and g.AdsSens or 1)
 	local pitch,yaw = startView:ToEulerAnglesYXZ()
-	cam.CFrame = CFrame.new(cam.CFrame.Position)*CFrame.fromEulerAnglesYXZ(math.clamp(pitch-dy,-Binds.PitchLimit,Binds.PitchLimit),yaw-dx,0)
+	-- Roblox's camera sits half a stud behind the point it turns round, and has just gone round it by its own, far quicker, sensitivity:
+	-- keeping that place while the view turns by ours slid the eye up to a stud sideways in a fast turn, so the room seemed to move
+	local turned = CFrame.fromEulerAnglesYXZ(math.clamp(pitch-dy,-Binds.PitchLimit,Binds.PitchLimit),yaw-dx,0)
+	local eye, round = cam.CFrame.Position, cam.Focus.Position
+	local back = (round-eye).Magnitude
+	if back < 1.5 then eye = round-turned.LookVector*back end
+	cam.CFrame = CFrame.new(eye)*turned
 end)
 
 RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, function(dt)
@@ -659,6 +675,10 @@ RunService:BindToRenderStep("GunCamera", Enum.RenderPriority.Camera.Value + 2, f
 			if mode() ~= "Auto" then trigger = false end
 		end
 		local want = (aiming and not reloading and not Melee.State() and not free and not over) and 1 or 0
+		if want ~= raised then -- the gun coming up to the eye, or down again: the others hear it
+			raised = want
+			if os.clock() - raisedT > 0.2 then raisedT = os.clock(); Sfx.Tell("GearAim", want == 1 and 1 or 0.7) end
+		end
 		-- coming straight out of a sprint (or right-clicking during one) the sights come up ~1.8x slower
 		local slow = (want == 1 and (sprintK > 0.15 or os.clock() - lastSprintT < 0.35)) and 1.8 or 1
 		adsK = math.clamp(adsK + (want == 1 and 1 or -1) * dt / (g.AdsTime * slow), 0, 1)
@@ -695,35 +715,44 @@ RunService:BindToRenderStep("GunViewmodel", Enum.RenderPriority.Camera.Value + 5
 		gap = math.max(4, math.tan(math.rad(coneDeg() or spreadDeg())) / math.tan(half) * cam.ViewportSize.Y / 2)
 	end
 	local ring = show and g.Pellets ~= nil -- (a slug gun has a marksman rifle's cross: one round, where it points)
-	local pos = {{0, -gap - 4}, {0, gap + 4}, {-gap - 4, 0}, {gap + 4, 0}}
+	local Look = require(RS.Interface) -- (this file is close to Luau's limit of locals)
+	local kind = Look.Get("CrossShow") -- 1 all of it, 2 the dot, 3 nothing
+	local len, thick, clear = 8 * Look.Get("CrossLength") / 100, 2 * Look.Get("CrossThick") / 100, 1 - Look.Get("CrossOpacity") / 100
+	local out = gap + len / 2
+	local pos = {{0, -out}, {0, out}, {-out, 0}, {out, 0}}
 	for i, f in ipairs(cross) do
-		f.Visible = show and not ring or noGun
+		f.Visible = (show and not ring or noGun) and kind == 1
 		f.Position = UDim2.new(0.5, pos[i][1], 0.5, pos[i][2])
+		f.Size = i <= 2 and UDim2.fromOffset(thick, len) or UDim2.fromOffset(len, thick); f.BackgroundTransparency = clear
 	end
-	dot.Visible = show and not ring or noGun
+	dot.Visible = (show and not ring or noGun) and kind < 3
+	dot.Size = UDim2.fromOffset(thick, thick); dot.BackgroundTransparency = clear
 	-- cooking a grenade: the crosshair blinks red/white, faster as the fuse runs down
 	local cook = plr:GetAttribute("CookStart")
-	local col = Color3.new(1, 1, 1)
+	local col = (Binds.Crosshairs[plr:GetAttribute("Crosshair") or 1] or Binds.Crosshairs[1])[2]
 	if type(cook) == "number" then
 		local t = os.clock() - cook
 		if (t * (3 + t * 2.5)) % 1 < 0.5 then col = Color3.fromRGB(255, 70, 50) end
 	end
 	for _, f in ipairs(cross) do f.BackgroundColor3 = col end
 	dot.BackgroundColor3 = col
-	shotReticle(ring, gap, col)
+	shotReticle(ring and kind == 1, gap, col)
+	if ring and kind == 2 then dot.Visible = true end
 	if not vm or not cur then return end
 	-- hide the third-person gun in first person
 	for _, d in ipairs(curTool:GetChildren()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end
 	-- sway, bob, kick
 	local md = UIS:GetMouseDelta() / math.max(dt * 60, 0.05) -- how fast, not how far this frame: the same at 60 and 240 FPS
-	swayX += (math.clamp(-md.X * 0.0016, -0.08, 0.08) - swayX) * math.min(1, dt * 10)
-	swayY += (math.clamp(-md.Y * 0.0016, -0.08, 0.08) - swayY) * math.min(1, dt * 10)
+	do
+		local me, turn = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart"), nil
+		lagged, turn = Gait.Weight(me and me.AssemblyLinearVelocity or Vector3.zero, cam.CFrame, md, dt)
+		swayX, swayY, swayR = turn.X, turn.Y, turn.Z
+	end
 	local mv = _G.RopeRun and 1 or moveFrac()
 	local sprinting = _G.RopeRun or _G.MechSprinting and _G.MechSprinting() and mv > 0.3
-	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * ((trigger or tapped) and not sprinting and 9 or 5)) -- (up quicker when you want to shoot: about a quarter of a second)
+	sprintK += ((sprinting and 1 or 0) - sprintK) * math.min(1, dt * ((trigger or tapped) and not sprinting and 9 or 6)) -- (up quicker when you want to shoot: about a quarter of a second)
 	if sprinting then lastSprintT = os.clock(); tapped = false end
 	walkK += (math.clamp(mv, 0, 1) - walkK) * math.min(1, dt * 6)
-	bobT += dt * (5 + 1 * sprintK) * math.max(mv, walkK)
 	kick += (0 - kick) * math.min(1, dt * 18)
 	if os.clock() - climb.t > 0.12 and not flipT then climb.k = 0 end -- let go of the trigger and it settles back in your hands
 	climb.show += (climb.k - climb.show) * math.min(1, dt * 14)

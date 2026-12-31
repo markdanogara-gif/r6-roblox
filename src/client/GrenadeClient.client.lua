@@ -270,6 +270,7 @@ end)
 --   within FLASH_HEAR (8 m): hearing loss - every sound muffled and quieter, plus a ringing clip once
 --   Grenade.TINNITUS_SOUND is set - whatever the facing or cover.
 local Lighting = game:GetService("Lighting")
+local Look = require(game:GetService("ReplicatedStorage"):WaitForChild("Interface"))
 local SoundService = game:GetService("SoundService")
 local M = G.METRE
 local flashGui = Instance.new("ScreenGui"); flashGui.Name = "FlashEffect"; flashGui.IgnoreGuiInset = true
@@ -282,6 +283,7 @@ local function cancelTweens() for _, t in ipairs(whiteTweens) do t:Cancel() end;
 local function blind(k)
 	-- k = 1 full blindness: solid white, then fades; k < 1 a weaker, shorter flash
 	cancelTweens()
+	white.BackgroundColor3 = Look.On("FlashLook") and Color3.new(1, 1, 1) or Color3.fromRGB(14, 14, 16)
 	local hold = k >= 1 and G.FLASH_BLIND_HOLD or 0.2 + 0.6 * k
 	local fade = k >= 1 and G.FLASH_BLIND_FADE or 0.8 + 2.2 * k
 	local start = 1 - math.min(1, k)
@@ -312,9 +314,9 @@ local function deafen(k)
 	local ti = TweenInfo.new(dur * 0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, dur * 0.3)
 	TweenService:Create(muffle, ti, {MidGain = 0, HighGain = 0}):Play()
 	TweenService:Create(hearing, ti, {Volume = 1}):Play()
-	if G.TINNITUS_SOUND ~= 0 then
+	if G.TINNITUS_SOUND ~= 0 and Look.On("Ringing") then
 		if tinnitus then tinnitus:Destroy() end
-		tinnitus = Instance.new("Sound"); tinnitus.SoundId = "rbxassetid://" .. G.TINNITUS_SOUND
+		tinnitus = Instance.new("Sound"); tinnitus.SoundId = "rbxassetid://" .. G.TINNITUS_SOUND; tinnitus.SoundGroup = Sfx.Master
 		tinnitus.Volume = G.TINNITUS_VOLUME * k; tinnitus.Parent = SoundService -- not in the muffled group
 		tinnitus:Play()
 		TweenService:Create(tinnitus, TweenInfo.new(dur * 0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.In, 0, false, dur * 0.4), {Volume = 0}):Play()

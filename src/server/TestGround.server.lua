@@ -4,7 +4,7 @@
 -- The drill only runs while MatchState.Mode is "Training" and this isn't a server for matches (MatchState.Room). A match closes the
 -- menu. Before each round it opens again for the side you're on (Phase "Pick", TestMenu sends "Pick"), then MatchServer asks for
 -- everyone's kit here (matchKit): what they last picked for that side, with a limited number of each.
--- Player attributes: InMenu, TestSide, Operator, TestPrimary, TestSecondary, Kit ("Frag,Claymore"), Att_<gun> ("Holo,FlashHider,VGrip,None"). Drill state: MatchState HouseFloor /
+-- Player attributes: InMenu, TestSide, Operator, TestPrimary, TestSecondary, Kit ("Frag,Claymore"), Att_<gun> ("Holo,FlashHider,VGrip,None,Dune,None,Bomb"). Drill state: MatchState HouseFloor /
 -- HouseLeft / HouseTotal / HouseEnds. Targets are tagged HouseTarget (TestGroundClient draws their markers).
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -111,13 +111,68 @@ end
 -- ===== kit =====
 local chosen = {} -- plr -> loadout from L.Check
 local bySide = {} -- plr -> {Attack = the last one picked for that side, Defense = ...}
+-- Kept between games: Loadouts.Clean has the shape. The menu sends what changed; it's written a few seconds later and when they leave.
+-- Only the changes are written, over what's stored, so a failed load can never wipe a save.
+local okStore, store = pcall(function() return game:GetService("DataStoreService"):GetDataStore("Loadouts1") end)
+local saved, edits, writing = {}, {}, {} -- plr -> everything kept / what isn't written yet / being written
+local saveRemote = Instance.new("RemoteEvent"); saveRemote.Name = "SaveLoadout"; saveRemote.Parent = remotes
+local savedCall = Instance.new("RemoteFunction"); savedCall.Name = "SavedLoadout"; savedCall.Parent = remotes
+local function merge(into, new) for _, part in ipairs({"Last", "Ops", "Guns"}) do into[part] = into[part] or {}; for k, v in pairs(new[part]) do into[part][k] = v end end return into end
+local function write(plr)
+	while writing[plr] do task.wait(0.1) end
+	local e = edits[plr]
+	if not e or not okStore then return end
+	edits[plr], writing[plr] = nil, true
+	for try = 1, 3 do
+		local ok, err = pcall(function() store:UpdateAsync("u" .. plr.UserId, function(old) return merge(type(old) == "table" and old or {}, e) end) end)
+		if ok then break elseif try == 3 then warn("Loadout save failed", err) else task.wait(try) end
+	end
+	writing[plr] = nil
+end
+local function fetch(plr)
+	local data
+	if okStore then
+		for try = 1, 2 do
+			local ok, got = pcall(function() return store:GetAsync("u" .. plr.UserId) end)
+			if ok then data = got; break elseif try == 2 then warn("Loadout load failed", got) else task.wait(1) end
+		end
+	end
+	if not plr.Parent then return end
+	saved[plr] = merge(L.Clean(data), edits[plr] or L.Clean())
+	bySide[plr] = bySide[plr] or {}
+	for _, side in ipairs(L.Sides) do if saved[plr].Last[side] and not bySide[plr][side] then bySide[plr][side] = L.Remember(saved[plr], side) end end
+end
+savedCall.OnServerInvoke = function(plr)
+	for _ = 1, 100 do if saved[plr] or not plr.Parent then break end task.wait(0.1) end
+	return saved[plr]
+end
+local heard = {}
+saveRemote.OnServerEvent:Connect(function(plr, t)
+	if heard[plr] and os.clock() - heard[plr] < 0.5 then return end
+	heard[plr] = os.clock()
+	local new = L.Clean(t)
+	if not (next(new.Last) or next(new.Ops) or next(new.Guns)) then return end
+	if saved[plr] then merge(saved[plr], new) end
+	local waiting = edits[plr] ~= nil
+	edits[plr] = merge(edits[plr] or {}, new)
+	if not waiting then task.delay(6, write, plr) end -- (Roblox allows one write to the same save every 6 s)
+end)
+_G.SaveLoadouts = function(list) -- Travel, before it sends them to another server; comes back once they're written
+	local left = #list
+	for _, p in ipairs(list) do task.spawn(function() write(p); left -= 1 end) end
+	while left > 0 do task.wait() end
+end
+game:BindToClose(function()
+	for p in pairs(edits) do task.spawn(write, p) end
+	while next(writing) do task.wait() end
+end)
 local inRound = {} -- plr -> loadout for this round of a match
 local function kitOf(plr) if training() then return chosen[plr] end return inRound[plr] end
 local function carry(plr, kit) -- what every script reads
 	plr:SetAttribute("InRange",kit.Range or nil)
 	plr:SetAttribute("TestSide", kit.Side); plr:SetAttribute("Operator", kit.Operator)
+	for gun, on in pairs(kit.Attach) do plr:SetAttribute("Att_" .. gun, Attach.Pack(on)) end -- attachments and skins (Guns/Attachments), before the guns: they're made ready as soon as the next line arrives
 	plr:SetAttribute("TestPrimary", kit.Primary); plr:SetAttribute("TestSecondary", kit.Secondary)
-	for gun, on in pairs(kit.Attach) do plr:SetAttribute("Att_" .. gun, Attach.Pack(on)) end -- attachments (Guns/Attachments)
 	plr:SetAttribute("Kit", table.concat(kit.Gadgets, ","))
 end
 local function hold(plr, on) -- kept still while the menu is up
@@ -196,23 +251,39 @@ local function onCharacter(plr, char)
 end
 local function onPlayer(plr)
 	if training() then plr:SetAttribute("InMenu", true) end
+	task.spawn(fetch, plr)
 	plr.CharacterAdded:Connect(function(char) onCharacter(plr, char) end)
 	if plr.Character then task.spawn(onCharacter, plr, plr.Character) end
 end
 
+-- Siege lets attackers change operator until the preparation phase is nearly over. Their body is still waiting out of sight then
+local function canSwap(plr)
+	local char = plr.Character
+	return plr:GetAttribute("DroneLock") == true and char ~= nil and char:GetAttribute("Reserve") == true and (MS:GetAttribute("TimeLeft") or 0) > 6
+end
+local function refit(plr) -- everything out of their hands and pack, and the new operator's kit in
+	local char, pack = plr.Character, plr:FindFirstChild("Backpack")
+	if not pack then return end
+	for _, where in ipairs({pack, char}) do for _, t in ipairs(where:GetChildren()) do if t:IsA("Tool") then t:Destroy() end end end
+	for _, t in ipairs(game:GetService("StarterPack"):GetChildren()) do t:Clone().Parent = pack end
+	char:SetAttribute("OperatorReady", nil)
+	task.spawn(applyKit, plr, char)
+end
 -- ===== the menu =====
 local lastAsk = {}
 remote.OnServerEvent:Connect(function(plr, what, choice)
 	if lastAsk[plr] and os.clock() - lastAsk[plr] < 0.3 then return end
 	lastAsk[plr] = os.clock()
 	if not training() then
-		local kit = what == "Pick" and MS:GetAttribute("Phase") == "Pick" and L.Check(choice)
-		if kit and kit.Side == plr:GetAttribute("MatchRole") then
+		local swap = MS:GetAttribute("Phase") == "Prep" and canSwap(plr) -- an attacker changing their mind while the drones are out
+		local kit = what == "Pick" and (MS:GetAttribute("Phase") == "Pick" or swap) and L.Check(choice)
+		if kit and kit.Side == plr:GetAttribute("MatchRole") and not L.Banned(kit.Operator) then
 			bySide[plr] = bySide[plr] or {}; bySide[plr][kit.Side] = kit
+			if swap then inRound[plr] = kit; carry(plr, kit); refit(plr) end
 			-- Share the validated choice only with teammates during selection.
 			for _, mate in ipairs(Players:GetPlayers()) do
 				if mate:GetAttribute("MatchRole") == kit.Side then
-					remotes.MatchPick:FireClient(mate, plr, kit.Operator, kit.Primary)
+					remotes.MatchPick:FireClient(mate, plr, kit.Operator, kit.Primary, kit.Secondary, kit.Gadgets)
 				end
 			end
 		end
@@ -249,6 +320,7 @@ end)
 while not _G.MechRange do task.wait(0.1) end -- MechanicsServer has set up the range
 local function matchKit(plr, side) -- MatchServer, at the start of each round
 	local last, mine = chosen[plr] or {}, bySide[plr] or {}
+	if mine[side] and L.Banned(mine[side].Operator) then mine[side] = nil end -- (then they go in as a Recruit)
 	inRound[plr] = mine[side] or L.Check({Side = side, Primary = last.Primary, Secondary = last.Secondary, Attach = last.Attach}) -- never picked for this side: the first two gadgets
 	carry(plr, inRound[plr])
 end
@@ -260,7 +332,7 @@ end
 _G.TestGround = {restart = startDrill, matchKit = matchKit}
 Players.PlayerAdded:Connect(onPlayer)
 for _, p in ipairs(Players:GetPlayers()) do onPlayer(p) end
-Players.PlayerRemoving:Connect(function(p) chosen[p], lastAsk[p], bySide[p], inRound[p] = nil, nil, nil, nil end)
+Players.PlayerRemoving:Connect(function(p) chosen[p], lastAsk[p], bySide[p], inRound[p] = nil, nil, nil, nil; write(p); saved[p], heard[p] = nil, nil end)
 
 -- a live match takes over the map and the players; the testing ground comes back when it ends
 MS:GetAttributeChangedSignal("Room"):Connect(function()

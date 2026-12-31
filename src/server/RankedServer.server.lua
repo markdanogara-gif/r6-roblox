@@ -34,8 +34,10 @@ local function show(plr) -- for the menus: rank or placements
 	if not r or not plr.Parent then return end
 	plr:SetAttribute("Placed", r.placed)
 	plr:SetAttribute("Rank", r.placed >= Ranks.PLACEMENTS and r.rp or nil)
+	Career.post(plr.UserId, r) -- (ranks from before the leaderboard, or a write that failed)
 end
-career.OnServerInvoke = function(plr, section)
+career.OnServerInvoke = function(plr, section, first)
+	if section == "Global" then return Career.rankedBoard(plr, first) end
 	if section == "Custom" then return Career.customBoard(plr) end
 	local r = Career.get(plr.UserId)
 	return r and Career.view(r) or nil

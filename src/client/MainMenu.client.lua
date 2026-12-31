@@ -6,7 +6,7 @@
 --     Custom Games  create a lobby or type a friend's code (LobbyServer). In a lobby the Play tab is the lobby (LobbyPage)
 --   Squad: you and up to four friends for ranked; a + asks somebody in this server or opens Roblox's own invite window
 --   Career  your ranked record (CareerPage)
---   Operators, Locker, Shop  plain pages for now; Settings opens the settings panel
+--   Operators, Locker, Shop  plain pages for now. The cogwheel in the top right corner opens the settings panel
 -- While it's up _G.MainMenuOpen is true and TestMenu stays shut. The pictures are text in MenuPicture, Guns/MenuTile1 to 6 and
 -- Guns/MenuCards, unpacked here.
 local Players = game:GetService("Players")
@@ -21,7 +21,7 @@ local RS = game:GetService("ReplicatedStorage")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 
-local NAME = "SIEGEBLOX"
+local NAME = "DEFUSE OR DIE"
 local WHITE, SOFT = Color3.fromRGB(246, 243, 238), Color3.fromRGB(211, 214, 223)
 local NIGHT, LAMP, INK = Color3.fromRGB(11, 13, 20), Color3.fromRGB(255, 184, 77), Color3.fromRGB(26, 18, 6)
 local EDGE, RED = Color3.fromRGB(62, 67, 84), Color3.fromRGB(154, 45, 38)
@@ -86,7 +86,10 @@ local function focus(button)
 	if focused == button then return end
 	if focused then controls[focused].leave() end
 	focused = button
-	if button then controls[button].enter() end
+	if button then
+		if _G.MenuSfx then _G.MenuSfx("Hover") end -- (the mouse's own sounds: MenuAudio)
+		controls[button].enter()
+	end
 end
 
 local function hover(button, enter, leave)
@@ -128,8 +131,25 @@ local BAR, SIDE = 95, 62
 local bar = box(root, "Frame", UDim2.new(), UDim2.new(1, 0, 0, BAR), NIGHT, 0.06)
 box(bar, "Frame", UDim2.new(0, 0, 1, -2), UDim2.new(1, 0, 0, 2), EDGE)
 local title = text(bar, NAME, 50, FB, WHITE, UDim2.fromOffset(SIDE, 19))
-local you = text(bar, plr.DisplayName, 28, FS, WHITE, UDim2.new(1, -SIDE - 58, 0, 30)); you.AnchorPoint = Vector2.new(1, 0)
-recruit(bar, UDim2.new(1, -SIDE - 44, 0, 24), 46)
+local COG = 78 -- the room the settings cogwheel takes in the corner, to the right of you
+local you = text(bar, plr.DisplayName, 28, FS, WHITE, UDim2.new(1, -SIDE - 58 - COG, 0, 30)); you.AnchorPoint = Vector2.new(1, 0)
+recruit(bar, UDim2.new(1, -SIDE - 44 - COG, 0, 24), 46)
+local cog = box(bar, "TextButton", UDim2.new(1, -SIDE - 54, 0, 20), UDim2.fromOffset(54, 54), EDGE, 1); cog.Name = "Settings"
+do
+	box(bar, "Frame", UDim2.new(1, -SIDE - 68, 0, 28), UDim2.fromOffset(2, 38), EDGE)
+	local function centred(w, h, color, turn, r)
+		local f = box(cog, "Frame", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(w, h), color); f.AnchorPoint = Vector2.new(0.5, 0.5); f.Rotation = turn
+		local c = Instance.new("UICorner"); c.CornerRadius = r; c.Parent = f
+		return f
+	end
+	local lit = {}
+	for i = 0, 3 do table.insert(lit, centred(9, 38, WHITE, i * 45, UDim.new(0, 2))) end -- eight teeth
+	table.insert(lit, centred(29, 29, WHITE, 0, UDim.new(1, 0)))
+	centred(12, 12, NIGHT, 0, UDim.new(1, 0))
+	hover(cog, function() for _, f in ipairs(lit) do f.BackgroundColor3 = LAMP end end,
+		function() for _, f in ipairs(lit) do f.BackgroundColor3 = WHITE end end)
+	activate(cog, function() if _G.OpenSettings then task.defer(_G.OpenSettings) end end) -- (deferred: the press that opens it isn't its own first one too)
+end
 -- Roblox's own buttons sit in the corner and keep their size when the menu shrinks: the name starts beside them
 local function besideButtons() title.Position = UDim2.fromOffset(math.max(SIDE, GuiService.TopbarInset.Min.X / scale.Scale + 14), 19) end
 besideButtons(); GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(besideButtons); scale:GetPropertyChangedSignal("Scale"):Connect(besideButtons)
@@ -371,11 +391,11 @@ MS:GetAttributeChangedSignal("Waiting"):Connect(drawWaiting); plr:GetAttributeCh
 
 -- your rank, under your name
 do
-	local rank = text(bar, "", 19, FS, LAMP, UDim2.new(1, -SIDE - 58, 0, 57)); rank.AnchorPoint = Vector2.new(1, 0)
+	local rank = text(bar, "", 19, FS, LAMP, UDim2.new(1, -SIDE - 58 - COG, 0, 57)); rank.AnchorPoint = Vector2.new(1, 0)
 	local function draw()
 		local rp, placed = plr:GetAttribute("Rank"), plr:GetAttribute("Placed")
 		rank.Text = rp and require(RS:WaitForChild("Ranks")).name(rp) or placed and "Placements " .. placed .. "/5" or ""
-		you.Position = UDim2.new(1, -SIDE - 58, 0, rank.Text == "" and 30 or 22)
+		you.Position = UDim2.new(1, -SIDE - 58 - COG, 0, rank.Text == "" and 30 or 22)
 	end
 	draw(); plr:GetAttributeChangedSignal("Rank"):Connect(draw); plr:GetAttributeChangedSignal("Placed"):Connect(draw)
 end
@@ -392,11 +412,12 @@ for column,side in ipairs(loadouts.Sides) do
 	box(pane,"Frame",UDim2.new(),UDim2.new(1,0,0,6),color,0)
 	text(pane,loadouts.SideName[side],36,FB,WHITE,UDim2.fromOffset(30,30))
 	for i,o in ipairs(loadouts.Operators[side]) do
-		local y=100+(i-1)*130
-		text(pane,o.Name,30,FB,WHITE,UDim2.fromOffset(30,y))
-		text(pane,o.Ability,22,FS,LAMP,UDim2.fromOffset(245,y+6))
-		text(pane,o.Description,22,FR,SOFT,UDim2.fromOffset(30,y+41))
-		text(pane,string.format("Speed %d   /   Armour %d   /   %d HP     •     %d uses",o.Speed,o.Health,o.HP,o.Charges),19,FS,SOFT,UDim2.fromOffset(30,y+78))
+		local y=88+(i-1)*67
+		require(RS:WaitForChild("OperatorIcons")).Put(pane,o,30,y,58)
+		text(pane,o.Name,27,FB,WHITE,UDim2.fromOffset(104,y+1))
+		text(pane,o.Ability or "TWO GADGETS",20,FS,LAMP,UDim2.fromOffset(270,y+6))
+		text(pane,o.Description,18,FR,SOFT,UDim2.fromOffset(104,y+34))
+		local about=text(pane,string.format("Speed %d   /   Armour %d   /   %d HP",o.Speed,o.Health,o.HP),18,FS,SOFT,UDim2.new(1,-26,0,y+7)); about.AnchorPoint=Vector2.new(1,0)
 	end
 end
 local figure
@@ -407,7 +428,7 @@ local ui = {text = text, box = box, outline = outline, hover = hover, activate =
 local careerPage, lobbyPage = require(RS:WaitForChild("CareerPage")).New(ui, root), require(RS:WaitForChild("LobbyPage")).New(ui, root)
 
 local buttons = {}
-local tabOrder = {"Play", "Operators", "Career", "Locker", "Shop", "Settings"}
+local tabOrder = {"Play", "Operators", "Career", "Locker", "Shop"}
 local now
 local function canNavigate()
 	local settings = plr.PlayerGui:FindFirstChild("SettingsMenu")
@@ -476,12 +497,66 @@ for i, name in ipairs(tabOrder) do
 	local pad = Instance.new("UIPadding"); pad.PaddingLeft = UDim.new(0, 30); pad.PaddingRight = UDim.new(0, 30); pad.Parent = b
 	local l = box(b, "Frame", UDim2.new(0, -30, 1, 0), UDim2.new(1, 60, 0, 6), LAMP); l.Name = "Line"; l.AnchorPoint = Vector2.new(0, 1); l.Visible = false
 	buttons[name] = b
-	-- Finish the opening input before Settings handles A or a bumper.
-	if name == "Settings" then activate(b, function() if _G.OpenSettings then task.defer(_G.OpenSettings) end end)
-	else activate(b, function() show(name) end) end
+	activate(b, function() show(name) end)
 end
 activate(locker, function() show("Locker") end)
+-- ===== whoever you last chose, standing on the right behind the cards =====
+do
+	local Loadouts, Lineup, Icons, Skin = require(RS:WaitForChild("Loadouts")), require(RS:WaitForChild("Lineup")), require(RS:WaitForChild("OperatorIcons")), require(RS:WaitForChild("Guns"):WaitForChild("Skin"))
+	local Body = require(RS.Guns:WaitForChild("Operator"))
+	local LOOK = {Attack = "Attacker", Defense = "Defender"}
+	local glow = box(home, "Frame", UDim2.new(1, -20, 1, -42), UDim2.fromOffset(620, 860), INK); glow.AnchorPoint = Vector2.new(1, 1); glow.ZIndex = -1; glow.Name = "OperatorGlow"
+	local shine = Instance.new("UIGradient"); shine.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.65), NumberSequenceKeypoint.new(1, 1)}); shine.Parent = glow
+	local side = Instance.new("Frame"); side.Name = "OperatorEdge"; side.BorderSizePixel = 0; side.BackgroundColor3 = LAMP; side.AnchorPoint = Vector2.new(1, 1); side.Position = UDim2.new(1, -SIDE, 1, -262); side.Size = UDim2.fromOffset(4, 430); side.ZIndex = 0; side.Parent = home
+	local fade = Instance.new("UIGradient"); fade.Rotation = -90; fade.Transparency = NumberSequence.new(0, 1); fade.Parent = side
+	local stand = box(home, "ViewportFrame", UDim2.new(1, -SIDE - 20, 1, -46), UDim2.fromOffset(620, 800), nil, 1); stand.AnchorPoint = Vector2.new(1, 1); stand.Name = "MenuOperator"; stand.ZIndex = 0
+	stand.Ambient = Color3.fromRGB(120, 128, 150); stand.LightColor = Color3.fromRGB(255, 232, 200); stand.LightDirection = Vector3.new(0.8, -0.9, 0.9)
+	local eye = Instance.new("Camera"); eye.FieldOfView = 22; eye.CFrame = CFrame.lookAt(Vector3.new(-3.4, 3.7, -14.6), Vector3.new(0, 2.6, 0)); eye.Parent = stand; stand.CurrentCamera = eye
+	local plate = box(home, "TextButton", UDim2.new(1, -SIDE - 880, 1, -352), UDim2.fromOffset(372, 104), NIGHT, 0.3); plate.AnchorPoint = Vector2.new(0, 1); plate.ZIndex = 1; plate.Name = "OperatorPlate"
+	box(plate, "Frame", UDim2.new(), UDim2.new(0, 4, 1, 0), LAMP)
+	local emblem = box(plate, "Frame", UDim2.fromOffset(12, 6), UDim2.fromOffset(92, 92), nil, 1)
+	local name = text(plate, "", 46, FB, WHITE, UDim2.fromOffset(118, 6)); local power = text(plate, "", 24, FS, LAMP, UDim2.fromOffset(120, 53)); local role = text(plate, "", 20, FR, SOFT, UDim2.fromOffset(120, 78))
+	hover(plate, function() name.TextColor3 = LAMP end, function() name.TextColor3 = WHITE end)
+	activate(plate, function() show("Operators") end)
+	local o, key, missing, t0 = nil, nil, 0, os.clock()
+	local function draw()
+		if not _G.MenuOperator then return end
+		local s, id, gun, kit = _G.MenuOperator()
+		local op = Loadouts.ById[id]
+		if not op then return end
+		gun = gun or op.Primaries[1]
+		local now = s .. id .. gun
+		for slot, v in pairs(kit or {}) do if type(v) == "string" then now ..= slot .. v end end -- (any order: at worst it's drawn once more)
+		if now == key and (o or os.clock() < missing) then return end
+		if now ~= key then
+			key = now; name.Text = op.Name; power.Text = op.Ability or "TWO GADGETS"; role.Text = s == "Attack" and "Attacker" or "Defender"
+			emblem:ClearAllChildren(); Icons.Put(emblem, op, 0, 0, 92)
+			Skin.Get(gun)
+		end
+		missing = os.clock() + 0.5 -- meshes still on their way: again in a moment
+		if o then Body.Remove(o); o = nil end
+		o = Lineup.Figure(stand, 4, s, id, gun, kit)
+	end
+	local nextLook, nextDraw = 0, 0
+	RunService.RenderStepped:Connect(function()
+		if not open or not home.Visible then
+			if o and not open then Body.Remove(o); o = nil end -- nobody kept while you play
+			return
+		end
+		local t = os.clock()
+		if t > nextLook then nextLook = t + 0.4; local ok, err = pcall(draw); if not ok then nextLook = t + 30; warn("MainMenu: no operator: " .. tostring(err)) end end
+		if o and t > nextDraw then nextDraw = t + 1 / 30; Lineup.Stand(o, 4, t - t0) end
+	end)
+end
 show("Play")
+-- the name is as big as fits before the first tab
+local function fitTitle()
+	local room = root.Size.X.Offset / 2 - tabs.AbsoluteSize.X / scale.Scale / 2 - title.Position.X.Offset - 10 -- the first tab has 30 of its own space
+	local size = math.clamp(math.floor(room / (#NAME * 0.62)), 16, 50) -- its letters are about 0.62 of their height wide
+	title.TextSize = size; title.Size = UDim2.fromOffset(0, 60)
+end
+fitTitle()
+for _, w in ipairs({{tabs, "AbsoluteSize"}, {title, "Position"}, {root, "Size"}}) do w[1]:GetPropertyChangedSignal(w[2]):Connect(fitTitle) end
 
 -- ===== Roblox's own chat and player list keep out of the way =====
 local function coreGui(on)
@@ -635,6 +710,7 @@ local function menuInput(i, gp)
 		local current = table.find(tabOrder, now) or 1 -- Custom belongs to Play
 		local step = i.KeyCode == Enum.KeyCode.ButtonL1 and -1 or 1
 		local name = tabOrder[(current - 1 + step) % #tabOrder + 1]
+		if _G.MenuSfx then _G.MenuSfx("Click") end
 		controls[buttons[name]].press()
 		return
 	end
@@ -642,13 +718,17 @@ local function menuInput(i, gp)
 	if i.KeyCode == Enum.KeyCode.ButtonA then
 		usePad()
 		if not visible(focused) then focusPage(); return end
+		if _G.MenuSfx then _G.MenuSfx("Click") end
 		if focused:IsA("TextBox") then focused:CaptureFocus() else controls[focused].press() end
 		if not visible(focused) then focusPage() end
 		return
 	end
 	if gp then return end
 	if i.KeyCode == Enum.KeyCode.Return and now == "Play" and home.Visible then play()
-	elseif i.KeyCode == Enum.KeyCode.Backspace then show("Play") end
+	elseif i.KeyCode == Enum.KeyCode.Backspace then
+		if _G.MenuSfx then _G.MenuSfx("Back") end
+		show("Play")
+	end
 end
 
 -- Studio may expose pad state before the viewport receives button events.

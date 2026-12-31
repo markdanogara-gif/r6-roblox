@@ -24,6 +24,7 @@ Rules Mark has set. They hold until Mark changes them. Details and numbers are i
 - Bodies ragdoll, don't block players, and vanish after 5 seconds.
 - No body hitmarker. Only a kill shows the red X. Real player names don't show at the side of the screen.
 - Going prone leaves ADS.
+- Drops over 13 studs (4 m) hurt, 7 health per stud after that. One floor is free. Estimates.
 
 **Gadgets** ([[Gadgets]])
 - Hold left click to set up, with a progress bar. Thrown ones have no bar. No holographic previews.
@@ -33,6 +34,12 @@ Rules Mark has set. They hold until Mark changes them. Details and numbers are i
 **Bomb** ([[Bomb Mode]])
 - Top yellow bar just below standing eye level. Bullets go through it. No smoke. It stands against a wall or structure.
 - Plant anywhere in the site's room, up to its doorways.
+
+**Round extras** (Siege parts added 31 Dec, times are estimates)
+- Defenders outside for 2.5 s are marked for the attackers until they go back in.
+- Before a round each team can ban one enemy operator, three per half, until the sides change.
+- +10 for any enemy gadget destroyed and for scanning an enemy (once per 15 s each).
+- The ability bar on the HUD is only for Crag's hammer. No aim time is slowed by a sight or a new gun.
 
 **Look and sound** ([[Audio]], [[Umbra Observatory]])
 - Moody lighting is fine, but walls never glow white.

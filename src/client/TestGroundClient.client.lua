@@ -44,7 +44,7 @@ local goalText = text(goal, 19, FM, Color3.fromRGB(26, 28, 32), UDim2.fromOffset
 
 -- hints on the right
 local hints = {}
-for i, d in ipairs({{"TargetPing", "to toggle target markers."}, {"TestMenu", "to change side or loadout."}}) do
+for i, d in ipairs({{"TargetPing", "to toggle target markers."}}) do
 	hints[i] = {text(root, 18, FM, WHITE, UDim2.new(1, -462, 0.4, (i - 1) * 28), UDim2.fromOffset(400, 24), Enum.TextXAlignment.Right), d[1], d[2]}
 	hints[i][1].RichText = true; hints[i][1].TextStrokeTransparency = 0.7
 end

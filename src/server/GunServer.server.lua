@@ -137,8 +137,9 @@ local function fireBullet(char, id, origin, dir, plr, bot, seed)
 					if zone == "Limb" then dmg *= C.Shared.LimbMult end
 					dmg = math.floor(dmg + 0.5)
 				end
-				if plr then dmg *= Fair.share(plr, m) end
-				if dmg <= 0 or m:GetAttribute("Downed") then break end
+				if m:GetAttribute("Downed") then break end
+				if plr then dmg = Fair.deal(plr, m, dmg, id) end
+				if dmg <= 0 then break end
 				h:SetAttribute("LastHitBy", plr and plr.UserId or 0)
 				h:SetAttribute("LastHitName", bot and bot.name or nil); h:SetAttribute("LastHitTeam", bot and bot.team or nil)
 				h:SetAttribute("LastHitGun", id)
@@ -203,7 +204,7 @@ local function fireShot(char, id, origin, dir, plr, bot, seed, cone)
 end
 _G.GunShot = function(char, id, origin, dir, bot) fireShot(char, id, origin, dir, nil, bot) end
 
-R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone, aim)
+R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone, aim, drone)
 	if id == "ReleaseF2" then release(gunState(plr,"F2"),plr.Character); return end
 	local held, char = heldGun(plr)
 	if held ~= id or not alive(char) or plr:GetAttribute("MatchFrozen") then return end
@@ -232,6 +233,9 @@ R.Fire.OnServerEvent:Connect(function(plr, id, origin, dir, seed, cone, aim)
 		cone = typeof(cone) == "number" and cone == cone and math.clamp(cone, C.Cone(g, 1, 0), C.Cone(g, 0, 1)) or g.PelletSpread
 	end
 	fireShot(char, id, origin, dir, plr, nil, seed, cone)
+	if typeof(drone) == "Instance" and _G.Gadgets then -- on their screen it hit a drone, which has rolled on since
+		_G.Gadgets.shotDrone(plr, drone, origin, g.Pellets and seed and C.Pellets(g, dir, seed, cone) or {dir})
+	end
 end)
 
 R.Reload.OnServerEvent:Connect(function(plr, id)

@@ -1,45 +1,38 @@
 # Operators
 
-**`main` has one Recruit per side**, speed 2 and armour 2.
+Seventeen, since 31 December: nine Mark asked for by name (they then asked for the most popular Siege roles too, so eight originals were added), plus a Recruit on each side. Forge, Vega, Hush, Trace, Null, Vapor, Patch, Bastion and Rookery are gone from the roster (some of their code is still in GadgetServer and CameraClient, unused). Tuning values are estimates. The list is `Loadouts.lua`.
 
-Local `codex/controller-studio` has 18 operators. New gadget tuning is estimated.
+| Attacker | Mark calls them | Speed | Guns | Gadget, one of | Ability |
+|---|---|---|---|---|---|
+| Recruit | Recruit | 2 | M4, R4-C, AK-12, F2 | Any two | None: two gadgets |
+| Titch | Twitch | 2 | F2 | Smoke, Claymore | Two laser drones. Left click or controller X deploys after equipping. Each starts with two shots and restores one every three seconds. |
+| Flare | Blitz | 2 | M4 | Breach charge, Smoke | Flash and temporary frontal shield |
+| Kiln | Thermite | 2 | AK-12; pistol or ITA 12 | Flashbang, Claymore | Three remote exothermic charges on solid anchored surfaces. Steel cuts on reinforcement, square blasts on soft surfaces. |
+| Kestrel | Ash | 3 | R4-C | Breach charge, Claymore | Ranged soft breach |
+| Crag | Sledge | 1 | M590A1 | Frag, Flashbang | Breaching hammer |
+| Ferrous | - | see `Loadouts.lua` | L85, M590A1 | | Null Lance: kills electronics behind a wall, 3 uses |
+| Morrow | - | | AUG, SR-25 | | Fog Lane: a line of smoke, 2 uses |
+| Tern | - | | G36C, R4-C | | Echo Tap: marks moving defenders through walls, 5 uses |
+| Quarry | - | | M249, AK-12 | | Seam Charge: three blasts through a soft wall, 3 uses |
 
-**The branch `codex/umbra-operators` has ten**, not merged, no pull request. Tuning values are Codex's own choices. Mark asked for five original operators a side with a unique ability and speed and armour from 1 to 3.
+| Defender | Mark calls them | Speed | Guns | Ability |
+|---|---|---|---|---|
+| Recruit | Recruit | 2 | 9x19VSN, TCSG12, Ridgeback | None: two gadgets |
+| Fume | Smoke | 2 | M590A1, SMG 11 | Remote gas canister |
+| Static | Mute | 1 | MP5 or M590A1, SMG 11 | Jam drones and charges |
+| Relay | Doc | 1 | P90 or MP5 | Ranged healing and revive, self-heal without target |
+| Dynamo | Bandit | 3 | MP7 | Electrify reinforcement |
+| Wren | - | | UMP, MP5 | Listening Post, 2 |
+| Bracken | - | | EVO, M590A1 | Bell Snare: slows, 3 |
+| Cobalt | - | | Vector, MP7 | Daze Puck, 3 |
+| Holt | - | | C416, TCSG12 | Spare Plates for the team, 1 |
 
-| Attacker | Speed | Gun | Ability |
-|---|---|---|---|
-| Forge | 2 | M4 | Cutter: opens reinforced walls or hatches up close |
-| Titch | 2 | F2 | Two laser drones on the Studio branch. Left click or controller X deploys after equipping. Each laser drone starts with two shots and restores one every three seconds. |
-| Vega | 3 | R4-C | Pulse: disables electronics round your aim point |
-| Hush | 3 | AK-12 | Screen: smoke at your aim point |
-| Trace | 1 | M4 | Motion sweep: marks moving enemies within 65 studs |
-| Flare | 2 | M4 | Flash and temporary frontal shield |
-| Kiln | 2 | AK12 | Three remote exothermic charges on solid anchored surfaces. Steel cuts on reinforcement, square blasts on soft surfaces. |
-| Kestrel | 3 | R4C | Ranged soft breach |
-| Crag | 1 | F2 | Breaching hammer |
-
-| Defender | Speed | Gun | Ability |
-|---|---|---|---|
-| Null | 2 | 9x19VSN | Jammer: short-range drone jammer |
-| Vapor | 2 | M590A1 | Gas: blocks a route for 8 s |
-| Patch | 1 | MP5, P90 or Ridgeback | Trauma kit: heals 40 |
-| Bastion | 1 | TCSG12 | Plates: 20 extra health for nearby teammates, once |
-| Rookery | 3 | MP7 | Trip sensor: marks passing attackers |
-| Static | 1 | MP5 | Jam drones and charges |
-| Fume | 2 | M590A1 | Remote gas canister |
-| Dynamo | 3 | MP7 | Electrify reinforcement |
-| Relay | 1 | P90 | Ranged healing and revive, self-heal without target |
-
-**On that branch**
-- Middle click or RB toggles held equipment. Left click or X activates it, including remote detonation. Crag can kill enemies in melee reach and clear a barricade in one strike. Gadget 1 is the ability and gadget 2 is the only one you choose. Primaries are locked (Patch has two).
+- Attackers' guns and gadgets are Mark's own list of 31 December (`primary`, `secondary`, `gadgets` in `Loadouts.lua`; the server checks them in `L.Check`). Static's M590A1 comes from Mark calling it "mute and smokes shotgun". Defenders' gadgets are still open to all of them.
+- The SMG 11 belongs to Fume and Static only. Kiln picks the Warden pistol or the ITA 12. Everybody else has the Warden.
+- Emblems: original, drawn by `tools/icons/operator_icons.py` into `src/shared/OperatorIcons.lua` (`I.Put`). The picker is a wall of emblems, seven across, laid out like Mark's picture.
+- Middle click or RB toggles held ability equipment. Left click or X activates it, including remote detonation. Crag can kill enemies in melee reach and clear a barricade in one strike. A Recruit's second gadget is on RB.
 - Armour is 4 minus speed. Health 100, 110 or 125, walk and sprint timings in [[Movement and Bodies]].
-- Attackers have the SMG 11 as secondary, defenders the Warden. Bots use side guns.
-- The attackers' SMG 11 takes both magnified sights, 1.5x and 2.5x. The ACOG lost its horizontal lines and keeps two red range marks.
 - F2: deterministic kick. Loss of control follows uncorrected pitch, the support hand slips off, and it fires on the last beat. Letting go cancels it.
-- Models: `tools/blender/defender_smgs.py`, `tools/blender/umbra_optics.py` (repo root as the last argument), meshes in `Skins/MP5_`, `MP7_`, `VSN_Mesh1` `P90_Mesh1` and `Attach_Mesh5/6`. Operator bodies are shared per side. FieldGear adds individual kit to the eight additions.
+- Models: `tools/blender/defender_smgs.py`, `tools/blender/umbra_optics.py` (repo root as the last argument), meshes in `Skins/MP5_`, `MP7_`, `VSN_Mesh1` `P90_Mesh1` and `Attach_Mesh5/6`. The ITA 12 is `tools/blender/ita12.py` and `Skins/ITA12_Mesh1`. Bodies are shared per side (`tools/models/operators.py`). Each operator's head, vest and gear is `tools/models/kits.py [ids]` -> `Skins/Kit<Id>_*`, put on by `FieldGear.build` and `Operator.Kit`; uniforms are `S.Suits` in `Skin.lua`.
 
-**Checked by Codex:** all ten spawns, invalid weapon picks, F2 control and release, both roster screens, a bot match, all 188 scripts against Studio's Edit session, and meshes, kits and scopes in Edit.
-
-**Merging it:** the only conflict with this vault is in the archived handoff. Keep the archive's version, since the branch's lines are already saved in [[Archive Guide|the archive]]. Then update this note, [[Weapons]], [[Gadgets]] and [[Controls]].
-
-**Still to check:** defender SMG reloads, ADS and tuning, the sight picture and gadget cards in a fresh Play session. With real teammates: balance, gas damage, motion marks, cooldowns and first-person F2 framing.
+**Still to check with real teammates:** balance, gas damage, cooldowns, defender SMG reloads and first-person F2 framing.

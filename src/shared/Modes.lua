@@ -1,5 +1,6 @@
 -- The gamemodes, what a custom game's host can set, and the codes lobbies are joined with. Read by the menu (LobbyPage) and the
--- server (LobbyServer, MatchServer). The defaults are Ranked's rules too: Siege's round times, swap after round 3, overtime first to 5.
+-- server (LobbyServer, MatchServer). The defaults are Ranked's rules too (but for the bans):
+-- Siege's round times, swap after round 3, overtime first to 5.
 local M = {}
 
 M.TEAM_SIZE = 5
@@ -15,6 +16,7 @@ M.SETTINGS = {
 	{"SwapEvery", "Swap sides", {"Half", 1, 2}, {"At half time", "Every round", "Every 2 rounds"}, "Half"},
 	{"Overtime", "Overtime", {true, false}, {"On", "Off"}, true},
 	{"Bots", "Bots", {"Empty", 0, 2, 3, 4, 5}, {"3 if a team is empty", "Off", "Fill teams to 2", "Fill teams to 3", "Fill teams to 4", "Fill teams to 5"}, "Empty"},
+	{"Bans", "Operator bans", {true, false}, {"On", "Off"}, false}, -- (ranked always has them: MatchRules)
 	{"Pick", "Loadout time", {10, 20, 30, 45}, {"10 s", "20 s", "30 s", "45 s"}, 20},
 	{"Prep", "Preparation", {15, 30, 45, 60}, {"15 s", "30 s", "45 s", "60 s"}, 45},
 	{"Action", "Action phase", {60, 120, 180, 240, 300}, {"1 min", "2 min", "3 min", "4 min", "5 min"}, 180},

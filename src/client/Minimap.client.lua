@@ -38,6 +38,11 @@ root.Name = "Root"
 root.BackgroundTransparency = 1
 root.Size = UDim2.fromOffset(1920, 1080)
 root.Parent = gui
+do
+	local Look = require(game:GetService("ReplicatedStorage"):WaitForChild("Interface"))
+	local function shown() root.Visible = Look.On("ShowMap") end
+	shown(); Look.Changed({"ShowMap"}, shown)
+end
 local uiScale = Instance.new("UIScale")
 uiScale.Parent = root
 

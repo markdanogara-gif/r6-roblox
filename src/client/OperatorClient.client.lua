@@ -257,6 +257,7 @@ local function deathView(dt)
 	local cam = workspace.CurrentCamera
 	local hum = mine.char:FindFirstChildOfClass("Humanoid")
 	if plr.Character ~= mine.char or not hum or (cam.CameraSubject ~= hum or cam.CameraType == Enum.CameraType.Scriptable) and os.clock() - mine.t > 1.5 or _G.CamsOpen or _G.TestMenuOpen then
+		if mine.inside and not _G.KillcamOn then for _, p in ipairs(mine.o.parts) do p.LocalTransparencyModifier = 0 end end
 		cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + mine.look) -- not left staring at the floor
 		mine = nil; return
 	end
@@ -270,6 +271,12 @@ local function deathView(dt)
 	local go = (back * 5.5 + Vector3.new(0, 3.6, 0)) * k + Vector3.new(0, 0.6, 0)
 	local hit = workspace:Spherecast(mine.at, 0.25, go, fallParams)
 	local eye = mine.at + (hit and go.Unit * math.max(0, hit.Distance - 0.05) or go)
+	local inside = (eye - mine.at).Magnitude < 1.7 -- the view starts out inside your own body: it's only drawn once you're clear of it
+	if inside ~= mine.inside and not _G.KillcamOn then
+		mine.inside = inside
+		for _, p in ipairs(mine.o.parts) do p.LocalTransparencyModifier = inside and 1 or 0 end
+		for _, e in ipairs(mine.o.gunList) do e[1].LocalTransparencyModifier = inside and 1 or 0 end
+	end
 	local from = CFrame.lookAt(eye, eye + mine.look)
 	cam.CFrame = from:Lerp((mine.at - eye).Magnitude > 0.8 and CFrame.lookAt(eye, mine.at) or from, k)
 end
@@ -322,10 +329,12 @@ end)
 _G.ReplayActors = function()
 	local poses = {}
 	for char,a in pairs(actors) do
-		if a.ground and not a.dead and char.Parent then
-			poses[char] = {ground=a.ground, move=a.move or Vector3.zero, phase=a.phase or 0,
-				crouch=a.crouch, prone=a.prone, lean=char:GetAttribute("Lean"),
-				who=lookOf(char), gun=gunOf(char) or a.gun}
+		if a.ground and a.lean and not a.dead and char.Parent then
+			local held = _G.DefuserHands and _G.DefuserHands[char] or _G.HeldItems and _G.HeldItems[char]
+			local ground, s = Operator.State(a, char, held)
+			s.held = held and {[1]=held[1], [-1]=held[-1]} or nil -- (the live one goes on moving)
+			s.ground, s.who, s.gun, s.kit, s.op = ground, lookOf(char), gunOf(char), kitOf(char), char:GetAttribute("OperatorReady")
+			poses[char] = s
 		end
 	end
 	return poses
@@ -350,5 +359,6 @@ _G.OperatorHit = function(origin, dir, max, skip)
 	for _, b in ipairs(bodies) do if b.o.fall then try(b.o, b.o.fall.p.hip1) end end
 	return best
 end
+_G.OperatorBody = function(char) local a = actors[char]; return a and a.o and not a.dead and a.o or nil end -- the drawn body (DevTools)
 _G.OperatorAt = function(char) local a = actors[char]; return a and a.at end -- where he's drawn (MapLook's report)
 _G.OperatorChars = function() local l = {folder}; for char in pairs(actors) do table.insert(l, char) end return l end

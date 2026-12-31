@@ -29,7 +29,7 @@ Gd.INFO = {
 	HardBreach = {way = "Place", count = 2, keep = 2, Time = 2, Fuse = 0.6, Burn = 3.4, Hole = 2.05 --[[ half the square's width ]], Damage = 60, Full = 2, Max = 6},
 	Claymore   = {way = "Place", count = 2, keep = 2, Time = 1.2, Laser = 2 * M, Arm = 1.5, Delay = 0.25, Full = 2 * M, Max = 6 * M, Damage = 142, electronic = true, pickup = true},
 	Shield     = {way = "Place", count = 1, keep = 1, Time = 1.4, pickup = true},
-	Wire       = {way = "Place", count = 2, keep = 2, Time = 2, Radius = 1.25 * M, Slow = 0.5, DroneSlow = 0.8, Hits = 2},
+	Wire       = {way = "Place", count = 2, keep = 2, Time = 2, Radius = 1.25 * M, Slow = 0.5, DroneSlow = 0.8, Hits = 2, pickup = true},
 	BPCam      = {way = "Place", count = 1, keep = 1, Time = 1.4, electronic = true, pickup = true},
 	Drone      = {keep = 2, Speed = 13, Boost = 20, Jump = 3, JumpWait = 1.5, Size = 0.23, pickup = true},
 	SecCam     = {electronic = true},

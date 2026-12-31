@@ -25,8 +25,9 @@ D.WOOD = WOOD
 -- ochre rails with bolts and a big brushed ochre X (see "===== barricades =====").
 -- A bullet does Bullet to the slat it hits and Splash to the slats either side: ~20 well-spread AR hits
 -- clear it, while hammering one spot only breaks that slat. Melee: each hit breaks MeleeSlats slats,
--- and hit number MeleeHitsToClear smashes whatever is left.
+-- the second also opens a hole to vault through, and hit number MeleeHitsToClear smashes whatever is left.
 D.BARRICADE = {Planks = 12, PlankHP = 100, Bullet = 55, Splash = 12, MeleeSlats = 2, MeleeHitsToClear = 3,
+	VaultOver = 1.9, -- how high (studs) a doorway's slats are left standing by the second hit: you vault over those
 	Buckles = {5, 9}, -- the rails' joint plates sit under these slats (counted from the top)
 	WindowW = 4.3, WindowH = 6, WallFace = 0.5, -- a doorway barricade's size; WallFace = half the window frame's depth (a Glass part's own attribute WallFace wins)
 	Thick = 0.22, Color = Color3.fromRGB(100,104,58), Paint = Color3.fromRGB(212,146,50), Stroke = 0.2, MarkSize = 0.5,
@@ -1858,7 +1859,7 @@ function D.Blast(pos, radius, opts)
 			local root = m:FindFirstChild("HumanoidRootPart") or p
 			local d = (root.Position - pos).Magnitude
 			local by = opts and opts.by
-			local dmg = math.max(0, 120 * (1 - d / (radius * 2))) * Fair.share(by, m)
+			local dmg = Fair.deal(by, m, math.max(0, 120 * (1 - d / (radius * 2))), opts and opts.gun)
 			if by and dmg >= 1 then h:SetAttribute("LastHitBy", by.UserId); h:SetAttribute("LastHitGun", opts.gun); h:SetAttribute("LastHitHead", false) end
 			h:TakeDamage(dmg)
 		end
@@ -1884,8 +1885,8 @@ function D.Hurt(pos, e, by, gun, ahead)
 			local head = ch:FindFirstChild("Head")
 			if not workspace:Raycast(pos, to, rp) or head and not workspace:Raycast(pos, head.Position - pos, rp) then
 				local x = math.clamp((d - e.Full) / (e.Max - e.Full), 0, 1)
-				local dmg = e.Damage * (1 - x) ^ 2 * Fair.share(by, ch)
-				if dmg >= 1 and not ch:GetAttribute("Downed") then
+				local dmg = ch:GetAttribute("Downed") and 0 or Fair.deal(by, ch, e.Damage * (1 - x) ^ 2, gun)
+				if dmg >= 1 then
 					if by then h:SetAttribute("LastHitBy", by.UserId); h:SetAttribute("LastHitGun", gun); h:SetAttribute("LastHitHead", false) end
 					h:TakeDamage(dmg)
 				end
@@ -2222,6 +2223,33 @@ local function glassBehind(pos, kind, push)
 	if kind == "melee" then breakGlass(res.Instance, res.Position, push, 12) else shootGlass(res.Instance, res.Position, push) end
 end
 
+-- A swing through the hole an earlier one made still counts on that barricade (Mark: 2 hits, then vault): the slat
+-- nearest to where the swing crosses it, and that spot. far: how far the swing got before it met something else.
+function D.BarricadeAcross(origin, dir, far)
+	local seen, best, spot = {}, nil, nil
+	for _, p in ipairs(workspace:GetPartBoundsInRadius(origin, far + 1)) do
+		local m = p:GetAttribute("BarricadePlank") and p.Parent
+		if m and not seen[m] then
+			seen[m] = true
+			local T, foot, top = m:GetAttribute("T"), m:GetAttribute("Bottom"), m:GetAttribute("Top")
+			local into = T and foot and top and dir:Dot(T) or 0
+			local t = math.abs(into) > 0.2 and (foot - origin):Dot(T) / into or -1
+			local at = origin + dir * t
+			if t > 0 and t <= far and math.abs((at - foot):Dot(m:GetAttribute("U"))) <= m:GetAttribute("W") / 2 then
+				local up = m:GetAttribute("Up")
+				local h = (at - foot):Dot(up)
+				if h >= 0 and h <= (top - foot):Dot(up) then
+					far, best, spot = t, nil, at
+					for _, pl in ipairs(planksOf(m)) do
+						if not best or math.abs((pl.Position - at):Dot(up)) < math.abs((best.Position - at):Dot(up)) then best = pl end
+					end
+				end
+			end
+		end
+	end
+	return best, spot
+end
+
 function D.HitBarricade(part, pos, kind, push)
 	local B = D.BARRICADE
 	local m = part.Parent
@@ -2240,6 +2268,18 @@ function D.HitBarricade(part, pos, kind, push)
 		local list = planksOf(m)
 		table.sort(list, function(a, b) return math.abs((a.Position - pos):Dot(up)) < math.abs((b.Position - pos):Dot(up)) end)
 		for i = 1, math.min(B.MeleeSlats, #list) do D.HurtPlank(list[i], math.huge, push) end
+		-- the hit before the last leaves a hole you can vault through (Mark), wherever the two landed: at a window from the sill up,
+		-- in a doorway from hip height up. The top slats and the ones below stay
+		if hits >= B.MeleeHitsToClear - 1 then
+			local foot, half = m:GetAttribute("Floor"), (m:GetAttribute("Pitch") or 0.5) / 2
+			for _, pl in ipairs(planksOf(m)) do
+				local row = pl:GetAttribute("Row") or 1
+				local open
+				if m:GetAttribute("Door") then open = row > 1 and foot and (pl.Position - foot):Dot(up) - half >= B.VaultOver
+				else open = row > 2 and row <= B.Buckles[2] end
+				if open then D.HurtPlank(pl, math.huge, push) end
+			end
+		end
 		return
 	end
 	local fx = sfx(pos, BULLET_HIT)

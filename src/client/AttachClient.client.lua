@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local RS = game:GetService("ReplicatedStorage")
 local Guns = RS:WaitForChild("Guns")
 local Attach = require(Guns:WaitForChild("Models")).Attach
+local Look = require(RS:WaitForChild("Interface"))
 local Skin = require(Guns:WaitForChild("Skin"))
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -14,11 +15,19 @@ local V = Vector3.new
 
 -- ===== the reticle =====
 local lastVm, glass, aimFrame
+local function restyle() -- the colour, shape, size and strength they've chosen
+	local item = glass and glass:GetAttribute("Sight")
+	if aimFrame and item then
+		Attach.DrawMark(aimFrame, item, {colour = Look.Colour("SightColour"), shape = Look.Pick("SightShape")[2], size = Look.Get("SightSize") / 100, clear = 1 - Look.Get("SightOpacity") / 100})
+	end
+end
+Look.Changed({"SightColour", "SightShape", "SightSize", "SightOpacity"}, restyle)
 local function findReticle(vm)
 	lastVm = vm
 	glass = vm:FindFirstChild("AtReticle")
 	local g = glass and glass:FindFirstChild("Reticle")
 	aimFrame = g and g:FindFirstChild("Aim")
+	restyle()
 end
 local function onGlass(eye, dir) -- where a line from the eye crosses the glass, in its own sideways and up; nil if it doesn't
 	local o, d = glass.CFrame:PointToObjectSpace(eye), glass.CFrame:VectorToObjectSpace(dir)
@@ -47,11 +56,12 @@ end
 local folder = Instance.new("Folder"); folder.Name = "Lasers"; folder.Parent = workspace
 local RANGE, SEEN, MOST = 200, 120, 6 -- how far a beam reaches, how close someone has to be for theirs to be drawn, and how many of them at once
 local OUT = CFrame.new(-0.024, 0, -0.17) -- the emitter, from the middle of the box
+local BEAM = Color3.fromRGB(255, 36, 28)
 local spare, used = {}, {} -- {dot, beam}
 local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
 local function bit(shape, clear)
 	local p = Instance.new("Part"); p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false; p.CastShadow = false
-	p.Shape = shape; p.Material = Enum.Material.Neon; p.Color = Color3.fromRGB(255, 36, 28); p.Transparency = clear; p.Parent = folder
+	p.Shape = shape; p.Material = Enum.Material.Neon; p.Color = BEAM; p.Transparency = clear; p.Parent = folder
 	return p
 end
 local function light(who) -- the pair of parts for one gun, kept while its laser is on
@@ -72,9 +82,11 @@ local function shine(who, from, dir, skip, beam)
 	params.FilterDescendantsInstances = skip
 	local hit = workspace:Raycast(from, dir * RANGE, params)
 	local l = light(who)
+	local col = Look.Colour("LaserColour", BEAM, who)
+	if l.dot.Color ~= col then l.dot.Color = col; l.beam.Color = col end
 	if hit then
 		local far = (hit.Position - cam.CFrame.Position).Magnitude
-		local d = math.clamp(0.035 + far * 0.0016, 0.04, 0.2) * (cam.FieldOfView / 70)
+		local d = math.clamp(0.035 + far * 0.0016, 0.04, 0.2) * (cam.FieldOfView / 70) * Look.Get("LaserSize") / 100
 		l.dot.Size = V(0.008, d, d)
 		l.dot.CFrame = CFrame.lookAt(hit.Position + hit.Normal * 0.01, hit.Position + hit.Normal) * CFrame.Angles(0, math.rad(90), 0)
 	else l.dot.CFrame = CFrame.new(0, -5000, 0) end

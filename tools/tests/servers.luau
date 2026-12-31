@@ -37,7 +37,7 @@ end
 local function copy(v) if type(v) ~= "table" then return v end local t = {}; for k, x in pairs(v) do t[k] = copy(x) end return t end
 
 -- ===== what all servers share =====
-local maps, data, flaky = {}, {}, 0
+local maps, data, sorted, flaky = {}, {}, {}, 0
 local function maybe() if flaky > 0 then flaky -= 1; error("the service is busy", 0) end; task.wait(0.05) end
 local function map(name)
 	maps[name] = maps[name] or {}
@@ -75,6 +75,7 @@ function newServer(id)
 	table.insert(servers, s)
 	local Players = thing("Players"); s.Players = Players
 	Players.PlayerAdded, Players.PlayerRemoving = signal(), signal()
+	function Players:GetNameFromUserIdAsync(id) maybe(); if id == 666 then error("no such user", 0) end; return "name" .. id end
 	function Players:GetPlayers() return table.clone(s.list) end
 	function Players:GetPlayerByUserId(u) for _, p in ipairs(s.list) do if p.UserId == u then return p end end end
 	function s.leave(plr) local i = table.find(s.list, plr); if i then Players.PlayerRemoving:Fire(plr); table.remove(s.list, i); plr.Parent = nil end end
@@ -112,7 +113,10 @@ function newServer(id)
 	function G.StopMatch() s.matches[#s.matches].stop = true end
 	local services = {Players = Players, ReplicatedStorage = RS, TeleportService = TS, RunService = {IsStudio = function() return false end},
 		MemoryStoreService = {GetHashMap = function(_, k) return map(k) end, GetSortedMap = function(_, k) return map(k) end},
-		DataStoreService = {GetDataStore = function() return {
+		DataStoreService = {GetOrderedDataStore = function(_, name) sorted[name] = sorted[name] or {}; local t = sorted[name]; return {
+			SetAsync = function(_, k, v) maybe(); assert(type(v) == "number" and v == math.floor(v), "whole numbers only"); t[k] = v end,
+			GetSortedAsync = function(_, up, size) maybe(); assert(size <= 100); local r = {}; for k, v in pairs(t) do table.insert(r, {key = k, value = v}) end; table.sort(r, function(x, y) if up then return x.value < y.value end return x.value > y.value end); while #r > size do table.remove(r) end; return {GetCurrentPage = function() return r end} end} end,
+			GetDataStore = function() return {
 			GetAsync = function(_, k) maybe(); return copy(data[k]) end,
 			UpdateAsync = function(_, k, f) maybe(); local v = f(copy(data[k])); if v ~= nil then data[k] = copy(v) end return v end} end},
 		HttpService = {GenerateGUID = function() guid += 1; return "guid-" .. guid end}}
@@ -194,5 +198,20 @@ local lost; for i = 1, 10 do if m.teams[200 + i] ~= w then lost = 200 + i end en
 -- somebody never connects: nobody plays, nobody loses
 for i = 1, 10 do if not R[i].plr.Parent then enter(hub, R[i]) end end; go(3); say(R[3], "Ranked", "LeaveSquad"); R[4].stuck = true
 for i = 1, 10 do say(R[i], "Ranked", "Queue") end; go(20); is("on their way", R[1].server.id ~= nil, true); go(140); is("sent back", R[1].server.id, nil); is("no change", data.u201.placed, 1)
+-- ===== the global ranked leaderboard =====
+local board = newServer(); go(1)
+local function rec(rp, placed, w, l) return {rp = rp, placed = placed, season = {n = 1, k = 30, d = 10, w = w, l = l}, seasons = {}, all = {k = 30, d = 10}, ops = {Attack = {}, Defense = {}}, last = {}} end
+is("nobody on it during placements", next(sorted.RankedBoard1 or {}), nil)
+for i = 1, 120 do data["u" .. 5000 + i] = rec(500 + 10 * i, 5, i, 3); sorted.RankedBoard1 = sorted.RankedBoard1 or {}; sorted.RankedBoard1["u" .. 5000 + i] = (500 + 10 * i) * 1000 + i end
+data.u9001 = rec(1705, 5, 7, 7); data.u9002 = rec(400, 3, 2, 1); data.u9003 = rec(100, 5, 1, 9)
+local old, newbie, low = person(9001), person(9002), person(9003); enter(board, old); enter(board, newbie); enter(board, low); go(8)
+is("a rank from before gets on it", sorted.RankedBoard1.u9001, 1705007); is("placements don't", sorted.RankedBoard1.u9002, nil)
+local function look(p, first) local r; task.spawn(function() r = board.MR.kids.Career.OnServerInvoke(p.plr, "Global", first) end); go(3); return r end
+local g = look(old); is("best first", g.rows[1].id, 9001); is("ten rows", #g.rows, 10); is("a hundred at most", g.total, 100); is("name", g.rows[1].name, "name9001"); is("rp", g.rows[1].rp, 1705); is("wins", g.rows[1].w, 7); is("kills", g.rows[1].k, 30); is("my place", g.me.place, 1); is("order", g.rows[2].id, 5120)
+g = look(newbie, 11); is("second page", g.rows[1].place, 11); is("in placements: no rank shown", g.me.rp, nil); is("how many played", g.me.placed, 3)
+g = look(low, 9999); is("last page", g.first, 91); is("last row", g.rows[#g.rows].place, 100); is("not in the top 100", g.me.place, nil); is("still their rank", g.me.rp, 100)
+for _, odd in ipairs({0 / 0, -5, 1 / 0, "x", {}}) do g = look(old, odd); is("odd page " .. tostring(odd), g ~= nil and #g.rows > 0, true) end
+sorted.RankedBoard1.u666 = 9000000; go(70); g = look(old); is("nobody's record: still a row", g.rows[1].name, "Player"); is("without figures", g.rows[1].w, nil)
+go(70); flaky = 1; is("kept while it can't be read", look(old).total, 100)
 print(n - bad .. " of " .. n .. " passed, " .. errors .. " errors"); for _, s in ipairs(servers) do for _, x in ipairs(s) do print("warned:", x) end end
 if bad + errors > 0 then require("@lune/process").exit(1) end

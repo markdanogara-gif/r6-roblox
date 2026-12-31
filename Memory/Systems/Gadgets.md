@@ -7,7 +7,7 @@ Numbers and models: `Guns/Gadgets.lua` (`Gd.INFO`), `Guns/Grenade.lua`, `Guns/Br
 | Breach charge: 3, 3.6 stud blast | Shield: 1, bulletproof, explosives destroy it |
 | Frag: cookable, 3.5 s fuse | Nitro cell: 1, sticks, key 4 sets it off |
 | Flashbang: not cookable | Impact grenade: 2, hole radius 2.9 |
-| Smoke: 12 s, 7.4 studs tall | Barbed wire: 2, halves speed, two hits clear it |
+| Smoke: 12 s, 7.4 studs tall | Barbed wire: 2, halves speed, two hits clear it, its owner can pick it up (F) |
 | Hard breach: 2 s to place, blows 4 s later, 4.1 stud square with rounded corners | Proximity alarm: 2, beeps within 3 m of an attacker |
 | Claymore: goes off on crossing its lasers | Bulletproof camera: 1, sees through smoke |
 | EMP: switches off defender electronics for 9 s, through walls | |

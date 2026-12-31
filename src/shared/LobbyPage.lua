@@ -95,8 +95,8 @@ function M.New(ui, parent)
 		text(body, "MATCH SETTINGS", 26, ui.FB, ui.WHITE, UDim2.fromOffset(sx, y0 + 14))
 		if not host then local t = text(body, "The host decides", 21, ui.FR, ui.SOFT, UDim2.fromOffset(sx + sw, y0 + 17)); t.AnchorPoint = Vector2.new(1, 0) end
 		for i, s in ipairs(Modes.SETTINGS) do
-			local key, y = s[1], y0 + 56 + (i - 1) * 42
-			local f = box(body, "Frame", UDim2.fromOffset(sx, y), UDim2.fromOffset(sw, 39), ui.NIGHT, 0.2)
+			local key, y = s[1], y0 + 56 + (i - 1) * 40
+			local f = box(body, "Frame", UDim2.fromOffset(sx, y), UDim2.fromOffset(sw, 37), ui.NIGHT, 0.2)
 			text(f, s[2], 21, ui.FR, ui.SOFT, UDim2.fromOffset(14, 7))
 			local value = state:GetAttribute("Set_" .. key)
 			local v = text(f, Modes.label(key, value), 21, ui.FS, value ~= s[5] and ui.LAMP or ui.WHITE, UDim2.fromOffset(sw - 180, 7)); v.AnchorPoint = Vector2.new(0.5, 0)

@@ -123,7 +123,7 @@ do
 	local function current()
 		local c = plr.Character
 		local op = c and roster[c:GetAttribute("OperatorReady")]
-		if not op or plr:GetAttribute("InMenu") or plr:GetAttribute("MatchFrozen") or c:GetAttribute("Downed")
+		if not op or not op.Ability or plr:GetAttribute("InMenu") or plr:GetAttribute("MatchFrozen") or c:GetAttribute("Downed")
 			or not c:FindFirstChildOfClass("Humanoid") or c.Humanoid.Health <= 0 then return end
 		if open then
 			if op.Id ~= "Titch" or not cur or not cur:GetAttribute("Laser") or cur:GetAttribute("Owner") ~= plr.UserId then return end
@@ -184,7 +184,7 @@ do
 	local Arms=require(Guns:WaitForChild("Arms"))
 	local Near=require(Guns:WaitForChild("Near"))
 	local hands,rig,key,localParts
-	local prefabs={Titch="Drone",Forge="HardBreach",Hush="Smoke",Vapor="Smoke",Fume="Smoke",Vega="EMP",Rookery="Alarm",Null="Alarm"}
+	local prefabs={Titch="Drone",Forge="HardBreach",Hush="Smoke",Vapor="Smoke",Fume="Smoke",Vega="EMP",Rookery="Alarm",Null="Alarm",Morrow="Smoke"}
 	local active = {}
 	local function equipment(id)
 		local model = Instance.new("Model")
@@ -245,6 +245,21 @@ do
 			for i=-2,2 do for j=0,1 do
 				plate(i*.34,-.82-j*.27,-.21,.25,.18,.06,Color3.fromRGB(213,228,223)).Material=Enum.Material.Neon
 			end end
+		elseif id=="Holt" then -- a pair of plates strapped together
+			for i=0,1 do plate(i*.06,i*.04,i*-.14,.82,1.02,.09,i==0 and steel or black) end
+			for _,s in {-1,1} do plate(s*.25,0,.06,.09,1.06,.03,Color3.fromRGB(92,118,88)) end
+			plate(0,.2,.08,.34,.14,.03,gold)
+		elseif id=="Tern" then -- a tuning fork on a handle
+			plate(0,-.2,.2,.15,.42,.15,black)
+			plate(0,.05,.2,.5,.09,.12,steel)
+			for _,s in {-1,1} do plate(s*.21,.45,.2,.08,.8,.1,steel) end
+			plate(0,-.02,.29,.12,.12,.03,Color3.fromRGB(94,214,196)).Material=Enum.Material.Neon
+		elseif id=="Quarry" then -- three small charges on a strip
+			plate(0,0,0,.2,1.7,.08,black)
+			for i=-1,1 do plate(0,i*.55,.09,.42,.36,.14,Color3.fromRGB(168,104,58)); plate(0,i*.55,.17,.14,.08,.02,gold).Material=Enum.Material.Neon end
+		elseif id=="Wren" or id=="Bracken" or id=="Cobalt" then
+			local tone=id=="Wren" and Color3.fromRGB(176,150,98) or id=="Bracken" and Color3.fromRGB(196,146,62) or Color3.fromRGB(60,92,178)
+			plate(0,0,0,.72,.2,.72,black); plate(0,.13,0,.54,.08,.54,tone); plate(0,.19,0,.2,.05,.2,gold).Material=Enum.Material.Neon
 		elseif id=="Crag" then
 			plate(0,0,0,.135,2.75,.135,steel)
 			plate(0,-.76,0,.16,1,.16,black)
@@ -316,7 +331,7 @@ do
 			local t=now-(c:GetAttribute("StrikeTime") or -10)
 			local guard=id=="Flare" and (c:GetAttribute("GuardUntil") or 0)>now
 			local show=not (p==plr and hands) and head and not c:GetAttribute("Downed") and c:FindFirstChildOfClass("Humanoid") and c:FindFirstChildOfClass("Humanoid").Health>0
-				and (guard or (id=="Crag" or id=="Kestrel") and t<.45)
+				and (guard or (id=="Crag" or id=="Kestrel" or id=="Tern" or id=="Quarry") and t<.45)
 			if not show then
 				if active[c] then active[c]:Destroy(); active[c]=nil end
 				continue
@@ -332,6 +347,7 @@ end
 local scan -- set below
 local look = {} -- view -> {yaw, pitch}
 local saved = {}
+local function locked() return plr:GetAttribute("DroneLock") == true and MS:GetAttribute("Phase") == "Prep" end -- an attacker in preparation: no leaving the drone
 local drive -- {model, pos, vel, sent, ground}
 local coast = {} -- drones you've let go of that are still rolling or in the air: model -> drive
 local idx = 1 -- where the current view is in the strip
@@ -363,10 +379,10 @@ end
 local function helpText()
 	local l = Binds.label
 	local mine = cur and cur:GetAttribute("Gadget") == "Drone" and cur:GetAttribute("Owner") == plr.UserId
-	help.Text = (mine and ("WASD drive   ·   hold " .. l("Sprint") .. " boost   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   " .. "hold " .. l("Grenade") .. " scan   ·   " .. l("Ping") .. " ping   ·   " .. l("Drone") .. " leave"
+	help.Text = (mine and ("WASD drive   ·   hold " .. l("Sprint") .. " boost   ·   " .. l("Vault") .. " hop   ·   ") or "") .. l("LeanLeft") .. " / " .. l("LeanRight") .. " change view   ·   " .. "hold " .. l("Grenade") .. " scan   ·   " .. l("Ping") .. " ping" .. (locked() and "   ·   " .. l("TestMenu") .. " change operator" or "   ·   " .. l("Drone") .. " leave")
 	if Binds.usingPad() then
 		help.Text = (mine and ("LS drive · " .. l("Sprint") .. " boost · " .. l("Vault") .. " hop · ") or "")
-			.. l("PreviousView") .. " / " .. l("NextView") .. " change view · hold " .. l("Scan") .. " scan · " .. l("Ping") .. " ping · " .. l("ExitView") .. " leave"
+			.. l("PreviousView") .. " / " .. l("NextView") .. " change view · hold " .. l("Scan") .. " scan · " .. l("Ping") .. " ping" .. (locked() and "" or " · " .. l("ExitView") .. " leave")
 	end
 	jumpBar.Visible = mine == true
 end
@@ -418,7 +434,7 @@ end
 local function enter(preferred)
 	local char = plr.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.GadgetBusy or _G.GunFlipping or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") then return end
+	if not hum or hum.Health <= 0 or _G.MechMenuOpen or _G.FinalKillOn or _G.GadgetBusy or _G.GunFlipping or plr:GetAttribute("Vaulting") or plr:GetAttribute("MatchBusy") then return end
 	if not plr:GetAttribute("TestSide") then return end
 	if plr:GetAttribute("ThrowAim") or Melee.State() or cam:FindFirstChild("GrenadeHands") or cam:FindFirstChild("DroneHands") then return end -- hands full
 	local list = views()
@@ -450,24 +466,23 @@ local function enter(preferred)
 	end
 	watch(last)
 end
--- Wait for the new character, drone and loadout to replicate in any order.
-local function prepView(m)
-	if not m:GetAttribute("PrepDrone") or m:GetAttribute("Owner") ~= plr.UserId then return end
-	local deadline = os.clock() + 8
-	repeat
+-- In a match's preparation attackers are on a drone the whole time (the server sets DroneLock): it opens as soon as the character, the drone
+-- and the loadout have all arrived, and nothing but the end of the phase closes it. With every drone gone the screen is just static
+task.spawn(function()
+	local since
+	while true do
 		task.wait(0.1)
-		if open or not m.Parent or m:GetAttribute("Dead") then return end
-		if plr:GetAttribute("MatchFrozen") and MS:GetAttribute("Phase") == "Prep"
-			and plr:GetAttribute("MatchRole") == "Attack" and cam.CameraType ~= Enum.CameraType.Scriptable then
-			enter(m)
+		since = locked() and (since or os.clock()) or nil
+		if since and not open and plr:GetAttribute("MatchFrozen") and cam.CameraType ~= Enum.CameraType.Scriptable then
+			local list, own = views(), nil
+			for _, m in ipairs(list) do if m:GetAttribute("PrepDrone") and m:GetAttribute("Owner") == plr.UserId and not m:GetAttribute("Dead") then own = m end end
+			if own or #list > 0 and os.clock() - since > 3 then enter(own or list[1]) end
 		end
-	until open or os.clock() >= deadline
-end
-CS:GetInstanceAddedSignal("ObsCam"):Connect(prepView)
-for _, m in ipairs(CS:GetTagged("ObsCam")) do task.spawn(prepView, m) end
+	end
+end)
 local function cycle(d)
 	local list = views()
-	if #list == 0 then leave(); return end
+	if #list == 0 then if locked() then watch(nil) else leave() end; return end
 	local i = table.find(list, cur)
 	i = i and (i - 1 + d) % #list + 1 or math.min(idx, #list) -- it's gone: whatever took its place
 	if list[i] ~= cur then watch(list[i]) end
@@ -476,13 +491,14 @@ end
 UIS.InputBegan:Connect(function(i, gp)
 	if Binds.blocked(i, gp) then return end
 	if open and Binds.gamepad(i) then
-		if Binds.is(i, "Drone") or Binds.is(i, "ExitView") then leave()
+		if Binds.is(i, "Drone") or Binds.is(i, "ExitView") then if not locked() then leave() end
 		elseif Binds.is(i, "PreviousView") then cycle(-1)
 		elseif Binds.is(i, "NextView") then cycle(1)
 		elseif Binds.is(i, "Scan") then scan() end
 		return
 	end
-	if Binds.is(i, "Drone") then if open then leave() else enter() end; return end
+	if _G.TestMenuOpen then return end -- (changing operator in the preparation phase)
+	if Binds.is(i, "Drone") then if not open then enter() elseif not locked() then leave() end; return end
 	if not open then return end
 	if Binds.is(i, "LeanLeft") then cycle(-1) elseif Binds.is(i, "LeanRight") then cycle(1) elseif Binds.is(i, "Grenade") then scan() end
 end)
@@ -491,7 +507,7 @@ _G.DroneHop = function() -- FPControls owns the Vault key and passes it on
 	if l and drive.ground and not cur:GetAttribute("Disabled") and os.clock() - (l.hop or -9) > I.JumpWait then l.hop = os.clock(); drive.jump = true; Sfx.Play("DroneHop", drive.model.PrimaryPart) end
 end
 local function turnView(delta, pad)
-	if not open or not cur or not look[cur] then return end
+	if not open or not cur or not look[cur] or _G.TestMenuOpen then return end
 	local l = look[cur]
 	local x = pad and Binds.look("PadObservation")/20 or Binds.look("MouseX")/6
 	local y = pad and x or Binds.look("MouseY")/6
@@ -518,6 +534,7 @@ if plr.Character then task.spawn(hook, plr.Character) end
 plr:GetAttributeChangedSignal("InMenu"):Connect(function() if plr:GetAttribute("InMenu") then leave() end end)
 MS:GetAttributeChangedSignal("Mode"):Connect(leave)
 plr:GetAttributeChangedSignal("Downed"):Connect(function() if plr:GetAttribute("Downed") then leave() end end)
+_G.LeaveCams = leave -- (MatchClient: the last kill is on)
 plr:GetAttributeChangedSignal("MatchFrozen"):Connect(function() if not plr:GetAttribute("MatchFrozen") then leave() end end) -- prep is over: back to yourself, as in Siege
 
 -- ===== driving: a small ball that slides along whatever it touches =====
@@ -576,6 +593,7 @@ local function step(d, dt, live) -- live = you're at the controls
 	local from = d.pos
 	local l = look[d.model]
 	local face = ANG(0, l[1], 0)
+	live = live and not _G.TestMenuOpen
 	local want = not live and Vector3.zero or V((UIS:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.A) and 1 or 0), 0, (UIS:IsKeyDown(Enum.KeyCode.S) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.W) and 1 or 0))
 	local stick = Binds.stick()
 	if live and stick.Magnitude > 0 then want = V(stick.X, 0, -stick.Y) end
@@ -675,7 +693,7 @@ local function move(d, dt, live)
 	local cf = CF(d.pos) * ANG(0, look[d.model][1], 0) * ANG(d.tip, 0, 0)
 	d.model.PrimaryPart.CFrame = cf
 	if os.clock() - d.sent > 0.05 and (not d.last or (d.last.Position - cf.Position).Magnitude > 0.005 or d.last.LookVector:Dot(cf.LookVector) < 0.99999) then
-		d.sent = os.clock(); d.last = cf; droneRemote:FireServer("Drive", d.model, cf)
+		d.sent = os.clock(); d.last = cf; droneRemote:FireServer("Drive", d.model, cf, workspace:GetServerTimeNow())
 	end
 	return cf
 end
@@ -757,7 +775,14 @@ RunService:BindToRenderStep("CameraView", Enum.RenderPriority.Last.Value, functi
 		end
 	end
 	if not open then return end
-	if not cur or not cur.Parent then cycle(0); if not open or not cur then return end end
+	if not cur or not cur.Parent then
+		cycle(0)
+		if open and not cur then -- no drone left to look through, and it isn't time to go in yet
+			static.Visible = true; static.BackgroundTransparency = 0; noSignal.Text = "NO DRONES LEFT"; dot.Visible = false; scanning = nil; scanBar.Visible = false
+			local secs = MS:GetAttribute("TimeLeft"); left.Text = secs and string.format("PREP  %d:%02d", math.ceil(secs) // 60, math.ceil(secs) % 60) or ""
+		end
+		if not open or not cur then return end
+	end
 	local kind, l = cur:GetAttribute("Gadget"), look[cur]
 	local bad = cur:GetAttribute("Dead") or cur:GetAttribute("Disabled")
 	if drive then

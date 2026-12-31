@@ -16,6 +16,8 @@ Mark's rules from 26 December. Scripts: `Modes.lua`, `Ranks.lua`, `LobbyServer`,
 
 **Career:** Ranked keeps season K/D, games, wins and losses, all-time kills and deaths, the five most-played operators per side, and the last 10 matches in Career1.
 
+**Global Leaderboard** (Career page): the top 100 of the season by RP then wins, ten a page, from the ordered store RankedBoard<season>. Only players through placements are on it. Career.record writes it, and joining a public server adds a rank from before it existed. Wins, losses, kills and deaths are read from each player's own Career1 record.
+
 **Custom Leaderboard:** separate all-time CustomCareer1 totals starting with this feature. LobbyServer counts players who spawned and are still present at match completion. Draws count as played, stopped matches and spectators are excluded. Includes bot matches. Career shows you and current Roblox friends with results, sorted by wins, win rate then K/D. Server filters by friend list, caches for 30 seconds and groups totals into 16 buckets for beta. Revisit bucket size before scaling up.
 
 **Clear House:** a drill apart from live matches, like Siege's. In Umbra you start outside and clear 22 targets: first floor, second floor, then basement. They don't shoot. Walls are rebuilt between runs. It opens a server of your own if someone else is around.

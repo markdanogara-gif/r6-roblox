@@ -156,6 +156,27 @@ C.Guns = {
 		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 0.6, FireVol = 1.25, FireStart = 0.32},
 		HipOffset = {0.6, -0.7, -1.2}, EyeDist = 0.95,
 	},
+	ITA12 = {
+		-- Kiln's other sidearm (Mark, 31 December): a short pump shotgun with no stock. Every number here is an estimate, set from the
+		-- M590A1's: a little weaker, a wider pattern, one shell fewer, quicker to bring up
+		Name = "ITA 12", Class = "Shotgun",
+		Damage = 42, FalloffStart = 16.25, FalloffEnd = 39, FalloffMin = 0.4,
+		Falloff = {{16.25, 1}, {19.5, 0.7}, {29.25, 0.7}, {39, 0.4}},
+		Penetration = 0.35,
+		Rate = 0.7, Modes = {"Pump"},
+		Mag = 5, Reserve = 25, Chamber = true,
+		Pellets = 8, HeadMult = 1.5,
+		PelletSpread = 5.6, PelletAds = 3.6, PelletMove = 1.2,
+		Blast = {Hole = 0.75, Hatch = 0.22, Range = 42},
+		Wear = 1.5,
+		ReloadStart = 0.4, ReloadShell = 0.55, ReloadEnd = 0.35, Equip = 0.4,
+		HipSpread = 0, AdsSpread = 0, MoveSpread = 0, AdsTime = 0.2, AdsFov = 60,
+		recoil = {{3.0,.2},{3.0,-.16}},
+		recoilLoop = 1, RecoilJitter = 0.35, Recover = 0.7,
+		KickBack = 0.32, KickRot = 10,
+		Sounds = {Fire = "rbxassetid://76727380063178", FirePitch = 0.68, FireVol = 1.2, FireStart = 0.32},
+		HipOffset = {0.58, -0.68, -1.15}, EyeDist = 1.1,
+	},
 	TCSG12 = {
 		-- semi-automatic shotgun that fires slugs: one hard, accurate round a pull
 		Name = "TCSG12", Class = "Slug shotgun",
@@ -194,7 +215,39 @@ for id, d in pairs({
 	end
 	C.Guns[id]=g
 end
-C.Order = {"MP7","MP5","P90","VSN","Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
+-- The guns added on 31 December (tools/blender/arsenal.py). Damage, fire rate, magazine and rifle reloads are from published
+-- figures; ranges, spread, handling and every recoil number are estimates, shaped after how each gun is described.
+-- first = how much harder the first rounds kick, up = degrees a round, drift = where it leans, wave = how much it wanders after that
+local function pattern(first, up, drift, wave)
+	local out = {}
+	for i = 1, 14 do
+		local k = i <= 2 and first or i <= 6 and 1 or .92
+		out[i] = {up * k, i <= 6 and drift * i / 6 or drift * .3 + wave * math.sin((i - 6) * 1.15)}
+	end
+	return out
+end
+local R, S9 = "Assault rifle", "Submachine gun"
+for id, d in pairs({ -- from = whose handling and borrowed bang it starts from
+	L85 = {from="M4", "L85A2", R, 47, 670, 30, 150, 2.7, 3.3, .22, pattern(1.1,.5,.14,.07), .9},
+	AUG = {from="M4", "AUG A2", R, 42, 720, 30, 150, 2.6, 3.3, .22, pattern(1.25,.54,-.16,.1), 1.02},
+	G36C = {from="R4C", "G36C", R, 38, 780, 30, 150, 2.4, 3.3, .22, pattern(1.05,.6,-.1,.16), 1.06},
+	C416 = {from="R4C", "416-C", R, 38, 740, 25, 150, 2.4, 3.4, .22, pattern(1.3,.56,.06,.14), 1.1},
+	SR25 = {from="M4", "SR-25", "Marksman rifle", 61, 450, 20, 100, 2.7, 3.5, .22, {{1.15,.06},{1.2,-.1},{1.2,.1}}, .78},
+	M249 = {from="AK12", "M249", "Light machine gun", 48, 650, 100, 200, 5.4, 6.2, .22, pattern(1.3,.56,.1,.12), .8},
+	UMP = {from="Hornet", "UMP45", S9, 42, 600, 25, 150, 2.4, 3.1, .22, pattern(1.05,.44,.06,.05), .82},
+	EVO = {from="Hornet", "Scorpion EVO", S9, 23, 1080, 40, 160, 2.3, 3.0, .2, pattern(1.1,.5,.1,.3), 1.2},
+	Vector = {from="Hornet", "Vector .45", S9, 23, 1200, 25, 150, 2.2, 2.9, .2, pattern(.8,.36,-.05,.1), 1.1},
+}) do
+	local g = table.clone(C.Guns[d.from])
+	g.Name, g.Class, g.Damage, g.Rate, g.Mag, g.Reserve = d[1], d[2], d[3], 60 / d[4], d[5], d[6]
+	g.ReloadTac, g.ReloadEmpty, g.AdsTime, g.recoil, g.recoilLoop = d[7], d[8], d[9], d[10], #d[10] > 3 and 7 or 1
+	g.Sounds = table.clone(g.Sounds); g.Sounds.FirePitch = d[11]
+	C.Guns[id] = g
+end
+C.Guns.SR25.Modes, C.Guns.SR25.Penetration, C.Guns.SR25.Recover = {"Single"}, .8, .55
+C.Guns.SR25.KickBack, C.Guns.SR25.KickRot = .2, 4
+C.Guns.M249.Chamber, C.Guns.M249.Modes, C.Guns.M249.HipSpread, C.Guns.M249.Equip = false, {"Auto"}, 3.4, .75 -- fires from an open bolt: no round waiting in it
+C.Order = {"L85","AUG","G36C","C416","SR25","M249","UMP","EVO","Vector","MP7","MP5","P90","VSN","Ridgeback", "M4", "R4C", "AK12", "F2", "M590A1", "TCSG12", "ITA12", "Hornet", "Warden"} -- every gun the server and HUD keep ammo for
 
 -- Borrowed sounds. How each gun is built out of its Sounds.Fire (and our own samples, once imported) is in Guns/GunSound.
 C.Sounds = {

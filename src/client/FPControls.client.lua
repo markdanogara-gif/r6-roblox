@@ -20,6 +20,7 @@ end
 local Loadouts = require(RS:WaitForChild("Loadouts"))
 local BodyMotion = require(RS:WaitForChild("Guns"):WaitForChild("BodyMotion"))
 local body = BodyMotion.new()
+local Gait = require(RS.Guns:WaitForChild("Gait")) -- your steps: the gun and the boots go by it
 local vault = require(RS.Guns:WaitForChild("VaultMotion")).new()
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
@@ -198,7 +199,7 @@ end
 plr.CharacterAdded:Connect(setupBody)
 if plr.Character then task.spawn(setupBody, plr.Character) end
 
--- Remove prompt on a barricade: builder's side only. The intact slats hide it from the far side (line of
+-- Remove prompt on a barricade: defenders only, and only on the builder's side. The intact slats hide it from the far side (line of
 -- sight), but through a shot-out hole you'd see it, so hide it locally on the far side (the server checks too).
 local removePrompts = {}
 local function trackPrompt(d) if d:IsA("ProximityPrompt") and d.Name == "BarricadeRemovePrompt" then removePrompts[d] = true end end
@@ -228,7 +229,7 @@ task.spawn(function()
 			elseif root then
 				local top, bottom, tW = m:GetAttribute("Top"), m:GetAttribute("Bottom"), m:GetAttribute("T")
 				if top and bottom and tW then
-					local ok = (root.Position - (top + bottom) / 2):Dot(tW) > 0 and not Loadouts.OnRope(plr)
+					local ok = (root.Position - (top + bottom) / 2):Dot(tW) > 0 and can
 					if pr.Enabled ~= ok then pr.Enabled = ok end
 				end
 			end
@@ -236,12 +237,27 @@ task.spawn(function()
 	end
 end)
 
+local CollectionService = game:GetService("CollectionService")
 local pinged, PING_AGAIN = -1, 0.35 -- when you last pinged; how soon after it a second tap counts (an estimate, nothing is published)
+local function pingWord(p) -- what you're pointing at, for the marker's second line
+	local m = p
+	while m and m ~= workspace do
+		local kind = m:GetAttribute("Gadget")
+		if kind then return kind == "Drone" and "DRONE" or string.find(kind, "Cam") and "CAMERA" or "GADGET" end
+		if CollectionService:HasTag(m, "Reinforcement") then return "REINFORCED" end
+		if CollectionService:HasTag(m, "ObsCam") then return "CAMERA" end
+		if m.Name == "Barricade" and m:IsA("Model") then return "BARRICADE" end
+		m = m.Parent
+	end
+	if p:GetAttribute("BarricadePlank") or p:GetAttribute("Barricade") then return "BARRICADE" end
+	if p:GetAttribute("Hatch") then return "HATCH" end
+	if p:GetAttribute("SoftPanel") then return "SOFT WALL" end
+end
 local function ping()
 	if os.clock() - pinged < PING_AGAIN then pinged = -1; remotes:WaitForChild("Ping"):FireServer("Danger"); return end
 	local rp = RaycastParams.new(); rp.FilterDescendantsInstances = {plr.Character, cam, _G.CamsOpen and workspace:FindFirstChild("Gadgets") or nil}; rp.FilterType = Enum.RaycastFilterType.Exclude -- (not the drone you look out of)
 	local res = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * 400, rp)
-	if res then pinged = os.clock(); remotes:WaitForChild("Ping"):FireServer(res.Position) end
+	if res then pinged = os.clock(); remotes:WaitForChild("Ping"):FireServer(res.Position, pingWord(res.Instance)) end
 end
 local function changeStance(want)
 	if plr:GetAttribute("Downed") or _G.CamsOpen or _G.GadgetBusy or _G.Rappelling then return end
@@ -249,7 +265,6 @@ local function changeStance(want)
 	local new = (stance == want) and "Stand" or want
 	if not roomFor(new) then return end -- under a barricade remnant / low ceiling: no room to get up
 	stance = new
-	if stance == "Prone" and lean ~= 0 then lean = 0; remotes.Lean:FireServer(0) end -- no leaning while prone
 	plr:SetAttribute("Stance", stance) -- HUD updates instantly; the server sets the same value
 	remotes:WaitForChild("Stance"):FireServer(stance); updateStatus(); return
 end
@@ -285,7 +300,6 @@ UIS.InputBegan:Connect(function(input, gp)
 	end
 	if plr:GetAttribute("MatchBusy") then return end -- both hands and eyes on the defuser, or on a teammate
 	local isL, isR = Binds.is(input, "LeanLeft"), Binds.is(input, "LeanRight")
-	if stance == "Prone" and (isL or isR) then return end
 	if sprinting and (isL or isR) then return end -- no leaning while sprinting
 	-- grenade / flashbang live in GrenadeClient: hold to take out, release to throw
 	if isL then lean = (lean == -1) and 0 or -1; updateStatus(); remotes.Lean:FireServer(lean)
@@ -383,7 +397,7 @@ RunService:BindToRenderStep("MechEyes", Enum.RenderPriority.Camera.Value - 1, fu
 end)
 
 RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
-	local loose = (free or _G.MechMenuOpen) and not _G.CamsOpen and true or false
+	local loose = (_G.TestMenuOpen or (free or _G.MechMenuOpen) and not _G.CamsOpen) and true or false
 	if unlock.Visible ~= loose then unlock.Visible = loose end
 	setMenuView(_G.TestMenuOpen == true)
 	if loose then
@@ -426,15 +440,16 @@ RunService:BindToRenderStep("MechCamera", Enum.RenderPriority.Camera.Value + 1, 
 			want, sprinting = 0, false
 			hum:Move(Vector3.zero)
 		end
+		if not vault.going and not _G.Rappelling then want = Gait.Pace(want, hum.MoveDirection, sprinting, dt) end -- nobody is at a run in one frame
 		if math.abs(hum.WalkSpeed - want) > 0.01 then hum.WalkSpeed = want end
-		-- footsteps follow how fast you're actually moving: Roblox's step loop is tuned for 16 studs/s
-		-- at PlaybackSpeed 1.85, so scale its rate by speed and make slow movement quieter
+		-- your own boots, one at a time, as each one lands (Guns/Gait) and in time with the gun
 		local root = char:FindFirstChild("HumanoidRootPart")
-		local run = root and root:FindFirstChild("Running")
-		if run and run:IsA("Sound") then
-			local v = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
-			run.PlaybackSpeed = math.clamp(1.85 * v / 16, 0.6, 2.4)
-			run.Volume = math.clamp(0.15 + 0.5 * v / 16, 0.1, 0.65)
+		local run = root and root:FindFirstChild("Running") -- Roblox's step loop keeps its own time: ours instead
+		if run and run:IsA("Sound") and run.Volume ~= 0 then run.Volume = 0 end
+		if _G.RopeRun then Gait.Go(15, "Stand", dt)
+		elseif root and hum.Health > 0 and not vault.going and not _G.Rappelling and not root.Anchored and hum.FloorMaterial ~= Enum.Material.Air then
+			local lands = Gait.Go(Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude, stance, dt)
+			if lands and _G.OwnStep then _G.OwnStep(char, root, lands) end
 		end
 		local land = root and root:FindFirstChild("Landing")
 		if land and land:IsA("Sound") then
@@ -599,6 +614,7 @@ local MAX_H = 4.2                 -- obstacle top above your feet
 local STEP_H = 0.1                -- anything lower than your hips, less this, you walk over without a vault (steps, kerbs, rubble)
 local LIP_H = 0.3                 -- the same for an opening too low to walk through upright
 local REACH = 2.6                 -- how close the obstacle has to be
+local MAX_DROP = 12               -- how far down you'll go on the other side: a floor (10), so over a landing's railing (13 is where falls start to hurt)
 local CLEAR_MIN = 2.8             -- free space needed above the top (a window opening is 3.2)
 local vaulting = false
 local vaultBody -- {char, hum, root, groups} while you're on your way over
@@ -669,10 +685,9 @@ local function vaultFrom(root, start, fwd, feetY, rootOff, glass, params) -- sta
 		landY = topY
 	else
 		landXZ = front.Position + fwd * (depth + 1.3)
-		local g = workspace:Raycast(Vector3.new(landXZ.X, topY + 1, landXZ.Z), Vector3.new(0, -(topY + 10 - feetY), 0), params)
+		local g = workspace:Raycast(Vector3.new(landXZ.X, topY + 1, landXZ.Z), Vector3.new(0, -(topY + 1 - feetY + MAX_DROP), 0), params)
 		if not g then return end
 		landY = g.Position.Y
-		if landY < feetY - 6 then return end
 		-- room to stand where you land
 		if workspace:Raycast(Vector3.new(landXZ.X, landY + 0.2, landXZ.Z), Vector3.new(0, 4.8, 0), params) then return end
 	end

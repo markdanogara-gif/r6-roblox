@@ -102,6 +102,11 @@ function M.send(players, to, text, lost)
 		end
 	end
 	if #list == 0 then return end
+	if _G.SaveLoadouts then -- the next server reads the saved loadouts as they arrive, so give them a moment to be written
+		local saved, started = false, os.clock()
+		task.spawn(function() pcall(_G.SaveLoadouts, list); saved = true end)
+		while not saved and os.clock() - started < 3 do task.wait(.05) end
+	end
 	local ok, err = send(list, to)
 	if not ok then for _, plr in ipairs(list) do failed(plr, tostring(err)) end end
 end

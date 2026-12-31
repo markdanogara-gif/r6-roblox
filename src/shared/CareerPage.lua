@@ -1,5 +1,6 @@
 -- The Career page on the main menu: rank or placements, this season's figures, all-time kills and deaths, the most played operators
--- on each side and the last ten ranked matches. Custom Games has its own friends leaderboard.
+-- on each side and the last ten ranked matches. Next to it the global ranked leaderboard (the best hundred this season) and Custom Games'
+-- own friends leaderboard.
 local RS = game:GetService("ReplicatedStorage")
 local Ranks = require(RS:WaitForChild("Ranks"))
 local Loadouts = require(RS:WaitForChild("Loadouts"))
@@ -102,6 +103,46 @@ function M.New(ui, parent)
 		return b
 	end
 	local prev, nextPage
+	local function global() -- rows: one page from the server (Career.rankedBoard)
+		page:ClearAllChildren()
+		local f = panel(ui.SIDE, TOP, 1556, 894)
+		text(f,"Global Leaderboard",44,ui.FB,ui.WHITE,UDim2.fromOffset(32,22))
+		text(f,"Ranked   •   Season "..Ranks.SEASON.."   •   Top 100 by RP",23,ui.FR,ui.SOFT,UDim2.fromOffset(34,83))
+		local total = rows and rows.total or 0
+		prev.Visible, nextPage.Visible = total>0 and first>1, first+10<=total
+		if total==0 then
+			local msg = "Loading leaderboard…"
+			if rows==false then msg="Couldn't load the leaderboard. Try again in a minute."
+			elseif rows then msg="Nobody is ranked yet. Finish your "..Ranks.PLACEMENTS.." placement matches to be the first." end
+			text(f,msg,28,ui.FR,ui.SOFT,UDim2.fromOffset(34,168))
+			return
+		end
+		local columns = {800,910,1030,1170,1290,1420,1520}
+		local function line(y,values,font,color)
+			for i,v in ipairs(values) do right(text(f,tostring(v),23,font,color,UDim2.fromOffset(columns[i],y))) end
+		end
+		text(f,"#",22,ui.FB,ui.SOFT,UDim2.fromOffset(36,148))
+		text(f,"PLAYER",22,ui.FB,ui.SOFT,UDim2.fromOffset(110,148))
+		text(f,"RANK",22,ui.FB,ui.SOFT,UDim2.fromOffset(500,148))
+		line(148,{"RP","WINS","LOSSES","WIN RATE","KILLS","DEATHS","K/D"},ui.FB,ui.SOFT)
+		for i,r in ipairs(rows.rows) do
+			local y = 190+(i-1)*62
+			local me = r.id == game.Players.LocalPlayer.UserId
+			local color = me and ui.LAMP or ui.WHITE
+			box(f,"Frame",UDim2.fromOffset(20,y),UDim2.fromOffset(1516,56),me and ui.LAMP or ui.EDGE,me and .85 or .72)
+			text(f,tostring(r.place),25,ui.FB,r.place==1 and ui.LAMP or color,UDim2.fromOffset(36,y+12))
+			text(f,"@"..r.name..(me and "   (You)" or ""),23,ui.FS,color,UDim2.fromOffset(110,y+14))
+			local gem = box(f,"Frame",UDim2.fromOffset(503,y+20),UDim2.fromOffset(16,16),Ranks.color(r.rp)); gem.Rotation = 45
+			text(f,Ranks.name(r.rp),23,ui.FS,ui.WHITE,UDim2.fromOffset(536,y+14))
+			local w,l,k,d = r.w,r.l,r.k,r.d
+			line(y+14,w and {r.rp,w,l,w+l>0 and string.format("%.0f%%",100*w/(w+l)) or "-",k,d,ratio(k,d)} or {r.rp,"-","-","-","-","-","-"},ui.FS,color)
+		end
+		local me = rows.me
+		local you = me.rp and (me.place and "You: #"..me.place or "You: outside the top 100").."   •   "..Ranks.name(me.rp).."   •   "..me.rp.." RP"
+			or me.placed and "You: "..me.placed.." of "..Ranks.PLACEMENTS.." placement matches played" or ""
+		text(f,you,22,ui.FS,ui.LAMP,UDim2.fromOffset(34,836))
+		text(f,first.." – "..math.min(total,first+9).." of "..total,22,ui.FR,ui.SOFT,UDim2.fromOffset(960,836))
+	end
 	local function board()
 		page:ClearAllChildren()
 		local f = panel(ui.SIDE, TOP, 1556, 894)
@@ -135,27 +176,39 @@ function M.New(ui, parent)
 		end
 		text(f,first.." – "..last.." of "..total,22,ui.FR,ui.SOFT,UDim2.fromOffset(34,836))
 	end
-	prev = button(1220,TOP+830,150,"PREVIOUS",function() first-=10; board() end)
-	nextPage = button(1380,TOP+830,150,"NEXT",function() first+=10; board() end)
-	local tabs = {}
-	local function selectSection(name)
+	local function ask(name, from) -- what's shown once the server has answered, unless something else was picked meanwhile
 		asked += 1
 		local mine = asked
+		task.spawn(function()
+			local ok,d = pcall(function() return RS:WaitForChild("MechRemotes"):WaitForChild("Career"):InvokeServer(name, from) end)
+			if asked~=mine then return end
+			if name=="Ranked" then draw(ok and d or false); return end
+			rows = ok and d or false
+			if name=="Custom" then board() else first = rows and rows.first or 1; global() end
+		end)
+	end
+	local function turn(by)
+		if section=="Custom" then first += by; board(); return end
+		if not rows then return end -- (one page at a time)
+		first = math.max(1, first+by); rows = nil
+		global(); ask("Global", first)
+	end
+	prev = button(1220,TOP+830,150,"PREVIOUS",function() turn(-10) end)
+	nextPage = button(1380,TOP+830,150,"NEXT",function() turn(10) end)
+	local tabs = {}
+	local function selectSection(name)
 		section, rows, first = name, nil, 1
 		prev.Visible, nextPage.Visible = false, false
 		for id,b in pairs(tabs) do
 			b.BackgroundColor3 = id==name and ui.LAMP or ui.NIGHT
 			b.TextColor3 = id==name and ui.INK or ui.WHITE
 		end
-		if name=="Custom" then board() else draw(nil) end
-		task.spawn(function()
-			local ok,d = pcall(function() return RS:WaitForChild("MechRemotes"):WaitForChild("Career"):InvokeServer(name) end)
-			if asked~=mine then return end
-			if name=="Custom" then rows=ok and d or false; board() else draw(ok and d or false) end
-		end)
+		if name=="Custom" then board() elseif name=="Global" then global() else draw(nil) end
+		ask(name)
 	end
 	tabs.Ranked = button(0,ui.BAR+13,170,"RANKED",function() selectSection("Ranked") end)
-	tabs.Custom = button(182,ui.BAR+13,320,"CUSTOM LEADERBOARD",function() selectSection("Custom") end)
+	tabs.Global = button(182,ui.BAR+13,310,"GLOBAL LEADERBOARD",function() selectSection("Global") end)
+	tabs.Custom = button(504,ui.BAR+13,320,"CUSTOM LEADERBOARD",function() selectSection("Custom") end)
 	return {
 		draw = draw,
 		show = function(on)

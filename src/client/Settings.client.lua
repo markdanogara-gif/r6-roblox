@@ -1,4 +1,4 @@
--- P opens settings. General controls FOV and graphics. MechanicsServer validates saved settings.
+-- P, or the cogwheel at the top right of the menus, opens settings. General controls FOV and graphics, Audio the volumes. MechanicsServer validates saved settings.
 -- Mouse and controller look settings are independent. Binds defines ranges and defaults.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -7,11 +7,17 @@ local plr = Players.LocalPlayer
 local remotes = RS:WaitForChild("MechRemotes")
 local save = remotes:WaitForChild("SaveSettings")
 local Binds = require(RS:WaitForChild("Binds"))
+local Look = require(RS:WaitForChild("Interface")) -- the options on the INTERFACE page
 
 -- name, label, min, max, default, step
 local SLIDERS = {
 	{"FOV", "Field of view", 60, 90, 70, 1},
 	{"Graphics", "Graphics", 1, 3, 3, 1},
+}
+local AUDIO = { -- ranges and defaults are Binds.Volumes', MenuAudio applies them
+	{"MasterVolume", "Master Volume"},
+	{"MenuMusic", "Menu Music"},
+	{"MenuSfx", "Menu SFX"},
 }
 local condensed = Font.new("rbxasset://fonts/families/Oswald.json",Enum.FontWeight.SemiBold)
 local DARK, PANEL, ACCENT, TEXT, DIM = Color3.fromRGB(26,34,48), Color3.fromRGB(40,49,67), Color3.fromRGB(241,82,65), Color3.fromRGB(250,250,252), Color3.fromRGB(155,168,186)
@@ -58,6 +64,7 @@ local function focus(b)
 	if focused then paint[focused](false) end
 	focused = b
 	if not b then return end
+	if _G.MenuSfx then _G.MenuSfx("Hover") end
 	paint[b](true)
 	local frame = b.Parent
 	if frame:IsA("ScrollingFrame") then
@@ -83,7 +90,7 @@ local close = button("<",20,12,42,52)
 close.TextSize = 28
 label("CONTROL OPTIONS",78,25,460,36).FontFace = condensed
 local pages,tabs,rows,lines = {},{},{},{}
-local order,current = {"Mouse","Controls","Controller","Remap","Game"},"Mouse"
+local order,current = {"Mouse","Controls","Controller","Remap","Look","Game","Audio"},"Mouse"
 local function row(parent,b) table.insert(rows[parent],b) end
 local function page(name,title,x,w,wide)
 	local f=make("Frame",{BackgroundTransparency=1,Position=UDim2.fromOffset(0,146),Size=UDim2.fromOffset(wide and 1320 or 560,602)},panel)
@@ -97,7 +104,7 @@ local function page(name,title,x,w,wide)
 	if not wide then
 		local titleLabel=label(title,640,24,560,24,TEXT,nil,f)
 		titleLabel.FontFace=condensed
-		local desc = name=="Game" and "Adjust how much of the scene you can see. Higher values give a wider view." or name=="Remap" and "Select an action and press a controller button. RT is reserved for firing." or "Select an action and press a key or mouse button."
+		local desc = name=="Audio" and "Master Volume covers the whole game except voice chat. Menu Music and Menu SFX only change the menus." or name=="Game" and "Adjust how much of the scene you can see. Higher values give a wider view." or name=="Remap" and "Select an action and press a controller button. RT is reserved for firing." or "Select an action and press a key or mouse button."
 		local detail=label(desc,640,65,500,17,TEXT,nil,f)
 		detail.Size=UDim2.fromOffset(500,90)
 		detail.TextWrapped=true
@@ -109,7 +116,9 @@ local mousePage=page("Mouse","MOUSE & KEYBOARD",20,196,true)
 local ctrlPage=page("Controls","KEY REMAPPING",216,172)
 local stickPage=page("Controller","CONTROLLER",388,144,true)
 local padPage=page("Remap","CONTROLLER REMAPPING",532,230)
-local gamePage=page("Game","GENERAL",762,118)
+local lookPage=page("Look","INTERFACE",762,132,true)
+local gamePage=page("Game","GENERAL",894,118)
+local audioPage=page("Audio","AUDIO",1012,98)
 local capturing -- keyboard action and button
 local function showPage(name)
 	current = name
@@ -144,7 +153,7 @@ end)
 local sliders = {}
 local dragging
 local function addSlider(d, parent, y)
-	local name, text, mn, mx, def, step = d[1], d[2], d[3], d[4], d[5], d[6]
+	local name, text, mn, mx, def, step, percent = d[1], d[2], d[3], d[4], d[5], d[6], Binds.Volumes[d[1]] ~= nil
 	local title = label(text, 20, y, 300, 15, nil, nil, parent)
 	local val = label("", 440, y, 100, 15, ACCENT, Enum.TextXAlignment.Right, parent)
 	local bar = make("Frame", {Position = UDim2.fromOffset(20, y + 30), Size = UDim2.fromOffset(520, 6), BackgroundColor3 = DARK, BorderSizePixel = 0}, parent)
@@ -161,7 +170,7 @@ local function addSlider(d, parent, y)
 	end)
 	function s.show(v)
 		local k = (v - mn) / (mx - mn)
-		fill.Size = UDim2.fromScale(k, 1); knob.Position = UDim2.fromScale(k, 0.5); val.Text = name == "Graphics" and ({"Low", "Medium", "High"})[v] or fmt(v, step)
+		fill.Size = UDim2.fromScale(k, 1); knob.Position = UDim2.fromScale(k, 0.5); val.Text = name == "Graphics" and ({"Low", "Medium", "High"})[v] or fmt(v, step) .. (percent and "%" or "")
 	end
 	function s.set(v)
 		v = math.clamp(math.floor(v / step + 0.5) * step, mn, mx)
@@ -171,7 +180,7 @@ local function addSlider(d, parent, y)
 	end
 	adjustments[hit] = function(direction)
 		local value = plr:GetAttribute(name) or def
-		if (direction > 0 and value < mx) or (direction < 0 and value > mn) then s.set(value + direction * step) end
+		if (direction > 0 and value < mx) or (direction < 0 and value > mn) then s.set(value + direction * (percent and 5 or step)) end
 	end
 	s.show(plr:GetAttribute(name) or def)
 	plr:GetAttributeChangedSignal(name):Connect(function() local v = plr:GetAttribute(name); if v and dragging ~= s then s.show(v) end end)
@@ -179,6 +188,104 @@ local function addSlider(d, parent, y)
 	table.insert(sliders, s)
 end
 for i, d in ipairs(SLIDERS) do addSlider(d, gamePage, 16 + (i - 1) * 54) end
+for i, d in ipairs(AUDIO) do
+	local v = Binds.Volumes[d[1]]
+	addSlider({d[1], d[2], v[1], v[2], v[3], 1}, audioPage, 16 + (i - 1) * 64)
+end
+-- INTERFACE: sights, laser, crosshair, colours and what's on the screen, with a picture of how it looks beside the list
+do
+	local heading = label("", 880, 304, 418, 22, TEXT, nil, lookPage); heading.FontFace = condensed
+	local help = label("", 880, 340, 405, 17, TEXT, nil, lookPage)
+	help.Size = UDim2.fromOffset(405, 110); help.TextWrapped = true; help.TextYAlignment = Enum.TextYAlignment.Top
+	local view = make("Frame", {Position = UDim2.fromOffset(880, 16), Size = UDim2.fromOffset(405, 270), BackgroundColor3 = Color3.fromRGB(112, 120, 122), BorderSizePixel = 0, ClipsDescendants = true}, lookPage)
+	make("UIGradient", {Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 116, 108))}, view)
+	local function spot(x, y, name) -- a place in the picture, with what it is under it
+		local t = label(name, x - 60, 236, 120, 13, TEXT, Enum.TextXAlignment.Center, view); t.TextStrokeTransparency = .6
+		return make("Frame", {BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(0, 0)}, view)
+	end
+	local lens = make("Frame", {AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(118, 124), Size = UDim2.fromOffset(196, 196), BackgroundColor3 = Color3.fromRGB(176, 200, 208), BackgroundTransparency = .7}, view)
+	make("UICorner", {CornerRadius = UDim.new(0, 18)}, lens); make("UIStroke", {Thickness = 6, Color = Color3.fromRGB(20, 22, 25)}, lens)
+	local aim, cross, laser = spot(118, 124, "SIGHT"), spot(272, 124, "CROSSHAIR"), spot(360, 124, "LASER")
+	local Attach
+	local function piece(parent, x, y, w, h, color, clear, round)
+		local f = make("Frame", {AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundColor3 = color, BackgroundTransparency = clear, BorderSizePixel = 0}, parent)
+		if round then make("UICorner", {CornerRadius = UDim.new(1, 0)}, f) end
+	end
+	local function picture()
+		if not lookPage.Visible or not gui.Enabled then return end
+		Attach = Attach or require(RS:WaitForChild("Guns"):WaitForChild("Models")).Attach
+		Attach.DrawMark(aim, "Holo", {colour = Look.Colour("SightColour"), shape = Look.Pick("SightShape")[2], size = Look.Get("SightSize") / 100 * .9, clear = 1 - Look.Get("SightOpacity") / 100})
+		cross:ClearAllChildren(); laser:ClearAllChildren()
+		local col, clear = Look.Colour("CrossColour"), 1 - Look.Get("CrossOpacity") / 100
+		local len, thick, kind = 8 * Look.Get("CrossLength") / 100, 2 * Look.Get("CrossThick") / 100, Look.Get("CrossShow")
+		if kind == 1 then
+			local out = 12 + len / 2
+			for _, k in ipairs({-1, 1}) do piece(cross, k * out, 0, len, thick, col, clear); piece(cross, 0, k * out, thick, len, col, clear) end
+		end
+		if kind < 3 then piece(cross, 0, 0, thick, thick, col, clear) end
+		local beam, d = Look.Colour("LaserColour", Color3.fromRGB(255, 36, 28)), 8 * Look.Get("LaserSize") / 100
+		piece(laser, 0, 0, d * 2.4, d * 2.4, beam, .75, true); piece(laser, 0, 0, d, d, beam, 0, true)
+	end
+	local list = make("ScrollingFrame", {Position = UDim2.fromOffset(20, 12), Size = UDim2.fromOffset(824, 520), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 6, Selectable = false, CanvasSize = UDim2.fromOffset(0, #Look.Order * 36)}, lookPage)
+	local sets = {}
+	for i, row0 in ipairs(Look.Order) do
+		local o, y = Look.By[row0[1]], (i - 1) * 36
+		local attr = Look.Attr(o.Key)
+		local b = button("", 0, y, 396, 32, list)
+		b.Text = "    " .. o.Title; b.TextSize = 16; b.TextXAlignment = Enum.TextXAlignment.Left; b.BackgroundTransparency = .36
+		local minus, plus, bar = button("<", 404, y, 34, 32, list), button(">", 774, y, 34, 32, list), button("", 438, y, 336, 32, list)
+		local fill = make("Frame", {BackgroundColor3 = DIM, BackgroundTransparency = .45, BorderSizePixel = 0, Visible = o.Names == nil}, bar)
+		local chip = make("Frame", {Position = UDim2.fromOffset(12, 8), Size = UDim2.fromOffset(30, 16), BorderSizePixel = 0, Visible = false}, bar)
+		make("UIStroke", {Color = TEXT, Transparency = .5}, chip)
+		local value = label("", 0, 5, 336, 16, TEXT, Enum.TextXAlignment.Center, bar)
+		local function draw()
+			local v = Look.Get(o.Key)
+			local name = o.Names and o.Names[v]
+			value.Text = name and name[1] or v .. "%"
+			fill.Size = UDim2.fromScale((v - o.Lo) / (o.Hi - o.Lo), 1)
+			chip.Visible = name ~= nil and typeof(name[2]) == "Color3"
+			if chip.Visible then chip.BackgroundColor3 = name[2] end
+			picture()
+		end
+		local function set(v)
+			v = math.clamp(math.round(v / o.Step) * o.Step, o.Lo, o.Hi)
+			if v == Look.Get(o.Key) then return end
+			plr:SetAttribute(attr, v); send(attr, v)
+		end
+		sets[o.Key] = set
+		local function step(dir)
+			local v = Look.Get(o.Key) + dir * o.Step
+			if o.Names then v = (v - 1) % #o.Names + 1 end -- goes round
+			set(v)
+		end
+		local function info() heading.Text = string.upper(o.Title); help.Text = o.Text end
+		paint[b] = function(on)
+			b.BackgroundColor3 = on and Color3.fromRGB(143, 157, 177) or DARK
+			if on then info() end
+		end
+		b.MouseEnter:Connect(function() paint[b](true) end)
+		b.MouseLeave:Connect(function() if focused ~= b then paint[b](false) end end)
+		for _, p in ipairs({bar, minus, plus}) do p.MouseEnter:Connect(info) end
+		row(lookPage, b)
+		adjustments[b] = step
+		minus.Activated:Connect(function() step(-1) end); plus.Activated:Connect(function() step(1) end)
+		if o.Names then
+			activate(b, function() step(1) end); bar.Activated:Connect(function() step(1) end)
+		else
+			local s = {mn = o.Lo, mx = o.Hi, bar = bar, set = set}
+			bar.MouseButton1Down:Connect(function(x) dragging = s; set(o.Lo + (x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X * (o.Hi - o.Lo)) end)
+		end
+		plr:GetAttributeChangedSignal(attr):Connect(draw)
+		draw()
+		if i == 1 then info() end
+	end
+	lookPage:GetPropertyChangedSignal("Visible"):Connect(picture); gui:GetPropertyChangedSignal("Enabled"):Connect(picture)
+	local restore = button("RESET TAB", 20, 548, 160, 36, lookPage)
+	row(lookPage, restore)
+	activate(restore, function() for key, set in pairs(sets) do set(Look.By[key].Default) end end)
+	label("Changes apply immediately", 198, 554, 390, 14, TEXT, nil, lookPage)
+end
 -- Sensitivity pages share a layout but never share values.
 local function sensitivity(parent,device)
 	local pad = device=="Pad"
@@ -496,6 +603,10 @@ local reset = button("Reset FOV", 20, 0, 150, 30, gamePage)
 reset.Position = UDim2.new(0, 20, 1, -44)
 row(gamePage, reset)
 activate(reset, function() sliders[1].set(sliders[1].def) end)
+local resetAudio = button("Reset volumes", 20, 0, 150, 30, audioPage)
+resetAudio.Position = UDim2.new(0, 20, 1, -44)
+row(audioPage, resetAudio)
+activate(resetAudio, function() for _, s in ipairs(sliders) do if Binds.Volumes[s.name] then s.set(s.def) end end end)
 local hint = label("",868,H-68,412,16,TEXT,Enum.TextXAlignment.Right)
 
 local directions = {
@@ -577,6 +688,7 @@ local function setOpen(open)
 		previousSelection = GS.SelectedObject
 		GS.SelectedObject = nil
 	end
+	if gui.Enabled and not open and _G.MenuSfx then _G.MenuSfx("Back") end
 	gui.Enabled = open
 	_G.MechMenuOpen = open or _G.TestMenuOpen == true
 	if open then
@@ -617,7 +729,10 @@ UIS.InputBegan:Connect(function(i, gp)
 				local target = focused
 				if target.Visible and actions[target] then
 					task.defer(function()
-						if gui.Enabled and focused == target and not padCapture then actions[target]() end
+						if gui.Enabled and focused == target and not padCapture then
+							if _G.MenuSfx then _G.MenuSfx("Click") end
+							actions[target]()
+						end
 					end)
 				end
 			end

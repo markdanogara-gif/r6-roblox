@@ -47,6 +47,7 @@ do
 	for i = 6, 14 do d = Career.apply(d, m(i, false)) end
 	is("nine losses", d.rp, 730); is("last ten", #d.last, 10); is("newest first", d.last[1].id, "m14"); is("change", d.last[1].change, -30); is("losses", d.season.l, 9); is("rounds", d.ops.Attack.Recruit, 42)
 	Ranks.SEASON = 2; local s = Career.fresh(d); is("new season rp", s.rp, 0); is("placements again", s.placed, 0); is("all time stays", s.all.k, 70); is("old season kept", s.seasons[1].rp, 730); is("season kills", s.season.k, 0); Ranks.SEASON = 1
+	is("leaderboard number", Career.standing(d), 730005); is("none in placements", Career.standing(Career.apply(nil, m(1, true))), nil)
 	is("hidden in placements", Career.view(Career.apply(nil, m(1, true))).rp, nil)
 end
 

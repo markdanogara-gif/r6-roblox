@@ -1,4 +1,4 @@
--- Ranked records and separate Custom Games totals. Only RankedServer writes Career1.
+-- Ranked records, the global ranked leaderboard and separate Custom Games totals. Only RankedServer writes Career1.
 -- A record: {rp, placed = placement matches played, season = {n, k, d, w, l}, seasons = {past ones}, all = {k, d},
 --   ops = {Attack = {operator = rounds}, Defense = {...}}, last = {newest match first, ten at most}}
 -- apply and blank have no Roblox objects in them, so they can be tested outside Studio.
@@ -55,6 +55,9 @@ function M.view(r)
 	}
 end
 
+-- One whole number to sort the leaderboard by: rank points, then wins this season. During placements there's none
+function M.standing(r) return r.placed >= Ranks.PLACEMENTS and math.floor(r.rp) * 1000 + math.min(r.season.w, 999) or nil end
+
 -- ===== saving =====
 local store
 local function data() store = store or game:GetService("DataStoreService"):GetDataStore("Career1"); return store end
@@ -78,11 +81,71 @@ function M.get(userId) -- the record, or nil when it can't be read just now
 	cache[userId] = {at = os.clock(), record = r}
 	return r
 end
+-- The global ranked leaderboard: everybody through their placements, a list per season (RankedBoard1) with only their standing in it.
+-- What else a row shows is read from the player's own record when somebody looks at that page.
+local BOARD, PAGE = 100, 10
+local ranked, posted = nil, {} -- posted: userId -> the standing last written from here
+local function standings() ranked = ranked or game:GetService("DataStoreService"):GetOrderedDataStore("RankedBoard" .. Ranks.SEASON); return ranked end
+function M.post(userId, r)
+	local v = M.standing(r)
+	if not v or posted[userId] == v then return end
+	local ok, err = try(function() standings():SetAsync(key(userId), v) end)
+	if ok then posted[userId] = v else warn("Career: the leaderboard wasn't updated: " .. tostring(err)) end
+end
+local top, topUntil, topLoading = nil, 0, false
+local function topList() -- {{id, rp}, best first}, read once a minute
+	while topLoading do task.wait() end
+	if top and topUntil > os.clock() then return top end
+	topLoading = true
+	local ok, list = pcall(function()
+		local t = {}
+		for _, e in ipairs(standings():GetSortedAsync(false, BOARD):GetCurrentPage()) do
+			local id = tonumber(string.match(e.key, "^u(%-?%d+)$"))
+			if id then table.insert(t, {id = id, rp = e.value // 1000}) end
+		end
+		return t
+	end)
+	if ok then top, topUntil = list, os.clock() + 60 else warn("Career: can't read the leaderboard: " .. tostring(list)) end
+	topLoading = false
+	return ok and list or top
+end
+local shown, names = {}, {} -- userId -> {at, season}, for two minutes; userId -> name
+local function rowOf(e, place)
+	local s = shown[e.id]
+	if not s or os.clock() - s.at > 120 then
+		local ok, r = pcall(function() return data():GetAsync(key(e.id)) end)
+		if ok and r then s = {at = os.clock(), season = M.fresh(r).season}; shown[e.id] = s end
+	end
+	if not names[e.id] then
+		local ok, name = pcall(function() return game:GetService("Players"):GetNameFromUserIdAsync(e.id) end)
+		names[e.id] = ok and name or nil
+	end
+	local f = s and s.season -- (nothing there: the figures couldn't be read just now)
+	return {place = place, id = e.id, name = names[e.id] or "Player", rp = e.rp, w = f and f.w, l = f and f.l, k = f and f.k, d = f and f.d}
+end
+-- one page, from place `first` on -> {rows, first, total, me = {place, rp, placed}}, or nil when it can't be read
+function M.rankedBoard(plr, first)
+	local list = topList()
+	if not list then return nil end
+	first = type(first) == "number" and first == first and math.clamp(math.floor(first), 1, math.max(1, #list)) or 1
+	first -= (first - 1) % PAGE
+	local rows, pending = {}, 0
+	for i = first, math.min(#list, first + PAGE - 1) do
+		pending += 1
+		task.spawn(function() rows[i - first + 1] = rowOf(list[i], i); pending -= 1 end)
+	end
+	while pending > 0 do task.wait() end
+	local mine = M.get(plr.UserId)
+	local me = mine and {placed = mine.placed, rp = mine.placed >= Ranks.PLACEMENTS and mine.rp or nil} or {}
+	for i, e in ipairs(list) do if e.id == plr.UserId then me.place = i end end
+	return {rows = rows, first = first, total = #list, me = me}
+end
 function M.record(userId, m) -- -> the new record, or nil if it couldn't be saved
 	local new
 	local ok, err = try(function() data():UpdateAsync(key(userId), function(old) new = M.apply(old, m); return new, {userId} end) end)
 	if not ok then warn("Career: a match wasn't saved: " .. tostring(err)); return nil end
 	cache[userId] = {at = os.clock(), record = new}
+	task.spawn(M.post, userId, new)
 	return new
 end
 -- Group the beta's compact totals so a large friend list needs at most 16 reads.
@@ -174,6 +237,6 @@ function M.customBoard(plr)
 	entry.loading = false
 	return entry.rows
 end
-function M.forget(userId) cache[userId], boards[userId] = nil, nil end
+function M.forget(userId) cache[userId], boards[userId], posted[userId] = nil, nil, nil end
 
 return M
